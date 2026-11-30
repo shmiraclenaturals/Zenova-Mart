@@ -104,6 +104,12 @@ import {
   compressSubcategoryImage,
 } from '../utils/imageProcessor';
 import {
+  COMMON_COLOR_PRESETS,
+  getColorHex,
+  parseColorsCsv,
+  sanitizeColorImageIndexes,
+} from '../utils/colorMapping';
+import {
   ParsedFirebaseAuthError,
   parseFirebaseAuthError,
 } from '../utils/firebaseErrors';
@@ -231,6 +237,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   // Inventory filters & modals
   const [invSearch, setInvSearch] = useState('');
   const [invCategory, setInvCategory] = useState('All');
+  const [invColor, setInvColor] = useState('All');
   const [invStatusFilter, setInvStatusFilter] = useState<
     'All' | 'in_stock' | 'low_stock' | 'out_of_stock' | 'pre_order' | 'hidden'
   >('All');
@@ -282,6 +289,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [newStockStatus, setNewStockStatus] = useState<StockStatus>('in_stock');
   const [newIsAvailable, setNewIsAvailable] = useState(true);
   const [newColors, setNewColors] = useState('Standard, Black');
+  const [newColorImageIndexes, setNewColorImageIndexes] = useState<Record<string, number>>({});
   const [newBadge, setNewBadge] = useState('New Arrival');
   const [newDesc, setNewDesc] = useState('');
   const [newGallerySlots, setNewGallerySlots] = useState<string[]>([]);
@@ -301,6 +309,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [editStockStatus, setEditStockStatus] = useState<StockStatus>('in_stock');
   const [editIsAvailable, setEditIsAvailable] = useState(true);
   const [editColors, setEditColors] = useState('');
+  const [editColorImageIndexes, setEditColorImageIndexes] = useState<Record<string, number>>({});
   const [editBadge, setEditBadge] = useState('');
   const [editDesc, setEditDesc] = useState('');
   const [editActive, setEditActive] = useState(true);
@@ -443,9 +452,30 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     };
   }, [firestoreProducts]);
 
+  const availableInventoryColors = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const preset of COMMON_COLOR_PRESETS) {
+      map.set(preset.toLowerCase(), preset);
+    }
+    for (const p of firestoreProducts) {
+      for (const c of p.colors || []) {
+        const clean = c.trim();
+        if (clean && !map.has(clean.toLowerCase())) {
+          map.set(clean.toLowerCase(), clean);
+        }
+      }
+    }
+    return Array.from(map.values());
+  }, [firestoreProducts]);
+
   const filteredInventory = useMemo(() => {
     return firestoreProducts.filter((p) => {
       const matchCat = invCategory === 'All' || p.category === invCategory;
+      const matchColor =
+        invColor === 'All' ||
+        (p.colors || []).some(
+          (c) => c.trim().toLowerCase() === invColor.trim().toLowerCase()
+        );
       const rowStatus: StockStatus =
         p.stockStatus ||
         (p.isAvailable === false || p.stock <= 0
@@ -468,10 +498,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         p.id.toLowerCase().includes(q) ||
         displayPid.includes(q) ||
         (p.sku || '').toLowerCase().includes(q) ||
-        p.category.toLowerCase().includes(q);
-      return matchCat && matchStatus && matchSearch;
+        p.category.toLowerCase().includes(q) ||
+        (p.colors || []).some((c) => c.toLowerCase().includes(q));
+      return matchCat && matchColor && matchStatus && matchSearch;
     });
-  }, [firestoreProducts, invCategory, invStatusFilter, invSearch]);
+  }, [firestoreProducts, invCategory, invColor, invStatusFilter, invSearch]);
 
   const filteredCategories = useMemo(() => {
     const q = catSearch.trim().toLowerCase();
@@ -598,10 +629,65 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       copy.splice(slotIdx, 1);
       return [chosen, ...copy];
     });
+    setNewColorImageIndexes((prev) => {
+      const next: Record<string, number> = {};
+      for (const [color, idx] of Object.entries(prev)) {
+        if (idx === slotIdx) next[color] = 0;
+        else if (idx < slotIdx) next[color] = idx + 1;
+        else next[color] = idx;
+      }
+      return next;
+    });
   };
 
   const handleRemoveGallerySlot = (slotIdx: number) => {
     setNewGallerySlots((prev) => prev.filter((_, idx) => idx !== slotIdx));
+    setNewColorImageIndexes((prev) => {
+      const next: Record<string, number> = {};
+      for (const [color, idx] of Object.entries(prev)) {
+        if (idx === slotIdx) continue;
+        next[color] = idx > slotIdx ? idx - 1 : idx;
+      }
+      return next;
+    });
+  };
+
+  const toggleColorToken = (
+    csv: string,
+    setCsv: React.Dispatch<React.SetStateAction<string>>,
+    colorName: string
+  ) => {
+    const existing = parseColorsCsv(csv);
+    const hasColor = existing.some(
+      (c) => c.toLowerCase() === colorName.toLowerCase()
+    );
+    const next = hasColor
+      ? existing.filter((c) => c.toLowerCase() !== colorName.toLowerCase())
+      : [...existing, colorName].slice(0, 12);
+    setCsv(next.join(', '));
+  };
+
+  const assignSlotColorInNew = (slotIdx: number, colorName: string) => {
+    const clean = colorName.trim();
+    setNewColorImageIndexes((prev) => {
+      const next: Record<string, number> = {};
+      for (const [k, v] of Object.entries(prev)) {
+        if (v !== slotIdx) next[k] = v;
+      }
+      if (clean) {
+        next[clean] = slotIdx;
+      }
+      return next;
+    });
+    if (clean) {
+      setNewColors((prev) => {
+        const list = parseColorsCsv(prev);
+        if (list.some((c) => c.toLowerCase() === clean.toLowerCase())) {
+          return prev;
+        }
+        return [...list, clean].slice(0, 12).join(', ');
+      });
+    }
   };
 
   const handleDuplicateProductAsNew = (p: Product) => {
@@ -617,6 +703,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     setNewStockStatus(p.stockStatus || 'in_stock');
     setNewIsAvailable(true);
     setNewColors((p.colors || ['Standard']).join(', '));
+    setNewColorImageIndexes({});
     setNewBadge(p.badgeText || 'Hot Deal');
     setNewDesc(p.description);
     setNewGallerySlots([]);
@@ -692,6 +779,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     const stockNum =
       newStockStatus === 'out_of_stock' ? 0 : Math.max(0, Number(newStock) || 0);
 
+    const parsedColors = parseColorsCsv(newColors);
+    const cleanedMap = sanitizeColorImageIndexes(
+      parsedColors,
+      newColorImageIndexes,
+      cleanGallery.length
+    );
+
     setSavingProduct(true);
     try {
       await createProduct({
@@ -712,10 +806,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         reviewCount: 1,
         imageUrl: primaryImg,
         gallery: cleanGallery,
-        colors: newColors
-          .split(',')
-          .map((c) => c.trim())
-          .filter(Boolean),
+        colors: parsedColors,
+        ...(Object.keys(cleanedMap).length > 0
+          ? { colorImageIndexes: cleanedMap }
+          : {}),
         specs: {
           Payment: 'Cash on Delivery Nationwide',
           ImageProtection: 'Locked & Immutable',
@@ -732,6 +826,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       setNewStockStatus('in_stock');
       setNewIsAvailable(true);
       setNewGallerySlots([]);
+      setNewColorImageIndexes({});
       showToast(
         `Product published with ${cleanGallery.length} locked gallery photo${
           cleanGallery.length > 1 ? 's' : ''
@@ -764,6 +859,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     setEditStockStatus(derivedStatus);
     setEditIsAvailable(p.isAvailable !== false && derivedStatus !== 'out_of_stock');
     setEditColors((p.colors || []).join(', '));
+    setEditColorImageIndexes(p.colorImageIndexes ? { ...p.colorImageIndexes } : {});
     setEditBadge(p.badgeText || '');
     setEditDesc(p.description);
     setEditActive(p.isActive);
@@ -779,6 +875,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     const discount = origNum > priceNum ? Math.round(((origNum - priceNum) / origNum) * 100) : 0;
     const stockNum =
       editStockStatus === 'out_of_stock' ? 0 : Math.max(0, Number(editStock) || 0);
+    const parsedColors = parseColorsCsv(editColors);
+    const galleryLen = Math.max(1, editingProduct.gallery?.length || 1);
 
     setSavingProduct(true);
     try {
@@ -795,15 +893,14 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         stock: stockNum,
         stockStatus: editStockStatus,
         isAvailable: editStockStatus === 'out_of_stock' ? false : editIsAvailable,
-        colors: editColors
-          .split(',')
-          .map((c) => c.trim())
-          .filter(Boolean),
+        colors: parsedColors,
+        colorImageIndexes: editColorImageIndexes,
+        galleryLength: galleryLen,
         badgeText: editBadge,
         isActive: editActive,
       });
       setEditingProduct(null);
-      showToast('Inventory details updated. Product image remains locked.');
+      showToast('Inventory details & color-to-image links saved.');
     } catch (err) {
       setFormError(err instanceof Error ? err.message : 'Failed to update product.');
     } finally {
@@ -2169,6 +2266,19 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                           </option>
                         ))}
                       </select>
+                      <select
+                        value={invColor}
+                        onChange={(e) => setInvColor(e.target.value)}
+                        aria-label="Filter inventory by color"
+                        className="px-3 py-2 rounded-lg border border-neutral-300 text-xs bg-white font-medium"
+                      >
+                        <option value="All">All Colors</option>
+                        {availableInventoryColors.map((colorName) => (
+                          <option key={colorName} value={colorName}>
+                            Color: {colorName}
+                          </option>
+                        ))}
+                      </select>
                     </div>
 
                     <div className="flex items-center gap-2 text-xs text-neutral-600">
@@ -2305,6 +2415,37 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                                         {!p.isActive ? ' · Hidden' : ''}
                                       </span>
                                     </div>
+                                    {p.colors && p.colors.length > 0 && (
+                                      <div className="flex items-center gap-1 flex-wrap pt-0.5">
+                                        {p.colors.slice(0, 4).map((c) => {
+                                          const linked =
+                                            p.colorImageIndexes &&
+                                            p.colorImageIndexes[c] !== undefined;
+                                          return (
+                                            <span
+                                              key={c}
+                                              className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-neutral-100 border border-neutral-200 text-[10px] text-neutral-700"
+                                            >
+                                              <span
+                                                className="w-2 h-2 rounded-full border border-neutral-300 shrink-0"
+                                                style={{ backgroundColor: getColorHex(c) }}
+                                              />
+                                              <span>{c}</span>
+                                              {linked && (
+                                                <span className="text-[9px] font-bold text-[#FB7701]">
+                                                  #{p.colorImageIndexes![c] + 1}
+                                                </span>
+                                              )}
+                                            </span>
+                                          );
+                                        })}
+                                        {p.colors.length > 4 && (
+                                          <span className="text-[10px] text-neutral-400">
+                                            +{p.colors.length - 4}
+                                          </span>
+                                        )}
+                                      </div>
+                                    )}
                                   </div>
                                 </div>
                               </td>
@@ -4708,28 +4849,52 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                         )}
 
                         {slotUrl && (
-                          <div className="flex items-center justify-between gap-1">
-                            <label className="text-[10px] font-semibold text-neutral-700 hover:text-[#FB7701] cursor-pointer underline">
-                              Replace
-                              <input
-                                type="file"
-                                accept="image/*"
-                                disabled={uploadingImg}
-                                onChange={(e) => void handleSingleSlotUpload(slotIdx, e)}
-                                className="hidden"
-                              />
-                            </label>
-                            {!isCover && (
-                              <button
-                                type="button"
-                                onClick={() => handlePromoteSlotToCover(slotIdx)}
-                                title="Set as Main Cover"
-                                className="inline-flex items-center gap-0.5 text-[10px] font-bold text-[#FB7701] hover:underline cursor-pointer"
-                              >
-                                <Star className="w-2.5 h-2.5 fill-[#FB7701]" />
-                                Cover
-                              </button>
-                            )}
+                          <div className="space-y-1.5">
+                            <div className="flex items-center justify-between gap-1">
+                              <label className="text-[10px] font-semibold text-neutral-700 hover:text-[#FB7701] cursor-pointer underline">
+                                Replace
+                                <input
+                                  type="file"
+                                  accept="image/*"
+                                  disabled={uploadingImg}
+                                  onChange={(e) => void handleSingleSlotUpload(slotIdx, e)}
+                                  className="hidden"
+                                />
+                              </label>
+                              {!isCover && (
+                                <button
+                                  type="button"
+                                  onClick={() => handlePromoteSlotToCover(slotIdx)}
+                                  title="Set as Main Cover"
+                                  className="inline-flex items-center gap-0.5 text-[10px] font-bold text-[#FB7701] hover:underline cursor-pointer"
+                                >
+                                  <Star className="w-2.5 h-2.5 fill-[#FB7701]" />
+                                  Cover
+                                </button>
+                              )}
+                            </div>
+                            <select
+                              value={
+                                Object.entries(newColorImageIndexes).find(
+                                  ([, idx]) => idx === slotIdx
+                                )?.[0] || ''
+                              }
+                              onChange={(e) => assignSlotColorInNew(slotIdx, e.target.value)}
+                              aria-label={`Connect color to photo ${slotIdx + 1}`}
+                              className="w-full px-1.5 py-1 rounded border border-neutral-300 bg-neutral-50 text-[10px] font-medium text-neutral-800"
+                            >
+                              <option value="">Link Color...</option>
+                              {Array.from(
+                                new Set([
+                                  ...parseColorsCsv(newColors),
+                                  ...COMMON_COLOR_PRESETS,
+                                ])
+                              ).map((c) => (
+                                <option key={c} value={c}>
+                                  {c}
+                                </option>
+                              ))}
+                            </select>
                           </div>
                         )}
                       </div>
@@ -4922,16 +5087,98 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   </div>
                 </div>
 
-                <div>
-                  <label className="block text-xs font-semibold text-neutral-700 mb-1">
-                    Color / Options (comma-separated)
-                  </label>
-                  <input
-                    type="text"
-                    value={newColors}
-                    onChange={(e) => setNewColors(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg border border-neutral-300 text-xs"
-                  />
+                <div className="sm:col-span-2 space-y-2.5 p-3.5 rounded-xl bg-neutral-50 border border-neutral-200">
+                  <div>
+                    <label className="block text-xs font-bold text-neutral-900 mb-1">
+                      Color / Options (comma-separated or click swatches below)
+                    </label>
+                    <input
+                      type="text"
+                      value={newColors}
+                      onChange={(e) => setNewColors(e.target.value)}
+                      placeholder="e.g. Black, White, Blue"
+                      className="w-full px-3 py-2 rounded-lg border border-neutral-300 bg-white text-xs"
+                    />
+                  </div>
+
+                  <div className="flex flex-wrap gap-1.5">
+                    {COMMON_COLOR_PRESETS.map((preset) => {
+                      const active = parseColorsCsv(newColors).some(
+                        (c) => c.toLowerCase() === preset.toLowerCase()
+                      );
+                      return (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() => toggleColorToken(newColors, setNewColors, preset)}
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-semibold transition-colors cursor-pointer ${
+                            active
+                              ? 'border-[#111111] bg-[#111111] text-white'
+                              : 'border-neutral-300 bg-white text-neutral-700 hover:border-neutral-500'
+                          }`}
+                        >
+                          <span
+                            className="w-2.5 h-2.5 rounded-full border border-neutral-300 shrink-0"
+                            style={{ backgroundColor: getColorHex(preset) }}
+                          />
+                          {preset}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {parseColorsCsv(newColors).length > 0 && newGallerySlots.length > 0 && (
+                    <div className="pt-2 border-t border-neutral-200 space-y-2">
+                      <p className="text-[11px] font-bold text-neutral-800">
+                        Connect Each Color to Product Image (Clicking color on product page shows linked image):
+                      </p>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {parseColorsCsv(newColors).map((color, idx) => {
+                          const linkedIdx =
+                            newColorImageIndexes[color] !== undefined
+                              ? Math.min(newGallerySlots.length - 1, newColorImageIndexes[color])
+                              : idx % newGallerySlots.length;
+                          return (
+                            <div
+                              key={color}
+                              className="flex items-center justify-between gap-2 p-2 rounded-lg bg-white border border-neutral-200"
+                            >
+                              <div className="flex items-center gap-2 min-w-0">
+                                <img
+                                  src={newGallerySlots[linkedIdx]}
+                                  alt={color}
+                                  className="w-8 h-8 rounded object-cover border border-neutral-200 shrink-0"
+                                />
+                                <span
+                                  className="w-2.5 h-2.5 rounded-full border border-neutral-300 shrink-0"
+                                  style={{ backgroundColor: getColorHex(color) }}
+                                />
+                                <span className="text-xs font-semibold text-neutral-900 truncate">
+                                  {color}
+                                </span>
+                              </div>
+                              <select
+                                value={String(linkedIdx)}
+                                onChange={(e) =>
+                                  setNewColorImageIndexes((prev) => ({
+                                    ...prev,
+                                    [color]: Number(e.target.value),
+                                  }))
+                                }
+                                className="px-2 py-1 rounded border border-neutral-300 bg-neutral-50 text-[11px] font-semibold"
+                              >
+                                {newGallerySlots.map((_, slotIdx) => (
+                                  <option key={slotIdx} value={String(slotIdx)}>
+                                    {slotIdx === 0 ? 'Photo 1 (Cover)' : `Photo ${slotIdx + 1}`}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
                 </div>
 
                 <div>
@@ -5029,23 +5276,37 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   {(editingProduct.gallery && editingProduct.gallery.length > 0
                     ? editingProduct.gallery
                     : [editingProduct.imageUrl]
-                  ).map((imgUrl, idx) => (
-                    <img
-                      key={`${editingProduct.id}-locked-${idx}`}
-                      src={imgUrl}
-                      alt={`${editingProduct.title} ${idx + 1}`}
-                      draggable={false}
-                      className={`w-14 h-14 rounded-lg object-cover border shrink-0 bg-white ${
-                        idx === 0 ? 'border-[#FB7701]' : 'border-neutral-300'
-                      }`}
-                    />
-                  ))}
+                  ).map((imgUrl, idx) => {
+                    const linkedColors = Object.entries(editColorImageIndexes)
+                      .filter(([, mappedIdx]) => mappedIdx === idx)
+                      .map(([colorName]) => colorName);
+                    return (
+                      <div key={`${editingProduct.id}-locked-${idx}`} className="shrink-0 space-y-1 text-center">
+                        <div className="relative">
+                          <img
+                            src={imgUrl}
+                            alt={`${editingProduct.title} ${idx + 1}`}
+                            draggable={false}
+                            className={`w-14 h-14 rounded-lg object-cover border bg-white ${
+                              idx === 0 ? 'border-[#FB7701]' : 'border-neutral-300'
+                            }`}
+                          />
+                          <span className="absolute -top-1 -left-1 px-1 rounded bg-[#111111] text-white text-[9px] font-mono-num font-bold">
+                            #{idx + 1}
+                          </span>
+                        </div>
+                        {linkedColors.length > 0 && (
+                          <p className="text-[9px] font-bold text-[#FB7701] max-w-[56px] truncate">
+                            {linkedColors.join(', ')}
+                          </p>
+                        )}
+                      </div>
+                    );
+                  })}
                 </div>
 
                 <p className="text-[11px] text-neutral-600">
-                  Per store security policy, uploaded product images cannot be modified after
-                  creation. Use &ldquo;Clone as New with 3–5 Photos&rdquo; to publish a new multi-image
-                  listing quickly.
+                  Uploaded photos stay locked, and you can connect any color below (e.g. Black or White) to any photo above (#1..#{editingProduct.gallery?.length || 1}).
                 </p>
               </div>
 
@@ -5181,16 +5442,103 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     className="w-full px-3 py-2 rounded-lg border border-neutral-300 text-xs font-mono-num"
                   />
                 </div>
-                <div>
-                  <label className="block text-xs font-semibold text-neutral-700 mb-1">
-                    Colors / Variants
-                  </label>
-                  <input
-                    type="text"
-                    value={editColors}
-                    onChange={(e) => setEditColors(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg border border-neutral-300 text-xs"
-                  />
+                <div className="sm:col-span-2 space-y-2.5 p-3.5 rounded-xl bg-neutral-50 border border-neutral-200">
+                  <div>
+                    <label className="block text-xs font-bold text-neutral-900 mb-1">
+                      Colors / Variants (comma-separated or click swatches)
+                    </label>
+                    <input
+                      type="text"
+                      value={editColors}
+                      onChange={(e) => setEditColors(e.target.value)}
+                      placeholder="e.g. Black, White, Blue"
+                      className="w-full px-3 py-2 rounded-lg border border-neutral-300 bg-white text-xs"
+                    />
+                  </div>
+
+                  <div className="flex flex-wrap gap-1.5">
+                    {COMMON_COLOR_PRESETS.map((preset) => {
+                      const active = parseColorsCsv(editColors).some(
+                        (c) => c.toLowerCase() === preset.toLowerCase()
+                      );
+                      return (
+                        <button
+                          key={preset}
+                          type="button"
+                          onClick={() => toggleColorToken(editColors, setEditColors, preset)}
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-semibold transition-colors cursor-pointer ${
+                            active
+                              ? 'border-[#111111] bg-[#111111] text-white'
+                              : 'border-neutral-300 bg-white text-neutral-700 hover:border-neutral-500'
+                          }`}
+                        >
+                          <span
+                            className="w-2.5 h-2.5 rounded-full border border-neutral-300 shrink-0"
+                            style={{ backgroundColor: getColorHex(preset) }}
+                          />
+                          {preset}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  {parseColorsCsv(editColors).length > 0 && (
+                    <div className="pt-2 border-t border-neutral-200 space-y-2">
+                      <p className="text-[11px] font-bold text-neutral-800">
+                        Connect Color → Gallery Image (Product page shows selected color&apos;s photo):
+                      </p>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {parseColorsCsv(editColors).map((color, idx) => {
+                          const editGallery =
+                            editingProduct.gallery && editingProduct.gallery.length > 0
+                              ? editingProduct.gallery
+                              : [editingProduct.imageUrl];
+                          const mapped = editColorImageIndexes[color];
+                          const resolvedIdx =
+                            typeof mapped === 'number' && mapped >= 0 && mapped < editGallery.length
+                              ? mapped
+                              : idx % editGallery.length;
+                          return (
+                            <div
+                              key={color}
+                              className="flex items-center justify-between gap-2 p-2 rounded-lg bg-white border border-neutral-200"
+                            >
+                              <div className="flex items-center gap-2 min-w-0">
+                                <img
+                                  src={editGallery[resolvedIdx]}
+                                  alt={color}
+                                  className="w-8 h-8 rounded object-cover border border-neutral-200 shrink-0"
+                                />
+                                <span
+                                  className="w-2.5 h-2.5 rounded-full border border-neutral-300 shrink-0"
+                                  style={{ backgroundColor: getColorHex(color) }}
+                                />
+                                <span className="text-xs font-semibold text-neutral-900 truncate">
+                                  {color}
+                                </span>
+                              </div>
+                              <select
+                                value={String(resolvedIdx)}
+                                onChange={(e) =>
+                                  setEditColorImageIndexes((prev) => ({
+                                    ...prev,
+                                    [color]: Number(e.target.value),
+                                  }))
+                                }
+                                className="px-2 py-1 rounded border border-neutral-300 bg-neutral-50 text-[11px] font-semibold"
+                              >
+                                {editGallery.map((_, gIdx) => (
+                                  <option key={gIdx} value={String(gIdx)}>
+                                    {gIdx === 0 ? 'Photo #1 (Cover)' : `Photo #${gIdx + 1}`}
+                                  </option>
+                                ))}
+                              </select>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
                 </div>
                 <div className="sm:col-span-2">
                   <label className="block text-xs font-semibold text-neutral-700 mb-1">

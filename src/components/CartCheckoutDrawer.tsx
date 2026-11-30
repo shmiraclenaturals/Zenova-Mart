@@ -26,6 +26,7 @@ import {
   formatWhatsAppDisplay,
   toIntlWhatsApp,
 } from '../utils/whatsapp';
+import { resolveColorGalleryIndex } from '../utils/colorMapping';
 
 interface CartCheckoutDrawerProps {
   isOpen: boolean;
@@ -108,14 +109,18 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
         address,
         notes,
         channel: 'checkout_cod',
-        items: items.map((item) => ({
-          productId: item.product.id,
-          title: item.product.title.slice(0, 120),
-          pricePkr: item.product.pricePkr,
-          quantity: item.quantity,
-          color: item.selectedColor,
-          imageUrl: item.product.imageUrl.slice(0, 200),
-        })),
+        items: items.map((item) => {
+          const colorIdx = resolveColorGalleryIndex(item.product, item.selectedColor);
+          const colorImg = item.product.gallery?.[colorIdx] || item.product.imageUrl;
+          return {
+            productId: item.product.id,
+            title: item.product.title.slice(0, 120),
+            pricePkr: item.product.pricePkr,
+            quantity: item.quantity,
+            color: item.selectedColor,
+            imageUrl: colorImg.slice(0, 200),
+          };
+        }),
         subtotalPkr: subtotal,
         deliveryFeePkr: deliveryFee,
         totalPkr: grandTotal,
@@ -353,13 +358,16 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
 
               {/* Cart Item List */}
               <div className="space-y-3">
-                {items.map((item) => (
+                {items.map((item) => {
+                  const colorIdx = resolveColorGalleryIndex(item.product, item.selectedColor);
+                  const thumbUrl = item.product.gallery?.[colorIdx] || item.product.imageUrl;
+                  return (
                   <div
                     key={`${item.product.id}-${item.selectedColor}`}
                     className="flex gap-3 p-3 rounded-xl border border-neutral-200 bg-white"
                   >
                     <img
-                      src={item.product.imageUrl}
+                      src={thumbUrl}
                       alt={item.product.title}
                       referrerPolicy="no-referrer"
                       draggable={false}
@@ -412,7 +420,8 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
                       </div>
                     </div>
                   </div>
-                ))}
+                  );
+                })}
               </div>
 
               {/* Dual WhatsApp Instant Order Buttons */}

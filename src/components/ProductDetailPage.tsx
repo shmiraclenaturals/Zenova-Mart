@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   ArrowLeft,
   Award,
@@ -15,7 +15,12 @@ import {
   Truck,
   Zap,
 } from 'lucide-react';
-import { DEFAULT_STORE_CONFIG, Product, StoreConfig } from '../types';
+import {
+  DEFAULT_STORE_CONFIG,
+  Product,
+  StoreConfig,
+} from '../types';
+import { getColorHex, resolveColorGalleryIndex } from '../utils/colorMapping';
 import {
   buildWhatsAppProductOrderUrl,
   calculateDeliveryFee,
@@ -25,11 +30,14 @@ import {
   toIntlWhatsApp,
 } from '../utils/whatsapp';
 import { ProductCard } from './ProductCard';
+import { ReviewSection } from './ReviewSection';
 
 interface ProductDetailPageProps {
   product: Product;
   relatedProducts: Product[];
   storeConfig?: StoreConfig;
+  defaultReviewerName?: string;
+  canModerateReviews?: boolean;
   onBack: () => void;
   onAddToCart: (product: Product, quantity: number, color: string) => void;
   onOpenShare: (product: Product) => void;
@@ -37,46 +45,14 @@ interface ProductDetailPageProps {
   onWhatsAppClick: (product: Product, phoneRaw: string) => void;
 }
 
-const SAMPLE_REVIEWS = [
-  {
-    id: 'r1',
-    author: 'Muhammad Muneeb',
-    tag: 'Practical',
-    rating: 5,
-    date: 'Oct 31, 2026',
-    comment:
-      'Looks well made and sturdy. Soft microfiber inside, great build quality and fits comfortably. Cash on Delivery arrived fast.',
-  },
-  {
-    id: 'r2',
-    author: 'Us***a',
-    tag: 'Quality',
-    rating: 5,
-    date: 'Oct 11, 2026',
-    comment: 'Bro, just get it trust me. Exact match to photos.',
-  },
-  {
-    id: 'r3',
-    author: 'Ali Raza',
-    tag: 'Value',
-    rating: 5,
-    date: 'Feb 27, 2026',
-    comment: 'Good product, very satisfied with quality and packaging.',
-  },
-  {
-    id: 'r4',
-    author: 'Im***y7',
-    tag: 'Practical',
-    rating: 5,
-    date: 'Aug 23, 2026',
-    comment: 'Amazing! Ordered via WhatsApp and paid Cash on Delivery.',
-  },
-];
+
 
 export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   product,
   relatedProducts,
   storeConfig = DEFAULT_STORE_CONFIG,
+  defaultReviewerName = '',
+  canModerateReviews = false,
   onBack,
   onAddToCart,
   onOpenShare,
@@ -89,31 +65,36 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   const secondaryWaIntl = toIntlWhatsApp(storeConfig.secondaryWhatsapp);
   const gallery =
     product.gallery && product.gallery.length > 0 ? product.gallery : [product.imageUrl];
-  const [activeIndex, setActiveIndex] = useState(0);
-  const [selectedColor, setSelectedColor] = useState(
-    product.colors?.[0] || 'Standard'
+  const initialColor = product.colors?.[0] || 'Standard';
+
+  const [selectedColor, setSelectedColor] = useState(initialColor);
+  const [activeIndex, setActiveIndex] = useState(() =>
+    resolveColorGalleryIndex(product, initialColor, 0)
   );
   const [quantity, setQuantity] = useState(1);
   const [addedFeedback, setAddedFeedback] = useState(false);
   const [showAllDetails, setShowAllDetails] = useState(false);
-  const [reviewFilter, setReviewFilter] = useState<string>('All');
-  const [showAllReviews, setShowAllReviews] = useState(false);
   const [secondsLeft, setSecondsLeft] = useState(33 * 3600 + 8 * 60 + 15);
   const [copiedPid, setCopiedPid] = useState(false);
+  const [reviewStats, setReviewStats] = useState({
+    rating: product.rating,
+    count: product.reviewCount,
+  });
+  const [openAllReviewsTrigger, setOpenAllReviewsTrigger] = useState(0);
 
   const displayPid = getDisplayProductId(product);
   const deliveryFee = calculateDeliveryFee(product.pricePkr * quantity, storeConfig);
 
   useEffect(() => {
-    setActiveIndex(0);
-    setSelectedColor(product.colors?.[0] || 'Standard');
+    const nextColor = product.colors?.[0] || 'Standard';
+    setSelectedColor(nextColor);
+    setActiveIndex(resolveColorGalleryIndex(product, nextColor, 0));
     setQuantity(1);
     setAddedFeedback(false);
-    setReviewFilter('All');
-    setShowAllReviews(false);
     setCopiedPid(false);
+    setReviewStats({ rating: product.rating, count: product.reviewCount });
     window.scrollTo({ top: 0, behavior: 'smooth' });
-  }, [product]);
+  }, [product.id]);
 
   useEffect(() => {
     const timer = setInterval(() => {
@@ -141,9 +122,30 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
     setTimeout(() => setAddedFeedback(false), 1800);
   };
 
-  const visibleReviews = SAMPLE_REVIEWS.filter(
-    (r) => reviewFilter === 'All' || r.tag === reviewFilter
+  const handleReviewStatsChange = useCallback(
+    (next: { rating: number; count: number }) => {
+      setReviewStats(next);
+    },
+    []
   );
+
+  const handleSelectColorFromReview = useCallback(
+    (colorName: string) => {
+      const idx = (product.colors || []).findIndex(
+        (c) => c.trim().toLowerCase() === colorName.trim().toLowerCase()
+      );
+      if (idx >= 0) {
+        const matched = product.colors[idx];
+        setSelectedColor(matched);
+        setActiveIndex(resolveColorGalleryIndex(product, matched, idx));
+        window.scrollTo({ top: 0, behavior: 'smooth' });
+      }
+    },
+    [product]
+  );
+
+  const effectiveRating = reviewStats.rating;
+  const effectiveReviewCount = reviewStats.count;
 
   const soldLabel =
     product.soldCount >= 1000000
@@ -173,7 +175,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   return (
     <div className="bg-white min-h-screen pb-16 lg:pb-0">
       <div className="max-w-[1440px] mx-auto px-3 sm:px-4 py-3 sm:py-3.5 space-y-6 sm:space-y-8">
-        {/* Top Breadcrumb matching Video 00:03 */}
+        {/* Top Breadcrumb */}
         <div className="flex items-center justify-between gap-4 text-xs text-neutral-500 pb-1">
           <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar whitespace-nowrap">
             <button
@@ -193,12 +195,12 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
           </div>
         </div>
 
-        {/* Main 2-Column Product Layout matching 00:00 - 00:31 */}
+        {/* Main 2-Column Product Layout */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8 items-start">
           {/* LEFT COLUMN: Hover Thumbnail Rail + Main Viewer + Reviews + Seller + Specs */}
           <div className="lg:col-span-7 space-y-6 sm:space-y-7">
             <div className="flex flex-col-reverse sm:flex-row gap-2.5 sm:gap-3">
-              {/* Responsive Thumbnail Strip: Horizontal on mobile, Vertical left rail on sm+ */}
+              {/* Responsive Thumbnail Strip */}
               <div className="flex flex-row sm:flex-col gap-2 overflow-x-auto sm:overflow-visible no-scrollbar sm:w-16 shrink-0 pb-1 sm:pb-0">
                 {gallery.map((imgSrc, idx) => (
                   <button
@@ -224,16 +226,26 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                 ))}
               </div>
 
-              {/* Large Main Product Photo (Immutable / Protected, No Clutter) */}
+              {/* Large Main Product Photo (Automatically updates on Color Click) */}
               <div className="relative flex-1 aspect-square max-h-[540px] sm:max-h-[600px] bg-[#F8F8F8] rounded-md overflow-hidden select-none">
                 <img
                   src={gallery[activeIndex] || product.imageUrl}
-                  alt={product.title}
+                  alt={`${product.title}${selectedColor ? ` - ${selectedColor}` : ''}`}
                   referrerPolicy="no-referrer"
                   draggable={false}
                   onContextMenu={(e) => e.preventDefault()}
                   className="w-full h-full object-contain pointer-events-none"
                 />
+
+                {product.colors && product.colors.length > 0 && selectedColor && (
+                  <span className="absolute top-3 left-3 inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/90 border border-neutral-200 shadow-2xs text-[11px] font-bold text-[#111111]">
+                    <span
+                      className="w-2.5 h-2.5 rounded-full border border-neutral-300 shrink-0"
+                      style={{ backgroundColor: getColorHex(selectedColor) }}
+                    />
+                    {selectedColor}
+                  </span>
+                )}
 
                 {gallery.length > 1 && (
                   <>
@@ -261,87 +273,18 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
               </div>
             </div>
 
-            {/* Verified Reviews Section matching Video 00:06 & 00:25 */}
-            <div className="border-t border-neutral-200 pt-5 space-y-4">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <div className="flex items-center gap-2.5">
-                  <span className="font-mono-num text-base font-bold text-[#111111]">
-                    {product.reviewCount.toLocaleString()} reviews
-                  </span>
-                  <span className="text-neutral-300">|</span>
-                  <span className="font-mono-num text-base font-bold text-[#111111]">
-                    {product.rating.toFixed(1)}
-                  </span>
-                  <div className="flex items-center text-[#111111]">
-                    {Array.from({ length: 5 }).map((_, i) => (
-                      <Star key={i} className="w-3.5 h-3.5 fill-[#111111]" />
-                    ))}
-                  </div>
-                </div>
+            {/* Professional Customer Reviews & Rating Histogram */}
+            <ReviewSection
+              product={product}
+              selectedColor={selectedColor}
+              defaultReviewerName={defaultReviewerName}
+              canModerateReviews={canModerateReviews}
+              onSelectColor={handleSelectColorFromReview}
+              onReviewStatsChange={handleReviewStatsChange}
+              openAllReviewsTrigger={openAllReviewsTrigger}
+            />
 
-                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-emerald-50 text-emerald-700 text-xs font-semibold">
-                  <ShieldCheck className="w-4 h-4" />
-                  All reviews are from verified purchases
-                </span>
-              </div>
-
-              {/* Review Filter Tags */}
-              <div className="flex flex-wrap gap-2 text-xs">
-                {[
-                  { id: 'All', label: 'All Reviews' },
-                  { id: 'Practical', label: 'Practical (1,192)' },
-                  { id: 'Quality', label: 'Quality (206)' },
-                  { id: 'Value', label: 'Great Value (253)' },
-                ].map((tag) => (
-                  <button
-                    key={tag.id}
-                    type="button"
-                    onClick={() => setReviewFilter(tag.id)}
-                    className={`px-3 py-1 rounded-full border transition-colors cursor-pointer ${
-                      reviewFilter === tag.id
-                        ? 'border-[#111111] bg-[#111111] text-white font-semibold'
-                        : 'border-neutral-200 bg-neutral-50 text-neutral-700 hover:border-neutral-400'
-                    }`}
-                  >
-                    {tag.label}
-                  </button>
-                ))}
-              </div>
-
-              <div className="divide-y divide-neutral-100">
-                {(showAllReviews ? visibleReviews : visibleReviews.slice(0, 3)).map((rev) => (
-                  <div key={rev.id} className="py-3.5 space-y-1.5">
-                    <div className="flex items-center justify-between text-xs">
-                      <div className="flex items-center gap-2">
-                        <span className="w-6 h-6 rounded-full bg-neutral-200 text-neutral-700 font-bold text-[10px] flex items-center justify-center">
-                          {rev.author.slice(0, 2).toUpperCase()}
-                        </span>
-                        <span className="font-semibold text-neutral-900">{rev.author}</span>
-                        <span className="text-neutral-400">in PK on {rev.date}</span>
-                      </div>
-                      <div className="flex items-center text-[#111111]">
-                        {Array.from({ length: rev.rating }).map((_, i) => (
-                          <Star key={i} className="w-3 h-3 fill-[#111111]" />
-                        ))}
-                      </div>
-                    </div>
-                    <p className="text-xs text-neutral-800 pl-8">{rev.comment}</p>
-                  </div>
-                ))}
-              </div>
-
-              <div className="flex justify-center pt-1">
-                <button
-                  type="button"
-                  onClick={() => setShowAllReviews((prev) => !prev)}
-                  className="px-6 py-2 rounded-full border border-neutral-300 hover:border-neutral-900 text-xs font-semibold text-neutral-800 cursor-pointer"
-                >
-                  {showAllReviews ? 'Show fewer reviews' : 'See all reviews'}
-                </button>
-              </div>
-            </div>
-
-            {/* Store Seller Banner matching Video 00:26 */}
+            {/* Store Seller Banner */}
             <div className="border-t border-neutral-200 pt-5">
               <div className="flex items-center justify-between p-4 rounded-xl border border-neutral-200 bg-white">
                 <div className="flex items-center gap-3">
@@ -358,7 +301,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                       </span>
                     </div>
                     <p className="text-xs text-neutral-500">
-                      687K Followers · {soldLabel} Sold · {product.rating.toFixed(1)} ★
+                      687K Followers · {soldLabel} Sold · {effectiveRating.toFixed(1)} ★
                     </p>
                   </div>
                 </div>
@@ -368,7 +311,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
               </div>
             </div>
 
-            {/* Product Specs & Details matching Video 00:27 */}
+            {/* Product Specs & Details */}
             <div className="border-t border-neutral-200 pt-5 space-y-4">
               {specEntries.length > 0 && (
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 text-xs">
@@ -400,7 +343,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
             </div>
           </div>
 
-          {/* RIGHT COLUMN: Sticky Purchase Module matching Video 00:00 - 00:31 */}
+          {/* RIGHT COLUMN: Sticky Purchase Module */}
           <div className="lg:col-span-5">
             <div className="lg:sticky lg:top-24 space-y-3.5">
               {/* Top Deal Strip + Share Button */}
@@ -436,7 +379,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                 {product.title}
               </h1>
 
-              {/* Brand + Temu-Style Product ID + Sold + Star Seller + Rating */}
+              {/* Brand + Product ID + Sold + Star Seller + Rating */}
               <div className="space-y-1.5 text-xs">
                 <div className="flex flex-wrap items-center gap-2">
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-neutral-100 text-neutral-700 font-medium">
@@ -468,14 +411,18 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                     </span>
                   </div>
 
-                  <div className="flex items-center gap-1 font-bold text-neutral-900">
-                    <span>{product.rating.toFixed(1)}</span>
+                  <button
+                    type="button"
+                    onClick={() => setOpenAllReviewsTrigger((n) => n + 1)}
+                    className="flex items-center gap-1.5 font-bold text-[#111111] hover:text-[#FB7701] transition-colors cursor-pointer"
+                  >
+                    <span className="font-mono-num">{effectiveRating.toFixed(1)}</span>
                     <div className="flex items-center text-[#111111]">
                       {Array.from({ length: 5 }).map((_, i) => (
-                        <Star key={i} className="w-3 h-3 fill-[#111111]" />
+                        <Star key={i} className="w-3.5 h-3.5 fill-[#111111] text-[#111111]" />
                       ))}
                     </div>
-                  </div>
+                  </button>
                 </div>
 
                 {product.badgeText && (
@@ -504,7 +451,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                 )}
               </div>
 
-              {/* LIGHTNING DEAL Countdown Bar matching Temu 100% */}
+              {/* LIGHTNING DEAL Countdown Bar */}
               <div className="rounded-[4px] bg-gradient-to-r from-[#E62E04] via-[#FF4D00] to-[#FB7701] text-white px-3.5 py-2 flex items-center justify-between text-xs font-bold shadow-2xs">
                 <span className="inline-flex items-center gap-1.5 tracking-wide uppercase">
                   <Zap className="w-3.5 h-3.5 fill-amber-300 text-amber-300 shrink-0" />
@@ -515,15 +462,23 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                 </span>
               </div>
 
-              {/* Photo Color Swatch Cards matching Temu 100% */}
+              {/* Color Swatches Connected to Exact Product Images */}
               {product.colors && product.colors.length > 0 && (
                 <div className="space-y-2">
-                  <p className="text-xs font-semibold text-neutral-800">
-                    Color: <span className="font-bold text-[#111111]">{selectedColor}</span>
+                  <p className="text-xs font-semibold text-neutral-800 flex items-center gap-1.5">
+                    Color:{' '}
+                    <span className="inline-flex items-center gap-1 font-bold text-[#111111]">
+                      <span
+                        className="w-3 h-3 rounded-full border border-neutral-300 inline-block"
+                        style={{ backgroundColor: getColorHex(selectedColor) }}
+                      />
+                      {selectedColor}
+                    </span>
                   </p>
                   <div className="flex flex-wrap gap-2">
                     {product.colors.map((color, idx) => {
-                      const swatchThumb = gallery[idx % gallery.length] || product.imageUrl;
+                      const mappedIndex = resolveColorGalleryIndex(product, color, idx);
+                      const swatchThumb = gallery[mappedIndex] || product.imageUrl;
                       const isSelected = selectedColor === color;
                       const isHot = idx < 2;
                       return (
@@ -532,7 +487,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                           type="button"
                           onClick={() => {
                             setSelectedColor(color);
-                            setActiveIndex(idx % gallery.length);
+                            setActiveIndex(mappedIndex);
                           }}
                           className={`group relative flex items-center gap-2 pr-3 pl-1 py-1 rounded-[5px] border text-left transition-all cursor-pointer ${
                             isSelected
@@ -556,6 +511,10 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                               </span>
                             )}
                             <span
+                              className="w-2.5 h-2.5 rounded-full border border-neutral-300 shrink-0"
+                              style={{ backgroundColor: getColorHex(color) }}
+                            />
+                            <span
                               className={`text-xs ${
                                 isSelected
                                   ? 'font-bold text-[#111111]'
@@ -574,11 +533,6 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
 
               {/* Qty & Live Stock Status */}
               {(() => {
-                const isOutOfStock =
-                  product.isAvailable === false ||
-                  product.stockStatus === 'out_of_stock' ||
-                  product.stock <= 0;
-                const isPreOrder = !isOutOfStock && product.stockStatus === 'pre_order';
                 const isLowStock =
                   !isOutOfStock &&
                   !isPreOrder &&
@@ -621,7 +575,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                       )}
                     </div>
 
-                    {/* Giant Orange Pill CTA matching Video */}
+                    {/* Giant Orange Pill CTA */}
                     <button
                       type="button"
                       disabled={isOutOfStock}
@@ -700,7 +654,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                 Share on WhatsApp, Facebook & Social Media
               </button>
 
-              {/* Shipping & Courier Footer matching Video 00:01 / 00:31 */}
+              {/* Shipping & Courier Footer */}
               <div className="border-t border-neutral-200 pt-3.5 space-y-1.5 text-xs text-neutral-600">
                 <p className="flex items-center gap-2 font-semibold text-emerald-700">
                   <Truck className="w-4 h-4 shrink-0" />
@@ -724,7 +678,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
           </div>
         </div>
 
-        {/* Explore Your Interests Section matching Video 00:32 - 00:36 */}
+        {/* Explore Your Interests Section */}
         {relatedProducts.length > 0 && (
           <section className="border-t border-neutral-200 pt-6 sm:pt-8 space-y-4">
             <h2 className="text-base sm:text-lg font-bold text-[#111111]">

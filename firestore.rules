@@ -59,7 +59,7 @@ service cloud.firestore {
         'title', 'brand', 'category', 'subcategory', 'description',
         'pricePkr', 'originalPricePkr', 'discountPercent', 'stock',
         'soldCount', 'rating', 'reviewCount', 'imageUrl', 'gallery',
-        'colors', 'specs', 'badgeText', 'sku', 'stockStatus', 'isAvailable',
+        'colors', 'colorImageIndexes', 'specs', 'badgeText', 'sku', 'stockStatus', 'isAvailable',
         'isActive', 'imageLocked', 'createdBy', 'createdAt', 'updatedAt'
       ])
       && data.title is string && data.title.size() >= 2 && data.title.size() <= 180
@@ -78,6 +78,7 @@ service cloud.firestore {
       && data.gallery is list && data.gallery.size() >= 1 && data.gallery.size() <= 6 && data.gallery[0] is string && data.gallery[0].size() <= 250000
       && data.colors is list && data.colors.size() <= 12
       && (data.colors.size() == 0 || data.colors[0] is string)
+      && (!('colorImageIndexes' in data) || (data.colorImageIndexes is map && data.colorImageIndexes.keys().size() <= 12))
       && (!('specs' in data) || (data.specs is map && data.specs.keys().size() <= 15))
       && (!('badgeText' in data) || (data.badgeText is string && data.badgeText.size() <= 40))
       && (!('sku' in data) || (data.sku is string && data.sku.size() <= 40))
@@ -88,6 +89,32 @@ service cloud.firestore {
       && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
       && data.createdAt is timestamp
       && data.updatedAt is timestamp;
+    }
+
+    function isValidProductReview(data) {
+      return data.keys().hasAll([
+        'productId', 'userId', 'authorName', 'rating', 'tag', 'comment', 'createdAt'
+      ])
+      && data.keys().hasOnly([
+        'productId', 'userId', 'authorName', 'city', 'rating', 'headline', 'tag', 'color', 'comment', 'images', 'recommend', 'isVerifiedBuyer', 'createdAt'
+      ])
+      && isValidId(data.productId)
+      && data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128
+      && data.authorName is string && data.authorName.size() >= 2 && data.authorName.size() <= 80
+      && (!('city' in data) || (data.city is string && data.city.size() <= 60))
+      && data.rating is number && data.rating >= 1 && data.rating <= 5
+      && (!('headline' in data) || (data.headline is string && data.headline.size() <= 120))
+      && data.tag in ['Practical', 'Quality', 'Value', 'General']
+      && (!('color' in data) || (data.color is string && data.color.size() <= 40))
+      && data.comment is string && data.comment.size() >= 5 && data.comment.size() <= 1000
+      && (!('images' in data) || (
+        data.images is list
+        && data.images.size() <= 3
+        && (data.images.size() == 0 || (data.images[0] is string && data.images[0].size() <= 140000))
+      ))
+      && (!('recommend' in data) || data.recommend is bool)
+      && (!('isVerifiedBuyer' in data) || data.isVerifiedBuyer is bool)
+      && data.createdAt is timestamp;
     }
 
     function isValidOrder(data) {
@@ -305,10 +332,23 @@ service cloud.firestore {
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'title', 'brand', 'category', 'subcategory', 'description',
           'pricePkr', 'originalPricePkr', 'discountPercent', 'stock',
-          'soldCount', 'rating', 'reviewCount', 'colors', 'specs',
+          'soldCount', 'rating', 'reviewCount', 'colors', 'colorImageIndexes', 'specs',
           'badgeText', 'sku', 'stockStatus', 'isAvailable', 'isActive', 'updatedAt'
         ]);
       allow delete: if isAdmin() && isValidId(productId);
+    }
+
+    // Product Reviews: Publicly readable reviews per product; guest or signed-in create; admin delete moderation
+    match /product_reviews/{reviewId} {
+      allow list: if true;
+      allow get: if isValidId(reviewId);
+      allow create: if isValidId(reviewId)
+        && isValidProductReview(incoming())
+        && (!('isVerifiedBuyer' in incoming()) || incoming().isVerifiedBuyer == isVerifiedUser())
+        && incoming().createdAt == request.time
+        && ((isSignedIn() && incoming().userId == request.auth.uid) || (!isSignedIn() && incoming().userId == 'guest'));
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(reviewId);
     }
 
     // Categories: Public catalog read; Admin-only write with immutable image once locked

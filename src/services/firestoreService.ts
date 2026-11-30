@@ -19,6 +19,7 @@ import {
   MEGA_CATEGORIES,
 } from '../data/catalog';
 import { auth, db, getSessionId, handleFirestoreError, OperationType } from '../lib/firebase';
+import { sanitizeColorImageIndexes } from '../utils/colorMapping';
 import { normalizeSocialUrl, safeLogoSrc } from '../utils/whatsapp';
 import {
   ADMIN_EMAIL,
@@ -33,6 +34,8 @@ import {
   OrderItemPayload,
   OrderStatus,
   Product,
+  ProductReview,
+  ReviewTag,
   StockStatus,
   StoreConfig,
   SubCategoryItem,
@@ -165,6 +168,14 @@ export async function createProduct(
   const priceNum = Math.max(1, Math.round(Number(input.pricePkr) || 1));
   const origPriceNum = Math.max(priceNum, Math.round(Number(input.originalPricePkr) || priceNum));
 
+  const resolvedGallery =
+    input.gallery.length > 0 ? input.gallery.slice(0, 6) : [input.imageUrl];
+  const cleanColorImageIndexes = sanitizeColorImageIndexes(
+    cleanColors,
+    input.colorImageIndexes,
+    resolvedGallery.length
+  );
+
   const payload = {
     title: cleanTitle,
     brand: (input.brand || 'ZENOVA').trim().slice(0, 60) || 'ZENOVA',
@@ -182,8 +193,11 @@ export async function createProduct(
     rating: Math.min(5, Math.max(0, Number(input.rating || 4.8))),
     reviewCount: Math.max(0, Math.round(Number(input.reviewCount || 1))),
     imageUrl: input.imageUrl,
-    gallery: input.gallery.length > 0 ? input.gallery.slice(0, 6) : [input.imageUrl],
+    gallery: resolvedGallery,
     colors: cleanColors,
+    ...(Object.keys(cleanColorImageIndexes).length > 0
+      ? { colorImageIndexes: cleanColorImageIndexes }
+      : {}),
     specs: input.specs || {},
     badgeText: (input.badgeText || '').trim().slice(0, 40),
     isActive: Boolean(input.isActive),
@@ -222,6 +236,8 @@ export async function updateProductDetails(
     isAvailable: boolean;
     sku?: string;
     colors: string[];
+    colorImageIndexes?: Record<string, number>;
+    galleryLength?: number;
     badgeText?: string;
     isActive: boolean;
   }
@@ -242,6 +258,15 @@ export async function updateProductDetails(
   const origNum = Math.max(priceNum, Math.round(Number(updates.originalPricePkr) || priceNum));
   const cleanCategory = (updates.category || 'Featured').trim().slice(0, 80);
   const cleanSubcategory = (updates.subcategory || cleanCategory).trim().slice(0, 80);
+  const cleanColors = updates.colors.map((c) => c.trim()).filter(Boolean).slice(0, 12);
+  const cleanColorImageIndexes =
+    updates.colorImageIndexes !== undefined
+      ? sanitizeColorImageIndexes(
+          cleanColors,
+          updates.colorImageIndexes,
+          Math.max(1, updates.galleryLength || 6)
+        )
+      : undefined;
 
   try {
     await updateDoc(doc(db, 'products', productId), {
@@ -257,7 +282,10 @@ export async function updateProductDetails(
       stockStatus: updates.stockStatus,
       isAvailable: Boolean(updates.isAvailable),
       ...(updates.sku !== undefined ? { sku: updates.sku.trim().slice(0, 40) } : {}),
-      colors: updates.colors.map((c) => c.trim()).filter(Boolean).slice(0, 12),
+      colors: cleanColors,
+      ...(cleanColorImageIndexes !== undefined
+        ? { colorImageIndexes: cleanColorImageIndexes }
+        : {}),
       badgeText: (updates.badgeText || '').trim().slice(0, 40),
       isActive: Boolean(updates.isActive),
       updatedAt: serverTimestamp(),
@@ -1237,4 +1265,111 @@ export async function saveStoreConfig(input: StoreConfig): Promise<void> {
     handleFirestoreError(error, OperationType.WRITE, 'store_config/main');
   }
 }
+
+// --- Customer Product Reviews (product_reviews) ---
+
+export function subscribeProductReviews(
+  productId: string,
+  onData: (reviews: ProductReview[]) => void,
+  onError?: (err: Error) => void
+): () => void {
+  const cleanPid = productId.trim().slice(0, 128);
+  if (!cleanPid) {
+    onData([]);
+    return () => {};
+  }
+  const q = query(
+    collection(db, 'product_reviews'),
+    where('productId', '==', cleanPid),
+    limit(60)
+  );
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items = snap.docs
+        .map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<ProductReview, 'id'>),
+        }))
+        .sort((a, b) => getTimestampMillis(b.createdAt) - getTimestampMillis(a.createdAt));
+      onData(items);
+    },
+    (error) => {
+      console.error('Firestore subscribeProductReviews error:', error);
+      onError?.(error instanceof Error ? error : new Error(String(error)));
+    }
+  );
+}
+
+export async function createProductReview(input: {
+  productId: string;
+  authorName: string;
+  city?: string;
+  rating: number;
+  headline?: string;
+  tag: ReviewTag;
+  color?: string;
+  comment: string;
+  images?: string[];
+  recommend?: boolean;
+}): Promise<string> {
+  const cleanProductId = input.productId.trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128);
+  const cleanAuthor = input.authorName.trim().slice(0, 80);
+  const cleanCity = (input.city || '').trim().slice(0, 60);
+  const cleanHeadline = (input.headline || '').trim().slice(0, 120);
+  const cleanComment = input.comment.trim().slice(0, 1000);
+  const cleanColor = (input.color || '').trim().slice(0, 40);
+  const cleanRating = Math.min(5, Math.max(1, Math.round(Number(input.rating) || 5)));
+  const cleanImages = (input.images || [])
+    .filter((img) => typeof img === 'string' && img.length > 10 && img.length <= 135000)
+    .slice(0, 3);
+
+  if (!cleanProductId) {
+    throw new Error('Invalid product reference.');
+  }
+  if (cleanAuthor.length < 2) {
+    throw new Error('Please enter your name (at least 2 characters).');
+  }
+  if (cleanComment.length < 5) {
+    throw new Error('Please write a review of at least 5 characters.');
+  }
+
+  const user = auth.currentUser;
+  const userId = user?.uid || 'guest';
+  const reviewId =
+    'rev-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 6);
+
+  const payload = {
+    productId: cleanProductId,
+    userId,
+    authorName: cleanAuthor,
+    ...(cleanCity ? { city: cleanCity } : {}),
+    rating: cleanRating,
+    ...(cleanHeadline ? { headline: cleanHeadline } : {}),
+    tag: input.tag,
+    ...(cleanColor ? { color: cleanColor } : {}),
+    comment: cleanComment,
+    ...(cleanImages.length > 0 ? { images: cleanImages } : {}),
+    recommend: input.recommend !== false,
+    isVerifiedBuyer: Boolean(user?.emailVerified),
+    createdAt: serverTimestamp(),
+  };
+
+  try {
+    await setDoc(doc(db, 'product_reviews', reviewId), payload);
+    return reviewId;
+  } catch (error) {
+    handleFirestoreError(error, OperationType.CREATE, `product_reviews/${reviewId}`);
+  }
+}
+
+export async function removeProductReview(reviewId: string): Promise<void> {
+  const path = `product_reviews/${reviewId}`;
+  try {
+    await deleteDoc(doc(db, 'product_reviews', reviewId));
+  } catch (error) {
+    handleFirestoreError(error, OperationType.DELETE, path);
+  }
+}
+
 

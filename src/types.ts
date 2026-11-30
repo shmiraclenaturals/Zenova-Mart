@@ -39,6 +39,7 @@ export interface Product {
   imageUrl: string;
   gallery: string[];
   colors: string[];
+  colorImageIndexes?: Record<string, number>;
   specs?: Record<string, string>;
   badgeText?: string;
   isActive: boolean;
@@ -47,6 +48,25 @@ export interface Product {
   createdAt?: unknown;
   updatedAt?: unknown;
   isSeedFallback?: boolean;
+}
+
+export type ReviewTag = 'Practical' | 'Quality' | 'Value' | 'General';
+
+export interface ProductReview {
+  id: string;
+  productId: string;
+  userId: string;
+  authorName: string;
+  city?: string;
+  rating: number;
+  headline?: string;
+  tag: ReviewTag;
+  color?: string;
+  comment: string;
+  images?: string[];
+  recommend?: boolean;
+  isVerifiedBuyer?: boolean;
+  createdAt?: unknown;
 }
 
 export interface TeamMemberInvite {

@@ -290,6 +290,11 @@ function ZenovaMartApp() {
     return [...liveProducts, ...fallbackNotInDb];
   }, [liveProducts]);
 
+  const activeSelectedProduct = useMemo(() => {
+    if (!selectedProduct) return null;
+    return allProducts.find((p) => p.id === selectedProduct.id) || selectedProduct;
+  }, [allProducts, selectedProduct]);
+
   useEffect(() => {
     if (!productsLoaded && liveProducts.length === 0) return;
     const params = new URLSearchParams(window.location.search);
@@ -721,12 +726,14 @@ function ZenovaMartApp() {
           }}
           onOpenTrackOrders={() => setAccountOpen(true)}
         />
-      ) : selectedProduct ? (
+      ) : activeSelectedProduct ? (
         <main className="flex-1">
           <ProductDetailPage
-            product={selectedProduct}
-            relatedProducts={allProducts.filter((p) => p.id !== selectedProduct.id)}
+            product={activeSelectedProduct}
+            relatedProducts={allProducts.filter((p) => p.id !== activeSelectedProduct.id)}
             storeConfig={storeConfig}
+            defaultReviewerName={user?.displayName || ''}
+            canModerateReviews={isAdminUser}
             onBack={clearProductFromUrl}
             onAddToCart={handleAddToCart}
             onOpenShare={(p) => setShareProduct(p)}

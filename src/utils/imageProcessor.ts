@@ -87,6 +87,10 @@ export async function compressSubcategoryImage(file: File): Promise<string> {
   return compressImageInternal(file, 200, 24000, 35000);
 }
 
+export async function compressReviewImage(file: File): Promise<string> {
+  return compressImageInternal(file, 560, 72000, 120000);
+}
+
 export async function compressLogoImage(file: File): Promise<string> {
   if (!file.type.startsWith('image/')) {
     throw new Error('Please upload a valid logo image file (PNG, JPG, WebP).');
