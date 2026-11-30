@@ -97,6 +97,18 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   }, [product.id]);
 
   useEffect(() => {
+    const colors = product.colors || [];
+    const matched = colors.find(
+      (c) => c.trim().toLowerCase() === selectedColor.trim().toLowerCase()
+    );
+    const effectiveColor = matched || colors[0] || 'Standard';
+    if (effectiveColor !== selectedColor) {
+      setSelectedColor(effectiveColor);
+    }
+    setActiveIndex(resolveColorGalleryIndex(product, effectiveColor, 0));
+  }, [product.gallery, product.colors, product.colorImageIndexes]);
+
+  useEffect(() => {
     const timer = setInterval(() => {
       setSecondsLeft((prev) => (prev > 0 ? prev - 1 : 33 * 3600 + 8 * 60 + 15));
     }, 1000);
@@ -108,12 +120,14 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   const mins = String(Math.floor((secondsLeft % 3600) / 60)).padStart(2, '0');
   const secs = String(secondsLeft % 60).padStart(2, '0');
 
+  const safeActiveIndex = Math.min(activeIndex, Math.max(0, gallery.length - 1));
+
   const handlePrev = () => {
-    setActiveIndex((prev) => (prev === 0 ? gallery.length - 1 : prev - 1));
+    setActiveIndex((prev) => (prev <= 0 ? gallery.length - 1 : prev - 1));
   };
 
   const handleNext = () => {
-    setActiveIndex((prev) => (prev === gallery.length - 1 ? 0 : prev + 1));
+    setActiveIndex((prev) => (prev >= gallery.length - 1 ? 0 : prev + 1));
   };
 
   const handleAdd = () => {
@@ -209,7 +223,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                     onMouseEnter={() => setActiveIndex(idx)}
                     onClick={() => setActiveIndex(idx)}
                     className={`w-14 h-14 sm:w-full sm:h-auto aspect-square rounded-[4px] overflow-hidden border-2 transition-colors cursor-pointer bg-[#F5F5F5] shrink-0 ${
-                      activeIndex === idx
+                      safeActiveIndex === idx
                         ? 'border-[#111111]'
                         : 'border-transparent hover:border-neutral-300'
                     }`}
@@ -229,7 +243,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
               {/* Large Main Product Photo (Automatically updates on Color Click) */}
               <div className="relative flex-1 aspect-square max-h-[540px] sm:max-h-[600px] bg-[#F8F8F8] rounded-md overflow-hidden select-none">
                 <img
-                  src={gallery[activeIndex] || product.imageUrl}
+                  src={gallery[safeActiveIndex] || product.imageUrl}
                   alt={`${product.title}${selectedColor ? ` - ${selectedColor}` : ''}`}
                   referrerPolicy="no-referrer"
                   draggable={false}
@@ -266,7 +280,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                       <ChevronRight className="w-5 h-5" />
                     </button>
                     <span className="absolute bottom-3 right-3 px-2.5 py-1 rounded-full bg-black/60 text-white text-[11px] font-mono-num font-bold tracking-wide">
-                      {activeIndex + 1} / {gallery.length}
+                      {safeActiveIndex + 1} / {gallery.length}
                     </span>
                   </>
                 )}

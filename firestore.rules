@@ -310,7 +310,7 @@ service cloud.firestore {
       allow get: if docId == 'connection';
     }
 
-    // Products: Public catalog read; Admin-only write with strict Image Immutability
+    // Products: Public catalog read; Admin-only write including editable gallery & color-image links
     match /products/{productId} {
       allow list: if true;
       allow get: if isValidId(productId);
@@ -323,8 +323,6 @@ service cloud.firestore {
       allow update: if isAdmin()
         && isValidId(productId)
         && isValidProduct(incoming())
-        && incoming().imageUrl == existing().imageUrl
-        && incoming().gallery == existing().gallery
         && incoming().imageLocked == existing().imageLocked
         && incoming().createdBy == existing().createdBy
         && incoming().createdAt == existing().createdAt
@@ -332,7 +330,8 @@ service cloud.firestore {
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'title', 'brand', 'category', 'subcategory', 'description',
           'pricePkr', 'originalPricePkr', 'discountPercent', 'stock',
-          'soldCount', 'rating', 'reviewCount', 'colors', 'colorImageIndexes', 'specs',
+          'soldCount', 'rating', 'reviewCount', 'imageUrl', 'gallery',
+          'colors', 'colorImageIndexes', 'specs',
           'badgeText', 'sku', 'stockStatus', 'isAvailable', 'isActive', 'updatedAt'
         ]);
       allow delete: if isAdmin() && isValidId(productId);

@@ -216,12 +216,12 @@ export async function createProduct(
 }
 
 /**
- * Updates editable product fields ONLY.
- * Product imageUrl & gallery are intentionally immutable and excluded from updates
- * (enforced both here and in firestore.rules).
+ * Updates editable product details, gallery images, and color-to-image mappings.
+ * Supports both live Firestore products and starter catalog fallback products
+ * (persisting fallback items into Firestore cleanly on first edit).
  */
 export async function updateProductDetails(
-  productId: string,
+  product: Product,
   updates: {
     title: string;
     brand: string;
@@ -235,14 +235,18 @@ export async function updateProductDetails(
     stockStatus: StockStatus;
     isAvailable: boolean;
     sku?: string;
+    imageUrl?: string;
+    gallery?: string[];
     colors: string[];
     colorImageIndexes?: Record<string, number>;
-    galleryLength?: number;
     badgeText?: string;
     isActive: boolean;
   }
 ): Promise<void> {
-  const path = `products/${productId}`;
+  const user = auth.currentUser;
+  if (!user) throw new Error('Admin login required');
+
+  const path = `products/${product.id}`;
   const cleanTitle = updates.title.trim().slice(0, 180);
   const cleanDesc = updates.description.trim().slice(0, 2000);
   if (cleanTitle.length < 2) {
@@ -258,40 +262,85 @@ export async function updateProductDetails(
   const origNum = Math.max(priceNum, Math.round(Number(updates.originalPricePkr) || priceNum));
   const cleanCategory = (updates.category || 'Featured').trim().slice(0, 80);
   const cleanSubcategory = (updates.subcategory || cleanCategory).trim().slice(0, 80);
+  const cleanBrand = updates.brand.trim().slice(0, 60) || product.brand || 'ZENOVA';
   const cleanColors = updates.colors.map((c) => c.trim()).filter(Boolean).slice(0, 12);
+
+  const sourceGallery =
+    updates.gallery && updates.gallery.length > 0
+      ? updates.gallery
+      : product.gallery && product.gallery.length > 0
+      ? product.gallery
+      : [updates.imageUrl || product.imageUrl];
+
+  const cleanGallery = sourceGallery
+    .filter((img): img is string => typeof img === 'string' && img.trim().length >= 5)
+    .slice(0, 6);
+  const resolvedGallery = cleanGallery.length > 0 ? cleanGallery : [product.imageUrl];
+  const resolvedImageUrl = resolvedGallery[0] || updates.imageUrl || product.imageUrl;
+
   const cleanColorImageIndexes =
     updates.colorImageIndexes !== undefined
-      ? sanitizeColorImageIndexes(
-          cleanColors,
-          updates.colorImageIndexes,
-          Math.max(1, updates.galleryLength || 6)
-        )
-      : undefined;
+      ? sanitizeColorImageIndexes(cleanColors, updates.colorImageIndexes, resolvedGallery.length)
+      : sanitizeColorImageIndexes(cleanColors, product.colorImageIndexes, resolvedGallery.length);
 
   try {
-    await updateDoc(doc(db, 'products', productId), {
-      title: cleanTitle,
-      brand: updates.brand.trim().slice(0, 60) || 'ZENOVA',
-      category: cleanCategory.length >= 2 ? cleanCategory : 'Featured',
-      subcategory: cleanSubcategory.length >= 1 ? cleanSubcategory : 'General',
-      description: cleanDesc,
-      pricePkr: priceNum,
-      originalPricePkr: origNum,
-      discountPercent: Math.min(99, Math.max(0, Math.round(Number(updates.discountPercent) || 0))),
-      stock: cleanStock,
-      stockStatus: updates.stockStatus,
-      isAvailable: Boolean(updates.isAvailable),
-      ...(updates.sku !== undefined ? { sku: updates.sku.trim().slice(0, 40) } : {}),
-      colors: cleanColors,
-      ...(cleanColorImageIndexes !== undefined
-        ? { colorImageIndexes: cleanColorImageIndexes }
-        : {}),
-      badgeText: (updates.badgeText || '').trim().slice(0, 40),
-      isActive: Boolean(updates.isActive),
-      updatedAt: serverTimestamp(),
-    });
+    if (product.isSeedFallback) {
+      const cleanSku = updates.sku !== undefined ? updates.sku.trim().slice(0, 40) : product.sku?.trim().slice(0, 40);
+      await setDoc(doc(db, 'products', product.id), {
+        title: cleanTitle,
+        brand: cleanBrand,
+        category: cleanCategory.length >= 2 ? cleanCategory : 'Featured',
+        subcategory: cleanSubcategory.length >= 1 ? cleanSubcategory : 'General',
+        description: cleanDesc,
+        pricePkr: priceNum,
+        originalPricePkr: origNum,
+        discountPercent: Math.min(99, Math.max(0, Math.round(Number(updates.discountPercent) || 0))),
+        stock: cleanStock,
+        soldCount: Math.max(0, Math.round(Number(product.soldCount || 0))),
+        rating: Math.min(5, Math.max(0, Number(product.rating || 4.8))),
+        reviewCount: Math.max(0, Math.round(Number(product.reviewCount || 1))),
+        imageUrl: resolvedImageUrl,
+        gallery: resolvedGallery,
+        colors: cleanColors,
+        ...(Object.keys(cleanColorImageIndexes).length > 0
+          ? { colorImageIndexes: cleanColorImageIndexes }
+          : {}),
+        ...(product.specs && Object.keys(product.specs).length > 0 ? { specs: product.specs } : {}),
+        badgeText: (updates.badgeText || '').trim().slice(0, 40),
+        ...(cleanSku ? { sku: cleanSku } : {}),
+        stockStatus: updates.stockStatus,
+        isAvailable: Boolean(updates.isAvailable),
+        isActive: Boolean(updates.isActive),
+        imageLocked: true as const,
+        createdBy: user.uid,
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+    } else {
+      await updateDoc(doc(db, 'products', product.id), {
+        title: cleanTitle,
+        brand: cleanBrand,
+        category: cleanCategory.length >= 2 ? cleanCategory : 'Featured',
+        subcategory: cleanSubcategory.length >= 1 ? cleanSubcategory : 'General',
+        description: cleanDesc,
+        pricePkr: priceNum,
+        originalPricePkr: origNum,
+        discountPercent: Math.min(99, Math.max(0, Math.round(Number(updates.discountPercent) || 0))),
+        stock: cleanStock,
+        stockStatus: updates.stockStatus,
+        isAvailable: Boolean(updates.isAvailable),
+        ...(updates.sku !== undefined ? { sku: updates.sku.trim().slice(0, 40) } : {}),
+        imageUrl: resolvedImageUrl,
+        gallery: resolvedGallery,
+        colors: cleanColors,
+        colorImageIndexes: cleanColorImageIndexes,
+        badgeText: (updates.badgeText || '').trim().slice(0, 40),
+        isActive: Boolean(updates.isActive),
+        updatedAt: serverTimestamp(),
+      });
+    }
   } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, path);
+    handleFirestoreError(error, OperationType.WRITE, path);
   }
 }
 

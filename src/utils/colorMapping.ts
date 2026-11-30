@@ -21,24 +21,37 @@ export const COMMON_COLOR_PRESETS = [
 
 const COLOR_HEX_MAP: Record<string, string> = {
   black: '#111111',
+  'jet black': '#09090B',
   'matte black': '#18181B',
+  charcoal: '#374151',
   white: '#FFFFFF',
+  'pearl white': '#F8FAFC',
   ivory: '#FFFFF0',
+  'cream ivory': '#FFFFF0',
   cream: '#FFFDD0',
   beige: '#E5D3B3',
+  champagne: '#F7E7CE',
   grey: '#6B7280',
   gray: '#6B7280',
+  'cool gray': '#94A3B8',
+  'steel gray': '#64748B',
   silver: '#CBD5E1',
   gold: '#D97706',
+  'rose gold': '#E0BFB8',
   blue: '#2563EB',
   'sky blue': '#38BDF8',
+  'nordic blue': '#3B82F6',
   navy: '#1E3A8A',
+  teal: '#0D9488',
   red: '#DC2626',
   crimson: '#991B1B',
   maroon: '#7F1D1D',
+  burgundy: '#800020',
   pink: '#EC4899',
+  'pastel pink': '#F9A8D4',
   rose: '#F43F5E',
   green: '#16A34A',
+  mint: '#6EE7B7',
   olive: '#4D7C0F',
   yellow: '#EAB308',
   orange: '#FB7701',
@@ -47,6 +60,7 @@ const COLOR_HEX_MAP: Record<string, string> = {
   purple: '#7C3AED',
   violet: '#6D28D9',
   clear: '#E2E8F0',
+  'clear crystal': '#E2E8F0',
   transparent: '#E2E8F0',
   standard: '#525252',
 };
@@ -97,26 +111,52 @@ export function sanitizeColorImageIndexes(
   return result;
 }
 
+export function findExplicitColorGalleryIndex(
+  map: Record<string, number> | undefined,
+  color: string,
+  galleryLength?: number
+): number | undefined {
+  if (!map) return undefined;
+  const target = color.trim().toLowerCase();
+  if (!target) return undefined;
+
+  if (
+    typeof map[color] === 'number' &&
+    Number.isFinite(map[color]) &&
+    map[color] >= 0 &&
+    (galleryLength === undefined || map[color] < galleryLength)
+  ) {
+    return map[color];
+  }
+
+  for (const [k, idx] of Object.entries(map)) {
+    if (
+      k.trim().toLowerCase() === target &&
+      typeof idx === 'number' &&
+      Number.isFinite(idx) &&
+      idx >= 0 &&
+      (galleryLength === undefined || idx < galleryLength)
+    ) {
+      return idx;
+    }
+  }
+  return undefined;
+}
+
 export function resolveColorGalleryIndex(
   product: Pick<Product, 'colors' | 'colorImageIndexes' | 'gallery'>,
   color: string,
   fallbackColorIdx?: number
 ): number {
   const galleryLen = Math.max(1, product.gallery?.length || 1);
-  const map = product.colorImageIndexes;
+  const explicit = findExplicitColorGalleryIndex(
+    product.colorImageIndexes,
+    color,
+    galleryLen
+  );
+  if (explicit !== undefined) return explicit;
+
   const target = color.trim().toLowerCase();
-
-  if (map && target) {
-    if (typeof map[color] === 'number' && map[color] >= 0 && map[color] < galleryLen) {
-      return map[color];
-    }
-    for (const [k, idx] of Object.entries(map)) {
-      if (k.trim().toLowerCase() === target && typeof idx === 'number' && idx >= 0 && idx < galleryLen) {
-        return idx;
-      }
-    }
-  }
-
   if (typeof fallbackColorIdx === 'number' && fallbackColorIdx >= 0) {
     return fallbackColorIdx % galleryLen;
   }

@@ -2,7 +2,7 @@
   "entities": {
     "Product": {
       "title": "Product",
-      "description": "Catalog product item in Zenova Mart with immutable primary image after creation.",
+      "description": "Catalog product item in Zenova Mart with admin-editable gallery images and color-variant mappings.",
       "type": "object",
       "properties": {
         "title": { "type": "string", "minLength": 2, "maxLength": 180 },
