@@ -4,7 +4,12 @@ import { LogOut, Package, UserCheck, X } from 'lucide-react';
 import { auth, googleProvider } from '../lib/firebase';
 import { subscribeMyOrders } from '../services/firestoreService';
 import { Order } from '../types';
+import {
+  ParsedFirebaseAuthError,
+  parseFirebaseAuthError,
+} from '../utils/firebaseErrors';
 import { formatPkr } from '../utils/whatsapp';
+import { FirebaseAuthErrorBanner } from './FirebaseAuthErrorBanner';
 
 interface AccountOrdersModalProps {
   isOpen: boolean;
@@ -19,7 +24,7 @@ export const AccountOrdersModal: React.FC<AccountOrdersModalProps> = ({
 }) => {
   const [orders, setOrders] = useState<Order[]>([]);
   const [ordersError, setOrdersError] = useState('');
-  const [authError, setAuthError] = useState('');
+  const [authError, setAuthError] = useState<ParsedFirebaseAuthError | null>(null);
 
   useEffect(() => {
     if (!isOpen || !user) {
@@ -44,11 +49,11 @@ export const AccountOrdersModal: React.FC<AccountOrdersModalProps> = ({
   if (!isOpen) return null;
 
   const handleGoogleLogin = async () => {
-    setAuthError('');
+    setAuthError(null);
     try {
       await signInWithPopup(auth, googleProvider);
     } catch (err) {
-      setAuthError(err instanceof Error ? err.message : 'Sign-in cancelled.');
+      setAuthError(parseFirebaseAuthError(err, 'Google Sign-In could not be completed.'));
     }
   };
 
@@ -85,11 +90,7 @@ export const AccountOrdersModal: React.FC<AccountOrdersModalProps> = ({
               <p className="text-xs text-neutral-500">
                 Guest orders are also supported anytime via checkout or WhatsApp.
               </p>
-              {authError && (
-                <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg p-2">
-                  {authError}
-                </p>
-              )}
+              <FirebaseAuthErrorBanner error={authError} />
               <button
                 type="button"
                 onClick={handleGoogleLogin}

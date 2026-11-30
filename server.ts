@@ -590,33 +590,61 @@ function sendImageFromSource(res: express.Response, imageUrl: string): boolean {
 }
 
 function injectProductOpenGraph(html: string, origin: string, product: ResolvedProductMeta | null): string {
-  const fallbackImg = `${origin}/src/assets/images/product_shoe_washing_bag_1795872664971.jpg`;
+  const fallbackImg = escapeHtmlAttr(`${origin}/src/assets/images/product_shoe_washing_bag_1795872664971.jpg`);
+  const defaultTitle = 'Zenova Mart — Pakistan Online Shopping & Cash on Delivery';
+  const defaultDesc =
+    'Shop Zenova Mart Pakistan for homeware, smart gadgets, fashion & everyday essentials with fast nationwide Cash on Delivery and WhatsApp order support.';
 
-  if (!product) {
-    return html
-      .replace(/__OG_TITLE__/g, 'Zenova Mart — Shop Smart · Cash on Delivery Pakistan')
-      .replace(
-        /__OG_DESCRIPTION__/g,
-        "Zenova Mart: Pakistan's online marketplace for homeware, smart gadgets, furniture, and everyday essentials with Cash on Delivery and instant WhatsApp support."
+  const title = product
+    ? escapeHtmlAttr(
+        `${product.title} [ID: ${
+          product.sku.trim() || `ZM-${product.id.replace(/[^a-zA-Z0-9]/g, '').slice(-6).toUpperCase()}`
+        }] — Rs.${Math.round(product.pricePkr).toLocaleString('en-PK')} | Zenova Mart`
       )
-      .replace(/__OG_IMAGE__/g, fallbackImg)
-      .replace(/__OG_URL__/g, origin);
-  }
+    : escapeHtmlAttr(defaultTitle);
 
-  const displayPid = product.sku.trim() || `ZM-${product.id.replace(/[^a-zA-Z0-9]/g, '').slice(-6).toUpperCase()}`;
-  const title = escapeHtmlAttr(`${product.title} [ID: ${displayPid}] — Rs.${Math.round(product.pricePkr).toLocaleString('en-PK')} | Zenova Mart`);
-  const desc = escapeHtmlAttr(
-    `Product ID: ${displayPid} · ${product.discountPercent > 0 ? `${product.discountPercent}% OFF · ` : ''}Rs.${Math.round(product.pricePkr).toLocaleString('en-PK')} (Cash on Delivery Pakistan) — ${product.description.slice(0, 125)}`
-  );
-  const ogImage = escapeHtmlAttr(`${origin}/api/product-image/${encodeURIComponent(product.id)}`);
-  const ogUrl = escapeHtmlAttr(`${origin}/?product=${encodeURIComponent(product.id)}&pid=${encodeURIComponent(displayPid)}`);
+  const desc = product
+    ? escapeHtmlAttr(
+        `Product ID: ${
+          product.sku.trim() || `ZM-${product.id.replace(/[^a-zA-Z0-9]/g, '').slice(-6).toUpperCase()}`
+        } · ${product.discountPercent > 0 ? `${product.discountPercent}% OFF · ` : ''}Rs.${Math.round(
+          product.pricePkr
+        ).toLocaleString('en-PK')} (Cash on Delivery Pakistan) — ${product.description.slice(0, 125)}`
+      )
+    : escapeHtmlAttr(defaultDesc);
 
-  return html
-    .replace(/<title>.*?<\/title>/, `<title>${title}</title>`)
+  const ogImage = product
+    ? escapeHtmlAttr(`${origin}/api/product-image/${encodeURIComponent(product.id)}`)
+    : fallbackImg;
+
+  const ogUrl = product
+    ? escapeHtmlAttr(
+        `${origin}/?product=${encodeURIComponent(product.id)}&pid=${encodeURIComponent(
+          product.sku.trim() || `ZM-${product.id.replace(/[^a-zA-Z0-9]/g, '').slice(-6).toUpperCase()}`
+        )}`
+      )
+    : escapeHtmlAttr(origin);
+
+  let updated = html
     .replace(/__OG_TITLE__/g, title)
     .replace(/__OG_DESCRIPTION__/g, desc)
     .replace(/__OG_IMAGE__/g, ogImage)
     .replace(/__OG_URL__/g, ogUrl);
+
+  if (product) {
+    updated = updated.replace(/<title>.*?<\/title>/, `<title>${title}</title>`);
+  }
+
+  return updated
+    .replace(/<link\s+rel="canonical"\s+href="[^"]*"\s*\/?>/i, `<link rel="canonical" href="${ogUrl}" />`)
+    .replace(/<meta\s+name="description"\s+content="[^"]*"\s*\/?>/i, `<meta name="description" content="${desc}" />`)
+    .replace(/<meta\s+property="og:title"\s+content="[^"]*"\s*\/?>/i, `<meta property="og:title" content="${title}" />`)
+    .replace(/<meta\s+property="og:description"\s+content="[^"]*"\s*\/?>/i, `<meta property="og:description" content="${desc}" />`)
+    .replace(/<meta\s+property="og:image"\s+content="[^"]*"\s*\/?>/i, `<meta property="og:image" content="${ogImage}" />`)
+    .replace(/<meta\s+property="og:url"\s+content="[^"]*"\s*\/?>/i, `<meta property="og:url" content="${ogUrl}" />`)
+    .replace(/<meta\s+name="twitter:title"\s+content="[^"]*"\s*\/?>/i, `<meta name="twitter:title" content="${title}" />`)
+    .replace(/<meta\s+name="twitter:description"\s+content="[^"]*"\s*\/?>/i, `<meta name="twitter:description" content="${desc}" />`)
+    .replace(/<meta\s+name="twitter:image"\s+content="[^"]*"\s*\/?>/i, `<meta name="twitter:image" content="${ogImage}" />`);
 }
 
 function pickCrawlerRasterFallback(productId: string): string {

@@ -103,7 +103,12 @@ import {
   compressProductImage,
   compressSubcategoryImage,
 } from '../utils/imageProcessor';
+import {
+  ParsedFirebaseAuthError,
+  parseFirebaseAuthError,
+} from '../utils/firebaseErrors';
 import { formatPkr, getDisplayProductId, safeLogoSrc } from '../utils/whatsapp';
+import { FirebaseAuthErrorBanner } from './FirebaseAuthErrorBanner';
 import { FacebookSvg, InstagramSvg, TikTokSvg } from './SocialLinksRow';
 
 interface AdminPanelProps {
@@ -196,6 +201,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [lockPasswordInput, setLockPasswordInput] = useState('');
   const [lockConfirmInput, setLockConfirmInput] = useState('');
   const [lockError, setLockError] = useState('');
+  const [lockAuthError, setLockAuthError] = useState<ParsedFirebaseAuthError | null>(null);
   const [pendingChallenge, setPendingChallenge] = useState<{
     mode: 'verified_preauth' | 'gmail_challenge';
     email: string;
@@ -867,6 +873,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const handleUnifiedAdminLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setLockError('');
+    setLockAuthError(null);
     setAuthError('');
 
     const cleanEmail = lockEmailInput.trim().toLowerCase();
@@ -919,6 +926,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const handleConfirmAuthorizedGmail = async () => {
     if (!pendingChallenge) return;
     setLockError('');
+    setLockAuthError(null);
     setAuthError('');
     setLockLoading(true);
 
@@ -976,7 +984,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       setPendingChallenge(null);
       showToast('Admin Panel unlocked.');
     } catch (err) {
-      setLockError(err instanceof Error ? err.message : 'Gmail confirmation failed.');
+      const parsed = parseFirebaseAuthError(err, 'Gmail confirmation failed.');
+      if (parsed.isUnauthorizedDomain) {
+        setLockAuthError(parsed);
+      } else {
+        setLockError(parsed.message);
+      }
     } finally {
       setLockLoading(false);
     }
@@ -987,6 +1000,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     setLockPasswordInput('');
     setPendingChallenge(null);
     setLockError('');
+    setLockAuthError(null);
   };
 
   const handleChangeVaultPassword = async (e: React.FormEvent) => {
@@ -1530,11 +1544,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 </p>
               </div>
 
-              {lockError && (
-                <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg p-2.5">
-                  {lockError}
-                </p>
-              )}
+              <FirebaseAuthErrorBanner error={lockAuthError || lockError || null} />
 
               <button
                 type="button"
@@ -1577,11 +1587,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 </div>
               )}
 
-              {(lockError || authError) && (
-                <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg p-2.5">
-                  {lockError || authError}
-                </p>
-              )}
+              <FirebaseAuthErrorBanner error={lockAuthError || lockError || authError || null} />
 
               <div>
                 <label className="block text-xs font-semibold text-neutral-700 mb-1">

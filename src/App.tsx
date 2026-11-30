@@ -86,7 +86,13 @@ function ZenovaMartApp() {
   const [contactSection, setContactSection] = useState<
     'contact' | 'shipping' | 'returns' | 'about'
   >('contact');
-  const [searchQuery, setSearchQuery] = useState('');
+  const [searchQuery, setSearchQuery] = useState(() => {
+    try {
+      return new URLSearchParams(window.location.search).get('q') || '';
+    } catch {
+      return '';
+    }
+  });
   const [activeTab, setActiveTab] = useState('Recommended');
   const [selectedSubcategory, setSelectedSubcategory] = useState<string | null>(null);
   const [visibleLimit, setVisibleLimit] = useState(25);
@@ -307,12 +313,99 @@ function ZenovaMartApp() {
 
   useEffect(() => {
     const brand = storeConfig.brandName || 'Zenova Mart';
+    const baseUrl = window.location.origin + window.location.pathname;
+    const defaultTitle = `${brand} — Pakistan Online Shopping & Cash on Delivery`;
+    const defaultDesc =
+      'Shop Zenova Mart Pakistan for homeware, smart gadgets, fashion & everyday essentials with fast nationwide Cash on Delivery and WhatsApp order support.';
+
+    let pageTitle = defaultTitle;
+    let pageDesc = defaultDesc;
+    let pageUrl = baseUrl;
+
     if (viewMode === 'contact') {
-      document.title = `Contact Us & Customer Support | ${brand} Pakistan`;
+      pageTitle = `Contact Us & Customer Support | ${brand} Pakistan`;
+      pageDesc = `Get 24/7 customer support, Cash on Delivery details, and 90-day return assistance at ${brand} Pakistan.`;
     } else if (selectedProduct) {
-      document.title = `${selectedProduct.title} — Rs.${Math.round(selectedProduct.pricePkr).toLocaleString('en-PK')} | ${brand}`;
-    } else {
-      document.title = `${brand} — Shop Smart · Cash on Delivery Pakistan`;
+      const pid = getDisplayProductId(selectedProduct);
+      const priceText = `Rs.${Math.round(selectedProduct.pricePkr).toLocaleString('en-PK')}`;
+      pageTitle = `${selectedProduct.title} — ${priceText} | ${brand}`;
+      pageDesc = `Order ${selectedProduct.title} (${pid}) for ${priceText} with nationwide Cash on Delivery in Pakistan from ${brand}. ${selectedProduct.description.slice(0, 90)}`;
+      pageUrl = `${baseUrl}?product=${encodeURIComponent(selectedProduct.id)}&pid=${encodeURIComponent(pid)}`;
+    }
+
+    document.title = pageTitle;
+
+    const setMeta = (selector: string, content: string) => {
+      const el = document.querySelector<HTMLMetaElement>(selector);
+      if (el) el.content = content;
+    };
+
+    setMeta('meta[name="description"]', pageDesc);
+    setMeta('meta[property="og:title"]', pageTitle);
+    setMeta('meta[property="og:description"]', pageDesc);
+    setMeta('meta[property="og:url"]', pageUrl);
+    setMeta('meta[name="twitter:title"]', pageTitle);
+    setMeta('meta[name="twitter:description"]', pageDesc);
+
+    const canonical = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
+    if (canonical) {
+      canonical.href = pageUrl;
+    }
+
+    const ldScriptId = 'zenova-product-jsonld';
+    let ldEl = document.getElementById(ldScriptId) as HTMLScriptElement | null;
+    if (selectedProduct) {
+      const resolvedImage = selectedProduct.imageUrl.startsWith('http')
+        ? selectedProduct.imageUrl
+        : selectedProduct.imageUrl.startsWith('./')
+        ? `${window.location.origin}/${selectedProduct.imageUrl.slice(2)}`
+        : selectedProduct.imageUrl.startsWith('/')
+        ? `${window.location.origin}${selectedProduct.imageUrl}`
+        : `${window.location.origin}/src/assets/images/product_shoe_washing_bag_1795872664971.jpg`;
+
+      const productSchema = {
+        '@context': 'https://schema.org',
+        '@type': 'Product',
+        name: selectedProduct.title,
+        description: selectedProduct.description,
+        sku: getDisplayProductId(selectedProduct),
+        brand: {
+          '@type': 'Brand',
+          name: selectedProduct.brand || brand,
+        },
+        category: selectedProduct.category,
+        image: resolvedImage,
+        offers: {
+          '@type': 'Offer',
+          url: pageUrl,
+          priceCurrency: 'PKR',
+          price: String(Math.round(selectedProduct.pricePkr)),
+          availability:
+            selectedProduct.isAvailable === false || selectedProduct.stockStatus === 'out_of_stock'
+              ? 'https://schema.org/OutOfStock'
+              : 'https://schema.org/InStock',
+          itemCondition: 'https://schema.org/NewCondition',
+        },
+        ...(selectedProduct.reviewCount > 0
+          ? {
+              aggregateRating: {
+                '@type': 'AggregateRating',
+                ratingValue: String(selectedProduct.rating || 4.8),
+                reviewCount: String(selectedProduct.reviewCount),
+              },
+            }
+          : {}),
+      };
+
+      if (!ldEl) {
+        ldEl = document.createElement('script');
+        ldEl.id = ldScriptId;
+        ldEl.type = 'application/ld+json';
+        document.head.appendChild(ldEl);
+      }
+      ldEl.textContent = JSON.stringify(productSchema);
+    } else if (ldEl) {
+      ldEl.remove();
     }
   }, [selectedProduct, viewMode, storeConfig.brandName]);
 

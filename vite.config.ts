@@ -28,18 +28,19 @@ export default defineConfig(() => {
           const indexHtmlPath = path.resolve(distDir, 'index.html');
           if (fs.existsSync(distDir) && fs.existsSync(indexHtmlPath)) {
             fs.writeFileSync(path.resolve(distDir, '.nojekyll'), '');
-            if (process.env.GITHUB_ACTIONS === 'true' || process.env.NETLIFY === 'true') {
-              const rawHtml = fs.readFileSync(indexHtmlPath, 'utf8');
-              const staticHtml = rawHtml
-                .replace(/__OG_TITLE__/g, 'Zenova Mart — Shop Smart · Cash on Delivery Pakistan')
-                .replace(
-                  /__OG_DESCRIPTION__/g,
-                  "Zenova Mart: Pakistan's online marketplace for homeware, smart gadgets, furniture, and everyday essentials with Cash on Delivery and instant WhatsApp support."
-                )
-                .replace(/__OG_IMAGE__/g, './src/assets/images/product_shoe_washing_bag_1795872664971.jpg')
-                .replace(/__OG_URL__/g, './');
-              fs.writeFileSync(indexHtmlPath, staticHtml, 'utf8');
-            }
+            const rawHtml = fs.readFileSync(indexHtmlPath, 'utf8');
+            const staticHtml = rawHtml
+              .replace(/__OG_TITLE__/g, 'Zenova Mart — Pakistan Online Shopping & Cash on Delivery')
+              .replace(
+                /__OG_DESCRIPTION__/g,
+                'Shop Zenova Mart Pakistan for homeware, smart gadgets, fashion & everyday essentials with fast nationwide Cash on Delivery and WhatsApp order support.'
+              )
+              .replace(
+                /__OG_IMAGE__/g,
+                'https://zenova-mart.netlify.app/src/assets/images/product_shoe_washing_bag_1795872664971.jpg'
+              )
+              .replace(/__OG_URL__/g, 'https://zenova-mart.netlify.app/');
+            fs.writeFileSync(indexHtmlPath, staticHtml, 'utf8');
             fs.copyFileSync(indexHtmlPath, path.resolve(distDir, '404.html'));
           }
         },
