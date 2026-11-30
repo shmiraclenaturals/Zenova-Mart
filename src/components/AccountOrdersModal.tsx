@@ -1,0 +1,170 @@
+import React, { useEffect, useState } from 'react';
+import { signInWithPopup, signOut, User } from 'firebase/auth';
+import { LogOut, Package, UserCheck, X } from 'lucide-react';
+import { auth, googleProvider } from '../lib/firebase';
+import { subscribeMyOrders } from '../services/firestoreService';
+import { Order } from '../types';
+import { formatPkr } from '../utils/whatsapp';
+
+interface AccountOrdersModalProps {
+  isOpen: boolean;
+  user: User | null;
+  onClose: () => void;
+}
+
+export const AccountOrdersModal: React.FC<AccountOrdersModalProps> = ({
+  isOpen,
+  user,
+  onClose,
+}) => {
+  const [orders, setOrders] = useState<Order[]>([]);
+  const [ordersError, setOrdersError] = useState('');
+  const [authError, setAuthError] = useState('');
+
+  useEffect(() => {
+    if (!isOpen || !user) {
+      setOrders([]);
+      setOrdersError('');
+      return;
+    }
+    setOrdersError('');
+    const unsub = subscribeMyOrders(
+      user.uid,
+      (list) => {
+        setOrders(list);
+        setOrdersError('');
+      },
+      (err) => {
+        setOrdersError(err.message || 'Unable to load orders right now.');
+      }
+    );
+    return () => unsub();
+  }, [isOpen, user]);
+
+  if (!isOpen) return null;
+
+  const handleGoogleLogin = async () => {
+    setAuthError('');
+    try {
+      await signInWithPopup(auth, googleProvider);
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : 'Sign-in cancelled.');
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[2px] flex items-center justify-center p-3 sm:p-4"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-lg bg-white rounded-2xl shadow-2xl border border-neutral-200 overflow-hidden"
+        onClick={(e) => e.stopPropagation()}
+      >
+        <div className="px-4 sm:px-5 py-3.5 sm:py-4 border-b border-neutral-200 flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <UserCheck className="w-5 h-5 text-[#FB7701]" />
+            <h2 className="text-base font-bold text-neutral-900">Orders & Account</h2>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close orders dialog"
+            className="w-10 h-10 rounded-full hover:bg-neutral-100 flex items-center justify-center text-neutral-600 cursor-pointer"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        <div className="p-4 sm:p-5 space-y-5 max-h-[80vh] overflow-y-auto">
+          {!user ? (
+            <div className="text-center space-y-4 py-4">
+              <p className="text-sm font-semibold text-neutral-900">
+                Sign in with Google to view your Cash on Delivery orders
+              </p>
+              <p className="text-xs text-neutral-500">
+                Guest orders are also supported anytime via checkout or WhatsApp.
+              </p>
+              {authError && (
+                <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg p-2">
+                  {authError}
+                </p>
+              )}
+              <button
+                type="button"
+                onClick={handleGoogleLogin}
+                className="px-6 py-3 min-h-[44px] rounded-full bg-[#111111] hover:bg-[#FB7701] text-white text-xs font-bold transition-colors cursor-pointer"
+              >
+                Continue with Google
+              </button>
+            </div>
+          ) : (
+            <>
+              <div className="flex items-center justify-between gap-3 p-3.5 rounded-xl bg-neutral-50 border border-neutral-200">
+                <div className="min-w-0">
+                  <p className="text-sm font-bold text-neutral-900 truncate">
+                    {user.displayName || 'Zenova Customer'}
+                  </p>
+                  <p className="text-xs text-neutral-500 truncate">{user.email}</p>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => signOut(auth)}
+                    className="inline-flex items-center gap-1 px-3 py-2 min-h-[40px] rounded-lg border border-neutral-300 hover:bg-neutral-100 text-xs font-semibold text-neutral-700 cursor-pointer"
+                  >
+                    <LogOut className="w-3.5 h-3.5" />
+                    Sign Out
+                  </button>
+                </div>
+              </div>
+
+              <div className="space-y-3">
+                <h3 className="text-xs font-bold text-neutral-900">Your Cash on Delivery Orders</h3>
+                {ordersError ? (
+                  <div className="p-3 rounded-xl border border-amber-200 bg-amber-50 text-xs text-amber-900">
+                    {ordersError}
+                  </div>
+                ) : orders.length === 0 ? (
+                  <div className="p-6 text-center border border-dashed border-neutral-200 rounded-xl text-xs text-neutral-500">
+                    <Package className="w-7 h-7 mx-auto mb-2 text-neutral-300" />
+                    No orders placed under this account yet.
+                  </div>
+                ) : (
+                  orders.map((ord) => (
+                    <div
+                      key={ord.id}
+                      className="p-3.5 rounded-xl border border-neutral-200 space-y-1.5 text-xs"
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="font-mono-num font-bold text-neutral-900">
+                          {ord.orderCode}
+                        </span>
+                        <span className="font-semibold text-[#FB7701]">{ord.status}</span>
+                      </div>
+                      <p className="text-neutral-600">
+                        {ord.items.length} item(s) · {ord.city} · Cash on Delivery
+                      </p>
+                      <div className="flex items-center justify-between">
+                        <span className="font-mono-num font-bold text-neutral-900">
+                          {formatPkr(ord.totalPkr)}
+                        </span>
+                        {ord.deliveryFeePkr !== undefined && (
+                          <span className="text-[11px] text-neutral-500 font-mono-num">
+                            {ord.deliveryFeePkr > 0
+                              ? `Includes ${formatPkr(ord.deliveryFeePkr)} delivery`
+                              : 'Free Delivery'}
+                          </span>
+                        )}
+                      </div>
+                    </div>
+                  ))
+                )}
+              </div>
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};

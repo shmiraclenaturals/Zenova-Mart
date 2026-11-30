@@ -1,0 +1,142 @@
+import React, { useState } from 'react';
+import { Package, ShoppingCart, Star } from 'lucide-react';
+import { Product } from '../types';
+import { formatPkr } from '../utils/whatsapp';
+
+interface ProductCardProps {
+  product: Product;
+  onSelect: (product: Product) => void;
+  onAddToCart: (product: Product) => void;
+}
+
+export const ProductCard: React.FC<ProductCardProps> = ({
+  product,
+  onSelect,
+  onAddToCart,
+}) => {
+  const [imgFailed, setImgFailed] = useState(false);
+
+  const isOutOfStock =
+    product.isAvailable === false ||
+    product.stockStatus === 'out_of_stock' ||
+    product.stock <= 0;
+  const isPreOrder = !isOutOfStock && product.stockStatus === 'pre_order';
+  const isLowStock =
+    !isOutOfStock &&
+    !isPreOrder &&
+    (product.stockStatus === 'low_stock' || product.stock <= 10);
+
+  const soldLabel =
+    product.soldCount >= 1000
+      ? `${(product.soldCount / 1000).toFixed(product.soldCount >= 10000 ? 0 : 1)}K+ sold`
+      : `${product.soldCount}+ sold`;
+
+  return (
+    <article
+      className="group bg-white rounded-lg overflow-hidden flex flex-col transition-all duration-150 hover:shadow-md cursor-pointer"
+      onClick={() => onSelect(product)}
+    >
+      {/* Clean Protected Immutable Product Image */}
+      <div className="relative aspect-square bg-[#F5F5F5] overflow-hidden select-none rounded-lg">
+        {!imgFailed ? (
+          <img
+            src={product.imageUrl}
+            alt={product.title}
+            referrerPolicy="no-referrer"
+            draggable={false}
+            onContextMenu={(e) => e.preventDefault()}
+            onError={() => setImgFailed(true)}
+            className={`w-full h-full object-cover transition-transform duration-200 group-hover:scale-[1.03] pointer-events-none ${
+              isOutOfStock ? 'opacity-65 grayscale-[30%]' : ''
+            }`}
+          />
+        ) : (
+          <div className="w-full h-full flex flex-col items-center justify-center p-4 text-center bg-neutral-100 text-neutral-500">
+            <Package className="w-8 h-8 mb-2 opacity-60" />
+            <span className="text-xs font-medium line-clamp-2">{product.title}</span>
+          </div>
+        )}
+
+        {isOutOfStock && (
+          <span className="absolute bottom-2 left-2 px-2 py-0.5 rounded bg-[#111111]/85 text-white text-[10px] font-bold">
+            Out of Stock
+          </span>
+        )}
+        {isPreOrder && (
+          <span className="absolute bottom-2 left-2 px-2 py-0.5 rounded bg-indigo-700/90 text-white text-[10px] font-bold">
+            Pre-Order
+          </span>
+        )}
+        {isLowStock && (
+          <span className="absolute bottom-2 left-2 px-2 py-0.5 rounded bg-amber-600/90 text-white text-[10px] font-bold">
+            Only {product.stock} left
+          </span>
+        )}
+      </div>
+
+      {/* Product Info Matching Temu Video Card Density */}
+      <div className="pt-2 pb-2 px-1 sm:px-1.5 flex flex-col flex-1 justify-between gap-1.5">
+        <div className="space-y-1">
+          <h3 className="text-[12.5px] sm:text-[13px] font-normal text-[#222222] leading-snug truncate">
+            {product.title}
+          </h3>
+
+          {/* Price + Strikethrough + Sold + -XX% + Outlined Cart Button */}
+          <div className="flex items-center justify-between gap-1.5">
+            <div className="flex items-baseline gap-1 min-w-0 flex-wrap">
+              <span className="font-mono-num text-[14px] sm:text-[15px] font-extrabold text-[#111111]">
+                {formatPkr(product.pricePkr)}
+              </span>
+              {product.originalPricePkr > product.pricePkr && (
+                <span className="font-mono-num text-[10.5px] sm:text-[11px] text-neutral-400 line-through">
+                  {Math.round(product.originalPricePkr).toLocaleString('en-PK')}
+                </span>
+              )}
+              <span className="text-[10.5px] sm:text-[11px] text-neutral-500 whitespace-nowrap">
+                {soldLabel}
+              </span>
+              {product.discountPercent > 0 && (
+                <span className="text-[10px] font-semibold text-[#FB7701] border border-[#FB7701]/60 px-1 rounded-[3px] leading-tight">
+                  -{product.discountPercent}%
+                </span>
+              )}
+            </div>
+
+            <button
+              type="button"
+              disabled={isOutOfStock}
+              onClick={(e) => {
+                e.stopPropagation();
+                if (!isOutOfStock) onAddToCart(product);
+              }}
+              aria-label={isOutOfStock ? `${product.title} out of stock` : `Add ${product.title} to cart`}
+              className={`min-w-[36px] min-h-[34px] px-2.5 py-1 rounded-full border flex items-center justify-center shrink-0 transition-colors ${
+                isOutOfStock
+                  ? 'border-neutral-200 bg-neutral-100 text-neutral-400 cursor-not-allowed'
+                  : 'border-neutral-400 hover:border-[#111111] hover:bg-[#111111] hover:text-white text-neutral-800 cursor-pointer'
+              }`}
+            >
+              <ShoppingCart className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        </div>
+
+        <div className="space-y-0.5">
+          {product.badgeText && (
+            <p className="text-[11px] font-medium text-[#0E7490] truncate">
+              {product.badgeText}
+            </p>
+          )}
+          <div className="flex items-center gap-1 text-[11px] text-neutral-600">
+            <div className="flex items-center text-[#111111]">
+              {Array.from({ length: 5 }).map((_, i) => (
+                <Star key={i} className="w-3 h-3 fill-[#111111] text-[#111111]" />
+              ))}
+            </div>
+            <span className="font-mono-num">{product.reviewCount.toLocaleString()}</span>
+          </div>
+        </div>
+      </div>
+    </article>
+  );
+};

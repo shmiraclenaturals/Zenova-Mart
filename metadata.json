@@ -1,0 +1,6 @@
+{
+  "name": "Zenova Mart",
+  "description": "Pakistan's curated online marketplace with Cash on Delivery, instant dual-WhatsApp ordering, immutable product galleries, and real-time admin inventory, orders, and analytics.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

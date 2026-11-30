@@ -1,0 +1,600 @@
+import React, { useState } from 'react';
+import {
+  Banknote,
+  CheckCircle2,
+  MapPin,
+  MessageCircle,
+  Minus,
+  Plus,
+  ShoppingBag,
+  Trash2,
+  Truck,
+  X,
+} from 'lucide-react';
+import { PAKISTAN_CITIES } from '../data/catalog';
+import { createCodOrder, logAnalyticsEvent } from '../services/firestoreService';
+import {
+  CartItem,
+  DEFAULT_STORE_CONFIG,
+  OrderChannel,
+  StoreConfig,
+} from '../types';
+import {
+  buildWhatsAppCartOrderUrl,
+  calculateDeliveryFee,
+  formatPkr,
+  formatWhatsAppDisplay,
+  toIntlWhatsApp,
+} from '../utils/whatsapp';
+
+interface CartCheckoutDrawerProps {
+  isOpen: boolean;
+  items: CartItem[];
+  storeConfig?: StoreConfig;
+  onClose: () => void;
+  onUpdateQty: (productId: string, color: string, delta: number) => void;
+  onRemoveItem: (productId: string, color: string) => void;
+  onClearCart: () => void;
+}
+
+export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
+  isOpen,
+  items,
+  storeConfig = DEFAULT_STORE_CONFIG,
+  onClose,
+  onUpdateQty,
+  onRemoveItem,
+  onClearCart,
+}) => {
+  const primaryWaDisplay = formatWhatsAppDisplay(storeConfig.primaryWhatsapp);
+  const primaryWaIntl = toIntlWhatsApp(storeConfig.primaryWhatsapp);
+  const secondaryWaDisplay = formatWhatsAppDisplay(storeConfig.secondaryWhatsapp);
+  const secondaryWaIntl = toIntlWhatsApp(storeConfig.secondaryWhatsapp);
+  const [customerName, setCustomerName] = useState('');
+  const [phone, setPhone] = useState('');
+  const [city, setCity] = useState('Lahore');
+  const [address, setAddress] = useState('');
+  const [notes, setNotes] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+  const [errorMsg, setErrorMsg] = useState('');
+  const [confirmedOrder, setConfirmedOrder] = useState<{
+    orderCode: string;
+    subtotalPkr: number;
+    deliveryFeePkr: number;
+    totalPkr: number;
+    items: CartItem[];
+    name: string;
+    phone: string;
+    city: string;
+    address: string;
+  } | null>(null);
+
+  if (!isOpen) return null;
+
+  const subtotal = items.reduce(
+    (sum, item) => sum + item.product.pricePkr * item.quantity,
+    0
+  );
+  const deliveryFee = calculateDeliveryFee(subtotal, storeConfig);
+  const grandTotal = subtotal + deliveryFee;
+
+  const handleSubmitCod = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setErrorMsg('');
+
+    if (items.length === 0) {
+      setErrorMsg('Your cart is empty.');
+      return;
+    }
+    if (customerName.trim().length < 2) {
+      setErrorMsg('Please enter your full name.');
+      return;
+    }
+    if (phone.trim().length < 7) {
+      setErrorMsg('Please enter a valid mobile number (e.g. 03XX-XXXXXXX).');
+      return;
+    }
+    if (address.trim().length < 5) {
+      setErrorMsg('Please enter your complete delivery street address.');
+      return;
+    }
+
+    setSubmitting(true);
+    try {
+      const { orderCode } = await createCodOrder({
+        customerName,
+        phone,
+        city,
+        address,
+        notes,
+        channel: 'checkout_cod',
+        items: items.map((item) => ({
+          productId: item.product.id,
+          title: item.product.title.slice(0, 120),
+          pricePkr: item.product.pricePkr,
+          quantity: item.quantity,
+          color: item.selectedColor,
+          imageUrl: item.product.imageUrl.slice(0, 200),
+        })),
+        subtotalPkr: subtotal,
+        deliveryFeePkr: deliveryFee,
+        totalPkr: grandTotal,
+      });
+
+      for (const item of items) {
+        void logAnalyticsEvent({
+          eventType: 'cod_checkout',
+          productId: item.product.id,
+          productTitle: item.product.title,
+          category: item.product.category,
+          platform: 'cod_checkout',
+        });
+      }
+
+      setConfirmedOrder({
+        orderCode,
+        subtotalPkr: subtotal,
+        deliveryFeePkr: deliveryFee,
+        totalPkr: grandTotal,
+        items: [...items],
+        name: customerName,
+        phone,
+        city,
+        address,
+      });
+      onClearCart();
+    } catch (err) {
+      setErrorMsg(
+        err instanceof Error ? err.message : 'Unable to submit order. Please try WhatsApp below.'
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  const handleWhatsAppCartClick = (channel: OrderChannel) => {
+    for (const item of items) {
+      void logAnalyticsEvent({
+        eventType: 'whatsapp_click',
+        productId: item.product.id,
+        productTitle: item.product.title,
+        category: item.product.category,
+        platform: channel,
+      });
+    }
+  };
+
+  return (
+    <div
+      className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[2px] flex justify-end"
+      onClick={onClose}
+    >
+      <div
+        className="w-full max-w-lg bg-white h-full flex flex-col shadow-2xl"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Header */}
+        <div className="px-5 py-4 border-b border-neutral-200 flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <ShoppingBag className="w-5 h-5 text-[#FB7701]" />
+            <h2 className="text-base font-bold text-neutral-900">
+              {confirmedOrder ? 'Order Confirmed' : `Cart & Cash on Delivery (${items.length})`}
+            </h2>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              setConfirmedOrder(null);
+              onClose();
+            }}
+            aria-label="Close cart"
+            className="w-8 h-8 rounded-full hover:bg-neutral-100 flex items-center justify-center text-neutral-600 cursor-pointer"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Body */}
+        <div className="flex-1 overflow-y-auto p-5 space-y-5">
+          {confirmedOrder ? (
+            <div className="space-y-5">
+              <div className="p-5 rounded-xl bg-emerald-50 border border-emerald-200 text-center space-y-2">
+                <CheckCircle2 className="w-10 h-10 text-emerald-600 mx-auto" />
+                <h3 className="text-lg font-bold text-emerald-950">
+                  Order #{confirmedOrder.orderCode} Confirmed
+                </h3>
+                <p className="text-xs text-emerald-800">
+                  Preparing shipment via Cash on Delivery. Pay{' '}
+                  <strong className="font-mono-num">{formatPkr(confirmedOrder.totalPkr)}</strong>{' '}
+                  when your parcel arrives in {confirmedOrder.city}.
+                </p>
+              </div>
+
+              <div className="p-4 rounded-xl border border-neutral-200 bg-neutral-50 space-y-2 text-xs">
+                <p className="font-bold text-neutral-900">Delivery Details</p>
+                <p className="text-neutral-700">
+                  {confirmedOrder.name} · {confirmedOrder.phone}
+                </p>
+                <p className="text-neutral-600">
+                  {confirmedOrder.address}, {confirmedOrder.city}
+                </p>
+                <div className="border-t border-neutral-200 pt-2 mt-2 space-y-1">
+                  {confirmedOrder.items.map((it) => (
+                    <div key={`${it.product.id}-${it.selectedColor}`} className="flex justify-between">
+                      <span className="truncate pr-2">
+                        {it.quantity}x {it.product.title}
+                      </span>
+                      <span className="font-mono-num font-semibold shrink-0">
+                        {formatPkr(it.product.pricePkr * it.quantity)}
+                      </span>
+                    </div>
+                  ))}
+                  <div className="border-t border-neutral-200 pt-1.5 mt-1.5 space-y-1 text-neutral-600">
+                    <div className="flex justify-between">
+                      <span>Items Subtotal</span>
+                      <span className="font-mono-num font-semibold text-neutral-900">
+                        {formatPkr(confirmedOrder.subtotalPkr)}
+                      </span>
+                    </div>
+                    <div className="flex justify-between">
+                      <span>{confirmedOrder.deliveryFeePkr > 0 ? 'Delivery Charges (COD)' : 'Shipping'}</span>
+                      <span className="font-mono-num font-semibold text-neutral-900">
+                        {confirmedOrder.deliveryFeePkr > 0
+                          ? formatPkr(confirmedOrder.deliveryFeePkr)
+                          : 'FREE'}
+                      </span>
+                    </div>
+                    <div className="flex justify-between font-bold text-neutral-900 pt-0.5">
+                      <span>Total Payable on Delivery</span>
+                      <span className="font-mono-num text-[#FB7701]">
+                        {formatPkr(confirmedOrder.totalPkr)}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <div className="p-4 rounded-xl border border-emerald-200 bg-emerald-50/70 space-y-3">
+                <p className="text-xs font-bold text-emerald-950">
+                  Send Your Order Receipt on WhatsApp for Priority Dispatch
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <a
+                    href={buildWhatsAppCartOrderUrl(
+                      primaryWaIntl,
+                      confirmedOrder.items,
+                      confirmedOrder.subtotalPkr,
+                      confirmedOrder,
+                      confirmedOrder.deliveryFeePkr
+                    )}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-3 py-2.5 rounded-lg bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-bold flex items-center justify-center gap-1.5"
+                  >
+                    <MessageCircle className="w-4 h-4" />
+                    <span className="font-mono-num">{primaryWaDisplay}</span>
+                  </a>
+                  <a
+                    href={buildWhatsAppCartOrderUrl(
+                      secondaryWaIntl,
+                      confirmedOrder.items,
+                      confirmedOrder.subtotalPkr,
+                      confirmedOrder,
+                      confirmedOrder.deliveryFeePkr
+                    )}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-3 py-2.5 rounded-lg bg-[#111111] hover:bg-neutral-800 text-white text-xs font-bold flex items-center justify-center gap-1.5"
+                  >
+                    <MessageCircle className="w-4 h-4 text-emerald-400" />
+                    <span className="font-mono-num">{secondaryWaDisplay}</span>
+                  </a>
+                </div>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setConfirmedOrder(null);
+                  onClose();
+                }}
+                className="w-full py-3 rounded-full bg-[#FB7701] hover:bg-[#e56a00] text-white text-sm font-bold cursor-pointer"
+              >
+                Continue Shopping on Zenova Mart
+              </button>
+            </div>
+          ) : items.length === 0 ? (
+            <div className="py-16 text-center space-y-3">
+              <ShoppingBag className="w-12 h-12 text-neutral-300 mx-auto" />
+              <p className="text-sm font-semibold text-neutral-800">Your shopping cart is empty</p>
+              <p className="text-xs text-neutral-500">
+                Browse Zenova Mart deals and pay Cash on Delivery nationwide.
+              </p>
+              <div className="pt-4 border-t border-neutral-200 max-w-xs mx-auto space-y-2">
+                <p className="text-xs font-semibold text-neutral-700">Need help ordering? Message us:</p>
+                <div className="flex justify-center gap-2">
+                  <a
+                    href={buildWhatsAppCartOrderUrl(primaryWaIntl, [], 0)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-3 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold font-mono-num"
+                  >
+                    {primaryWaDisplay}
+                  </a>
+                  <a
+                    href={buildWhatsAppCartOrderUrl(secondaryWaIntl, [], 0)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-3 py-2 rounded-lg bg-neutral-900 text-white text-xs font-semibold font-mono-num"
+                  >
+                    {secondaryWaDisplay}
+                  </a>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <>
+              {/* Cash on Delivery & Delivery Charges Banner */}
+              <div className="px-3.5 py-2.5 rounded-lg bg-emerald-50 border border-emerald-200 flex items-start gap-2.5 text-xs font-medium text-emerald-950">
+                <Truck className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                <div className="space-y-0.5">
+                  <p className="font-bold">
+                    {deliveryFee > 0
+                      ? `Cash on Delivery (COD) Nationwide · Delivery Charges: ${formatPkr(deliveryFee)}`
+                      : 'Free Shipping & Cash on Delivery (COD) unlocked for your order!'}
+                  </p>
+                  {deliveryFee > 0 && storeConfig.freeDeliveryThresholdPkr > 0 && (
+                    <p className="text-[11px] text-emerald-800">
+                      Add {formatPkr(storeConfig.freeDeliveryThresholdPkr - subtotal)} more for free delivery.
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              {/* Cart Item List */}
+              <div className="space-y-3">
+                {items.map((item) => (
+                  <div
+                    key={`${item.product.id}-${item.selectedColor}`}
+                    className="flex gap-3 p-3 rounded-xl border border-neutral-200 bg-white"
+                  >
+                    <img
+                      src={item.product.imageUrl}
+                      alt={item.product.title}
+                      referrerPolicy="no-referrer"
+                      draggable={false}
+                      className="w-20 h-20 rounded-lg object-cover bg-neutral-100 shrink-0"
+                    />
+                    <div className="flex-1 min-w-0 flex flex-col justify-between">
+                      <div className="flex items-start justify-between gap-2">
+                        <p className="text-xs font-semibold text-neutral-900 line-clamp-2">
+                          {item.product.title}
+                        </p>
+                        <button
+                          type="button"
+                          onClick={() => onRemoveItem(item.product.id, item.selectedColor)}
+                          aria-label="Remove item"
+                          className="text-neutral-400 hover:text-red-600 cursor-pointer shrink-0"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
+                      </div>
+                      <p className="text-[11px] text-neutral-500">Option: {item.selectedColor}</p>
+                      <div className="flex items-center justify-between pt-1">
+                        <span className="font-mono-num text-sm font-bold text-[#111111]">
+                          {formatPkr(item.product.pricePkr * item.quantity)}
+                        </span>
+                        <div className="inline-flex items-center border border-neutral-300 rounded-md">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onUpdateQty(item.product.id, item.selectedColor, -1)
+                            }
+                            aria-label="Decrease quantity"
+                            className="w-9 h-9 sm:w-7 sm:h-7 flex items-center justify-center hover:bg-neutral-100 cursor-pointer"
+                          >
+                            <Minus className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
+                          </button>
+                          <span className="w-8 sm:w-7 text-center font-mono-num text-xs font-semibold">
+                            {item.quantity}
+                          </span>
+                          <button
+                            type="button"
+                            onClick={() =>
+                              onUpdateQty(item.product.id, item.selectedColor, 1)
+                            }
+                            aria-label="Increase quantity"
+                            className="w-9 h-9 sm:w-7 sm:h-7 flex items-center justify-center hover:bg-neutral-100 cursor-pointer"
+                          >
+                            <Plus className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Dual WhatsApp Instant Order Buttons */}
+              <div className="p-4 rounded-xl border border-emerald-200 bg-emerald-50/70 space-y-2.5">
+                <p className="text-xs font-bold text-emerald-950">
+                  Option 1: Quick Order via WhatsApp (Both Numbers Active)
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <a
+                    href={buildWhatsAppCartOrderUrl(
+                      primaryWaIntl,
+                      items,
+                      subtotal,
+                      undefined,
+                      deliveryFee
+                    )}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => handleWhatsAppCartClick('whatsapp_03367887262')}
+                    className="px-3 py-2.5 rounded-lg bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-bold flex items-center justify-center gap-1.5"
+                  >
+                    <MessageCircle className="w-4 h-4" />
+                    <span className="font-mono-num">WA: {primaryWaDisplay}</span>
+                  </a>
+                  <a
+                    href={buildWhatsAppCartOrderUrl(
+                      secondaryWaIntl,
+                      items,
+                      subtotal,
+                      undefined,
+                      deliveryFee
+                    )}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={() => handleWhatsAppCartClick('whatsapp_03214883442')}
+                    className="px-3 py-2.5 rounded-lg bg-[#111111] hover:bg-neutral-800 text-white text-xs font-bold flex items-center justify-center gap-1.5"
+                  >
+                    <MessageCircle className="w-4 h-4 text-emerald-400" />
+                    <span className="font-mono-num">WA: {secondaryWaDisplay}</span>
+                  </a>
+                </div>
+              </div>
+
+              {/* Option 2: Direct Cash on Delivery Form (controlled by storeConfig.codEnabled) */}
+              {storeConfig.codEnabled ? (
+              <form onSubmit={handleSubmitCod} className="space-y-3 border-t border-neutral-200 pt-4">
+                <div className="flex items-center justify-between">
+                  <h3 className="text-sm font-bold text-neutral-900">
+                    Option 2: Cash on Delivery (COD) Checkout
+                  </h3>
+                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700">
+                    <Banknote className="w-4 h-4" />
+                    Pay at Doorstep
+                  </span>
+                </div>
+
+                {errorMsg && (
+                  <p className="text-xs font-medium text-red-700 bg-red-50 border border-red-200 rounded-lg p-2.5">
+                    {errorMsg}
+                  </p>
+                )}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-semibold text-neutral-700 mb-1">
+                      Full Name *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={customerName}
+                      onChange={(e) => setCustomerName(e.target.value)}
+                      placeholder="e.g. Ali Raza"
+                      className="w-full px-3 py-2 rounded-lg border border-neutral-300 text-xs focus:outline-none focus:border-[#FB7701]"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-semibold text-neutral-700 mb-1">
+                      Mobile / WhatsApp *
+                    </label>
+                    <input
+                      type="tel"
+                      required
+                      value={phone}
+                      onChange={(e) => setPhone(e.target.value)}
+                      placeholder="03XX-XXXXXXX"
+                      className="w-full px-3 py-2 rounded-lg border border-neutral-300 text-xs font-mono-num focus:outline-none focus:border-[#FB7701]"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-neutral-700 mb-1">
+                    City *
+                  </label>
+                  <select
+                    value={city}
+                    onChange={(e) => setCity(e.target.value)}
+                    className="w-full px-3 py-2 rounded-lg border border-neutral-300 text-xs bg-white focus:outline-none focus:border-[#FB7701]"
+                  >
+                    {PAKISTAN_CITIES.map((c) => (
+                      <option key={c} value={c}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-neutral-700 mb-1">
+                    Complete Delivery Address *
+                  </label>
+                  <div className="relative">
+                    <MapPin className="w-4 h-4 text-neutral-400 absolute left-3 top-2.5" />
+                    <input
+                      type="text"
+                      required
+                      value={address}
+                      onChange={(e) => setAddress(e.target.value)}
+                      placeholder="House #, Street, Sector / Block, Nearest Landmark"
+                      className="w-full pl-9 pr-3 py-2 rounded-lg border border-neutral-300 text-xs focus:outline-none focus:border-[#FB7701]"
+                    />
+                  </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-neutral-700 mb-1">
+                    Order Notes (Optional)
+                  </label>
+                  <input
+                    type="text"
+                    value={notes}
+                    onChange={(e) => setNotes(e.target.value)}
+                    placeholder="Call before delivery, evening time preferred..."
+                    className="w-full px-3 py-2 rounded-lg border border-neutral-300 text-xs focus:outline-none focus:border-[#FB7701]"
+                  />
+                </div>
+
+                <div className="pt-2 border-t border-neutral-200 space-y-2">
+                  <div className="flex items-center justify-between text-xs text-neutral-600">
+                    <span>Items Subtotal</span>
+                    <span className="font-mono-num font-semibold text-neutral-900">
+                      {formatPkr(subtotal)}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between text-xs text-neutral-600">
+                    <span>{deliveryFee > 0 ? 'Delivery Charges (COD)' : 'Shipping'}</span>
+                    <span
+                      className={`font-mono-num font-semibold ${
+                        deliveryFee > 0 ? 'text-neutral-900' : 'text-emerald-700'
+                      }`}
+                    >
+                      {deliveryFee > 0 ? formatPkr(deliveryFee) : 'FREE'}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between text-sm font-bold text-neutral-900 pt-1 border-t border-neutral-100">
+                    <span>Total Cash on Delivery</span>
+                    <span className="font-mono-num text-base text-[#FB7701]">
+                      {formatPkr(grandTotal)}
+                    </span>
+                  </div>
+                </div>
+
+                <button
+                  type="submit"
+                  disabled={submitting}
+                  className="w-full py-3.5 rounded-full bg-[#FB7701] hover:bg-[#e56a00] disabled:opacity-60 text-white text-sm font-bold transition-colors cursor-pointer"
+                >
+                  {submitting
+                    ? 'Confirming COD Order...'
+                    : `Place Cash on Delivery Order · ${formatPkr(grandTotal)}`}
+                </button>
+              </form>
+              ) : (
+                <div className="p-4 rounded-xl border border-amber-200 bg-amber-50 text-xs text-amber-900">
+                  Online COD checkout form is currently paused by the store admin. Please use either WhatsApp Order button above to place your order immediately.
+                </div>
+              )}
+            </>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};

@@ -1,0 +1,322 @@
+{
+  "entities": {
+    "Product": {
+      "title": "Product",
+      "description": "Catalog product item in Zenova Mart with immutable primary image after creation.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "minLength": 2, "maxLength": 180 },
+        "brand": { "type": "string", "minLength": 1, "maxLength": 60 },
+        "category": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "subcategory": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "description": { "type": "string", "minLength": 5, "maxLength": 2000 },
+        "pricePkr": { "type": "number" },
+        "originalPricePkr": { "type": "number" },
+        "discountPercent": { "type": "number" },
+        "stock": { "type": "number" },
+        "soldCount": { "type": "number" },
+        "rating": { "type": "number" },
+        "reviewCount": { "type": "number" },
+        "imageUrl": { "type": "string", "minLength": 5, "maxLength": 250000 },
+        "gallery": { "type": "array" },
+        "colors": { "type": "array" },
+        "specs": { "type": "object" },
+        "badgeText": { "type": "string", "maxLength": 40 },
+        "sku": { "type": "string", "maxLength": 40 },
+        "stockStatus": { "type": "string", "enum": ["in_stock", "low_stock", "out_of_stock", "pre_order"] },
+        "isAvailable": { "type": "boolean" },
+        "isActive": { "type": "boolean" },
+        "imageLocked": { "type": "boolean" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "title",
+        "brand",
+        "category",
+        "subcategory",
+        "description",
+        "pricePkr",
+        "originalPricePkr",
+        "discountPercent",
+        "stock",
+        "soldCount",
+        "rating",
+        "reviewCount",
+        "imageUrl",
+        "gallery",
+        "colors",
+        "isActive",
+        "imageLocked",
+        "createdBy",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "Order": {
+      "title": "Order",
+      "description": "Cash on Delivery or WhatsApp-initiated order record.",
+      "type": "object",
+      "properties": {
+        "orderCode": { "type": "string", "minLength": 4, "maxLength": 24, "pattern": "^ZM-[A-Z0-9]+$" },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "customerName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "phone": { "type": "string", "minLength": 7, "maxLength": 24 },
+        "city": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "address": { "type": "string", "minLength": 5, "maxLength": 300 },
+        "notes": { "type": "string", "maxLength": 300 },
+        "paymentMethod": { "type": "string", "enum": ["COD"] },
+        "channel": { "type": "string", "enum": ["checkout_cod", "whatsapp_03367887262", "whatsapp_03214883442"] },
+        "status": { "type": "string", "enum": ["Pending", "Confirmed", "Dispatched", "Delivered", "Cancelled"] },
+        "items": { "type": "array" },
+        "subtotalPkr": { "type": "number" },
+        "deliveryFeePkr": { "type": "number" },
+        "totalPkr": { "type": "number" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "orderCode",
+        "userId",
+        "customerName",
+        "phone",
+        "city",
+        "address",
+        "paymentMethod",
+        "channel",
+        "status",
+        "items",
+        "totalPkr",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AnalyticsEvent": {
+      "title": "AnalyticsEvent",
+      "description": "Real-time user interaction analytics event without PII.",
+      "type": "object",
+      "properties": {
+        "eventType": { "type": "string", "enum": ["view", "cart_add", "whatsapp_click", "share_click", "cod_checkout"] },
+        "productId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "productTitle": { "type": "string", "minLength": 1, "maxLength": 180 },
+        "category": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "platform": { "type": "string", "maxLength": 40 },
+        "sessionId": { "type": "string", "minLength": 4, "maxLength": 64 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "eventType",
+        "productId",
+        "productTitle",
+        "category",
+        "sessionId",
+        "createdAt"
+      ]
+    },
+    "SupportTicket": {
+      "title": "SupportTicket",
+      "description": "Customer complaint or support inquiry.",
+      "type": "object",
+      "properties": {
+        "ticketCode": { "type": "string", "minLength": 4, "maxLength": 24 },
+        "userId": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "customerName": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "phone": { "type": "string", "minLength": 7, "maxLength": 24 },
+        "subject": { "type": "string", "minLength": 3, "maxLength": 140 },
+        "message": { "type": "string", "minLength": 5, "maxLength": 1200 },
+        "status": { "type": "string", "enum": ["Open", "In Progress", "Resolved"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "ticketCode",
+        "userId",
+        "customerName",
+        "phone",
+        "subject",
+        "message",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Customer or admin user profile.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "email": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "role": { "type": "string", "enum": ["customer", "admin"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "displayName", "email", "role", "createdAt", "updatedAt"]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized admin record keyed by Firebase Auth UID with assigned team role.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "name": { "type": "string", "maxLength": 100 },
+        "role": { "type": "string", "enum": ["CEO", "Manager", "Admin", "Staff"] },
+        "status": { "type": "string", "enum": ["Active", "Suspended"] },
+        "inviteId": { "type": "string", "maxLength": 128 },
+        "grantedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "grantedBy", "createdAt"]
+    },
+    "TeamInvite": {
+      "title": "TeamInvite",
+      "description": "Email-based team role invitation & management record for CEO, Manager, Admin, and Staff.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "email": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "role": { "type": "string", "enum": ["CEO", "Manager", "Admin", "Staff"] },
+        "status": { "type": "string", "enum": ["Active", "Suspended"] },
+        "passwordHash": { "type": "string", "minLength": 20, "maxLength": 300 },
+        "claimedUid": { "type": "string", "maxLength": 128 },
+        "grantedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "grantedByEmail": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "email", "role", "status", "grantedBy", "grantedByEmail", "createdAt", "updatedAt"]
+    },
+    "SecuritySetting": {
+      "title": "SecuritySetting",
+      "description": "Server-hashed admin vault lock configuration.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "minLength": 3, "maxLength": 160 },
+        "passwordHash": { "type": "string", "minLength": 20, "maxLength": 300 },
+        "lockEnabled": { "type": "boolean" },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "passwordHash", "lockEnabled", "updatedBy", "updatedAt"]
+    },
+    "Category": {
+      "title": "Category",
+      "description": "Storefront category with locked cover image and subcategory thumbnails.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "imageUrl": { "type": "string", "maxLength": 250000 },
+        "imageLocked": { "type": "boolean" },
+        "subcategories": { "type": "array" },
+        "sortOrder": { "type": "number" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "imageLocked", "subcategories", "sortOrder", "createdBy", "createdAt", "updatedAt"]
+    },
+    "StoreConfig": {
+      "title": "StoreConfig",
+      "description": "Live storefront branding, hero campaign, guarantee bar, WhatsApp numbers, and COD display configuration managed from Admin Panel.",
+      "type": "object",
+      "properties": {
+        "brandName": { "type": "string", "minLength": 2, "maxLength": 60 },
+        "logoUrl": { "type": "string", "maxLength": 250000 },
+        "showTopBar": { "type": "boolean" },
+        "shippingBarTitle": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "shippingBarSubtitle": { "type": "string", "maxLength": 100 },
+        "returnsBarTitle": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "priceAdjustLabel": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "showHeroBanner": { "type": "boolean" },
+        "heroKicker": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "heroHeadline": { "type": "string", "minLength": 5, "maxLength": 160 },
+        "heroSubheadline": { "type": "string", "minLength": 5, "maxLength": 300 },
+        "heroCtaText": { "type": "string", "minLength": 2, "maxLength": 40 },
+        "heroTheme": { "type": "string", "enum": ["orange", "dark", "crimson"] },
+        "heroBannerImage": { "type": "string", "maxLength": 250000 },
+        "heroProductIds": { "type": "array" },
+        "flashDealEnabled": { "type": "boolean" },
+        "flashDealTitle": { "type": "string", "maxLength": 100 },
+        "flashDealEndsAt": { "type": "string", "maxLength": 40 },
+        "flashDealProductIds": { "type": "array" },
+        "announcementBar": { "type": "string", "maxLength": 180 },
+        "primaryWhatsapp": { "type": "string", "minLength": 7, "maxLength": 20 },
+        "secondaryWhatsapp": { "type": "string", "minLength": 7, "maxLength": 20 },
+        "facebookUrl": { "type": "string", "maxLength": 300 },
+        "tiktokUrl": { "type": "string", "maxLength": 300 },
+        "instagramUrl": { "type": "string", "maxLength": 300 },
+        "supportHours": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "codEnabled": { "type": "boolean" },
+        "deliveryFeePkr": { "type": "number" },
+        "freeDeliveryThresholdPkr": { "type": "number" },
+        "defaultPageSize": { "type": "number" },
+        "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": [
+        "brandName",
+        "showTopBar",
+        "shippingBarTitle",
+        "returnsBarTitle",
+        "priceAdjustLabel",
+        "showHeroBanner",
+        "heroKicker",
+        "heroHeadline",
+        "heroSubheadline",
+        "heroCtaText",
+        "heroTheme",
+        "primaryWhatsapp",
+        "secondaryWhatsapp",
+        "supportHours",
+        "codEnabled",
+        "defaultPageSize",
+        "updatedBy",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/products/{productId}": {
+      "schema": { "$ref": "#/entities/Product" },
+      "description": "Publicly readable catalog products; writable only by admins with immutable primary image."
+    },
+    "/categories/{categoryId}": {
+      "schema": { "$ref": "#/entities/Category" },
+      "description": "Publicly readable store categories with uploaded images; writable only by admins with image locking."
+    },
+    "/orders/{orderId}": {
+      "schema": { "$ref": "#/entities/Order" },
+      "description": "Private customer Cash on Delivery orders; readable by owner or admin, updatable only by admin."
+    },
+    "/analytics_events/{eventId}": {
+      "schema": { "$ref": "#/entities/AnalyticsEvent" },
+      "description": "Append-only non-PII user analytics events; readable only by admin."
+    },
+    "/support_tickets/{ticketId}": {
+      "schema": { "$ref": "#/entities/SupportTicket" },
+      "description": "Customer complaints and support inquiries; readable by owner or admin."
+    },
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User profile records with strict RBAC protection."
+    },
+    "/admins/{userId}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Admin role registry managed by the bootstrapped owner and verified team invites."
+    },
+    "/team_invites/{inviteId}": {
+      "schema": { "$ref": "#/entities/TeamInvite" },
+      "description": "Team member role assignments (CEO, Manager, Admin, Staff) managed by the owner."
+    },
+    "/security_settings/{settingId}": {
+      "schema": { "$ref": "#/entities/SecuritySetting" },
+      "description": "Hashed admin panel lock credential record."
+    },
+    "/store_config/{configId}": {
+      "schema": { "$ref": "#/entities/StoreConfig" },
+      "description": "Public storefront configuration editable by authorized admins."
+    }
+  }
+}

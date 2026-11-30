@@ -1,0 +1,248 @@
+export const WHATSAPP_NUMBERS = {
+  primary: {
+    display: '0336-7887262',
+    raw: '03367887262',
+    intl: '923367887262',
+    label: 'Primary Order & Support',
+  },
+  secondary: {
+    display: '0321-4883442',
+    raw: '03214883442',
+    intl: '923214883442',
+    label: 'Secondary Order & Complaints',
+  },
+} as const;
+
+export const ADMIN_EMAIL = 'alijang6629@gmail.com';
+
+export type StockStatus = 'in_stock' | 'low_stock' | 'out_of_stock' | 'pre_order';
+
+export type AdminRole = 'CEO' | 'Manager' | 'Admin' | 'Staff';
+
+export interface Product {
+  id: string;
+  title: string;
+  brand: string;
+  category: string;
+  subcategory: string;
+  description: string;
+  pricePkr: number;
+  originalPricePkr: number;
+  discountPercent: number;
+  stock: number;
+  stockStatus?: StockStatus;
+  isAvailable?: boolean;
+  sku?: string;
+  soldCount: number;
+  rating: number;
+  reviewCount: number;
+  imageUrl: string;
+  gallery: string[];
+  colors: string[];
+  specs?: Record<string, string>;
+  badgeText?: string;
+  isActive: boolean;
+  imageLocked: boolean;
+  createdBy: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+  isSeedFallback?: boolean;
+}
+
+export interface TeamMemberInvite {
+  id: string;
+  name: string;
+  email: string;
+  role: AdminRole;
+  status: 'Active' | 'Suspended';
+  passwordHash?: string;
+  claimedUid?: string;
+  grantedBy: string;
+  grantedByEmail: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface AdminRecord {
+  id: string;
+  email: string;
+  name?: string;
+  role?: AdminRole;
+  status?: 'Active' | 'Suspended';
+  inviteId?: string;
+  grantedBy: string;
+  createdAt?: unknown;
+}
+
+export interface CartItem {
+  product: Product;
+  quantity: number;
+  selectedColor: string;
+}
+
+export type OrderStatus = 'Pending' | 'Confirmed' | 'Dispatched' | 'Delivered' | 'Cancelled';
+
+export type OrderChannel = 'checkout_cod' | 'whatsapp_03367887262' | 'whatsapp_03214883442';
+
+export interface OrderItemPayload {
+  productId: string;
+  title: string;
+  pricePkr: number;
+  quantity: number;
+  color: string;
+  imageUrl: string;
+}
+
+export interface Order {
+  id: string;
+  orderCode: string;
+  userId: string;
+  customerName: string;
+  phone: string;
+  city: string;
+  address: string;
+  notes?: string;
+  paymentMethod: 'COD';
+  channel: OrderChannel;
+  status: OrderStatus;
+  items: OrderItemPayload[];
+  subtotalPkr?: number;
+  deliveryFeePkr?: number;
+  totalPkr: number;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export type AnalyticsEventType =
+  | 'view'
+  | 'cart_add'
+  | 'whatsapp_click'
+  | 'share_click'
+  | 'cod_checkout';
+
+export interface AnalyticsEvent {
+  id: string;
+  eventType: AnalyticsEventType;
+  productId: string;
+  productTitle: string;
+  category: string;
+  platform?: string;
+  sessionId: string;
+  createdAt?: unknown;
+}
+
+export type TicketStatus = 'Open' | 'In Progress' | 'Resolved';
+
+export interface SupportTicket {
+  id: string;
+  ticketCode: string;
+  userId: string;
+  customerName: string;
+  phone: string;
+  subject: string;
+  message: string;
+  status: TicketStatus;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export interface SubCategoryItem {
+  name: string;
+  tag?: string;
+  accent: string;
+  imageUrl?: string;
+  imageLocked?: boolean;
+}
+
+export interface CategoryGroup {
+  id?: string;
+  name: string;
+  imageUrl?: string;
+  imageLocked?: boolean;
+  sortOrder?: number;
+  subcategories: SubCategoryItem[];
+  isSeedFallback?: boolean;
+}
+
+export interface CategoryRecord {
+  id: string;
+  name: string;
+  imageUrl?: string;
+  imageLocked: boolean;
+  subcategories: SubCategoryItem[];
+  sortOrder: number;
+  createdBy: string;
+  createdAt?: unknown;
+  updatedAt?: unknown;
+}
+
+export type HeroTheme = 'orange' | 'dark' | 'crimson';
+
+export interface StoreConfig {
+  brandName: string;
+  logoUrl?: string;
+  showTopBar: boolean;
+  shippingBarTitle: string;
+  shippingBarSubtitle: string;
+  returnsBarTitle: string;
+  priceAdjustLabel: string;
+  showHeroBanner: boolean;
+  heroKicker: string;
+  heroHeadline: string;
+  heroSubheadline: string;
+  heroCtaText: string;
+  heroTheme: HeroTheme;
+  heroBannerImage?: string;
+  heroProductIds?: string[];
+  flashDealEnabled?: boolean;
+  flashDealTitle?: string;
+  flashDealEndsAt?: string;
+  flashDealProductIds?: string[];
+  announcementBar: string;
+  primaryWhatsapp: string;
+  secondaryWhatsapp: string;
+  facebookUrl?: string;
+  tiktokUrl?: string;
+  instagramUrl?: string;
+  supportHours: string;
+  codEnabled: boolean;
+  deliveryFeePkr: number;
+  freeDeliveryThresholdPkr: number;
+  defaultPageSize: number;
+  updatedBy?: string;
+  updatedAt?: unknown;
+}
+
+export const DEFAULT_STORE_CONFIG: StoreConfig = {
+  brandName: 'Zenova Mart',
+  logoUrl: '',
+  showTopBar: true,
+  shippingBarTitle: 'Free shipping on all orders',
+  shippingBarSubtitle: 'Cash on Delivery · PostEx, Speedaf & TCS',
+  returnsBarTitle: '90-day returns',
+  priceAdjustLabel: 'Price adjustment',
+  showHeroBanner: true,
+  heroKicker: 'Zenova Mart Pakistan · Cash on Delivery',
+  heroHeadline: 'Everyday Essentials, Gadgets & Home Deals — Cash on Delivery',
+  heroSubheadline:
+    'Free shipping & Cash on Delivery across Pakistan, 90-day returns, and instant WhatsApp support.',
+  heroCtaText: 'Shop Best-Selling',
+  heroTheme: 'orange',
+  heroBannerImage: '',
+  heroProductIds: [],
+  flashDealEnabled: true,
+  flashDealTitle: 'LIGHTNING DEALS · Limited-Time Flash Sale',
+  flashDealEndsAt: '',
+  flashDealProductIds: [],
+  announcementBar: '',
+  primaryWhatsapp: WHATSAPP_NUMBERS.primary.raw,
+  secondaryWhatsapp: WHATSAPP_NUMBERS.secondary.raw,
+  facebookUrl: '',
+  tiktokUrl: '',
+  instagramUrl: '',
+  supportHours: 'Mon – Sun: 9:00 AM – 11:00 PM PKT',
+  codEnabled: true,
+  deliveryFeePkr: 0,
+  freeDeliveryThresholdPkr: 0,
+  defaultPageSize: 25,
+};

@@ -1,0 +1,1457 @@
+/**
+ * @license
+ * SPDX-License-Identifier: Apache-2.0
+ */
+
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { onAuthStateChanged, User } from 'firebase/auth';
+import {
+  ArrowUp,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  Clock,
+  Flame,
+  Gift,
+  Headphones,
+  Home,
+  LayoutGrid,
+  MessageCircle,
+  Package,
+  ShieldCheck,
+  ShoppingCart,
+  SlidersHorizontal,
+  Sparkles,
+  Tag,
+  Truck,
+  User as UserIcon,
+  Zap,
+} from 'lucide-react';
+import { AccountOrdersModal } from './components/AccountOrdersModal';
+import { AdminPanel } from './components/AdminPanel';
+import { CartCheckoutDrawer } from './components/CartCheckoutDrawer';
+import { ContactPage } from './components/ContactPage';
+import { ErrorBoundary } from './components/ErrorBoundary';
+import { Header } from './components/Header';
+import { ProductCard } from './components/ProductCard';
+import { ProductDetailPage } from './components/ProductDetailPage';
+import { ShareModal } from './components/ShareModal';
+import { SocialLinksRow } from './components/SocialLinksRow';
+import { SupportModal } from './components/SupportModal';
+import {
+  CATEGORY_IMAGE_ASSETS,
+  getCategoryDefaultImage,
+  INITIAL_SEED_PRODUCTS,
+  MEGA_CATEGORIES,
+  QUICK_FILTER_TABS,
+} from './data/catalog';
+import { auth, testFirestoreConnection } from './lib/firebase';
+import {
+  claimInvitedAdminAccess,
+  findActiveInviteForEmail,
+  logAnalyticsEvent,
+  subscribeCategories,
+  subscribeProducts,
+  subscribeStoreConfig,
+} from './services/firestoreService';
+import {
+  ADMIN_EMAIL,
+  AdminRole,
+  CartItem,
+  CategoryGroup,
+  CategoryRecord,
+  DEFAULT_STORE_CONFIG,
+  Product,
+  StoreConfig,
+} from './types';
+import {
+  buildWhatsAppSupportUrl,
+  formatPkr,
+  formatWhatsAppDisplay,
+  getDisplayProductId,
+  safeLogoSrc,
+  toIntlWhatsApp,
+} from './utils/whatsapp';
+
+function ZenovaMartApp() {
+  const [user, setUser] = useState<User | null>(null);
+  const [isAdminUser, setIsAdminUser] = useState(false);
+  const [adminRole, setAdminRole] = useState<AdminRole>('CEO');
+  const [liveProducts, setLiveProducts] = useState<Product[]>([]);
+  const [liveCategories, setLiveCategories] = useState<CategoryRecord[]>([]);
+  const [storeConfig, setStoreConfig] = useState<StoreConfig>(DEFAULT_STORE_CONFIG);
+  const [productsLoaded, setProductsLoaded] = useState(false);
+
+  const [viewMode, setViewMode] = useState<'store' | 'contact' | 'admin'>('store');
+  const [contactSection, setContactSection] = useState<
+    'contact' | 'shipping' | 'returns' | 'about'
+  >('contact');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [activeTab, setActiveTab] = useState('Recommended');
+  const [selectedSubcategory, setSelectedSubcategory] = useState<string | null>(null);
+  const [visibleLimit, setVisibleLimit] = useState(25);
+
+  const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
+  const [shareProduct, setShareProduct] = useState<Product | null>(null);
+  const [cartOpen, setCartOpen] = useState(false);
+  const [supportOpen, setSupportOpen] = useState(false);
+  const [accountOpen, setAccountOpen] = useState(false);
+  const [mobileCategoriesOpen, setMobileCategoriesOpen] = useState(false);
+  const [toastMsg, setToastMsg] = useState('');
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  const [cart, setCart] = useState<CartItem[]>(() => {
+    try {
+      const saved = localStorage.getItem('zenova_cart_v1');
+      return saved ? (JSON.parse(saved) as CartItem[]) : [];
+    } catch {
+      return [];
+    }
+  });
+
+  const tabsRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    try {
+      localStorage.setItem('zenova_cart_v1', JSON.stringify(cart));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [cart]);
+
+  useEffect(() => {
+    if (viewMode !== 'store') return;
+    const timer = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, [viewMode]);
+
+  useEffect(() => {
+    void testFirestoreConnection();
+
+    const unsubAuth = onAuthStateChanged(auth, async (currentUser) => {
+      setUser(currentUser);
+      if (!currentUser) {
+        setIsAdminUser(false);
+        return;
+      }
+      if (
+        currentUser.emailVerified &&
+        currentUser.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase()
+      ) {
+        setIsAdminUser(true);
+        setAdminRole('CEO');
+        return;
+      }
+      try {
+        if (currentUser.emailVerified && currentUser.email) {
+          const invite = await findActiveInviteForEmail(currentUser.email);
+          if (invite && invite.status === 'Active' && Boolean(invite.passwordHash)) {
+            const role = await claimInvitedAdminAccess(invite);
+            setIsAdminUser(true);
+            setAdminRole(role);
+            return;
+          }
+        }
+        setIsAdminUser(false);
+      } catch {
+        setIsAdminUser(false);
+      }
+    });
+
+    const unsubProducts = subscribeProducts((items) => {
+      setLiveProducts(items);
+      setProductsLoaded(true);
+    });
+
+    const unsubCategories = subscribeCategories((items) => {
+      setLiveCategories(items);
+    });
+
+    const unsubConfig = subscribeStoreConfig((cfg) => {
+      setStoreConfig(cfg);
+    });
+
+    return () => {
+      unsubAuth();
+      unsubProducts();
+      unsubCategories();
+      unsubConfig();
+    };
+  }, []);
+
+  useEffect(() => {
+    setVisibleLimit(storeConfig.defaultPageSize || 25);
+  }, [storeConfig.defaultPageSize]);
+
+  const mergedCategories: CategoryGroup[] = useMemo(() => {
+    const usedLiveIds = new Set<string>();
+    const isSeedOrSvg = (url?: string) =>
+      !url ||
+      url.startsWith('data:image/svg+xml') ||
+      url.startsWith('./src/assets/images/') ||
+      url.startsWith('/src/assets/images/');
+
+    const mergedSeed = MEGA_CATEGORIES.map((seedCat, idx) => {
+      const liveMatch = liveCategories.find(
+        (c) =>
+          (seedCat.id && c.id === seedCat.id) ||
+          c.name.trim().toLowerCase() === seedCat.name.trim().toLowerCase()
+      );
+      if (!liveMatch) {
+        return {
+          ...seedCat,
+          imageUrl: seedCat.imageUrl || getCategoryDefaultImage(seedCat.name),
+          sortOrder: seedCat.sortOrder ?? idx,
+          isSeedFallback: true,
+        };
+      }
+      usedLiveIds.add(liveMatch.id);
+      const seedSubMap = new Map(
+        seedCat.subcategories.map((s) => [s.name.trim().toLowerCase(), s])
+      );
+      const mergedSubcats =
+        liveMatch.subcategories && liveMatch.subcategories.length > 0
+          ? liveMatch.subcategories.map((sub) => {
+              const seedSub = seedSubMap.get(sub.name.trim().toLowerCase());
+              const shouldUpgradeSub = !sub.imageLocked && isSeedOrSvg(sub.imageUrl);
+              const resolvedSubImg = shouldUpgradeSub
+                ? seedSub?.imageUrl ||
+                  getCategoryDefaultImage(`${sub.name} ${liveMatch.name}`)
+                : sub.imageUrl ||
+                  seedSub?.imageUrl ||
+                  getCategoryDefaultImage(`${sub.name} ${liveMatch.name}`);
+              return {
+                ...sub,
+                imageUrl: resolvedSubImg,
+              };
+            })
+          : seedCat.subcategories;
+
+      const shouldUpgradeCat = !liveMatch.imageLocked && isSeedOrSvg(liveMatch.imageUrl);
+      const resolvedCatImg = shouldUpgradeCat
+        ? seedCat.imageUrl || getCategoryDefaultImage(liveMatch.name)
+        : liveMatch.imageUrl || seedCat.imageUrl || getCategoryDefaultImage(liveMatch.name);
+
+      return {
+        id: liveMatch.id,
+        name: liveMatch.name,
+        imageUrl: resolvedCatImg,
+        imageLocked: liveMatch.imageLocked,
+        subcategories: mergedSubcats,
+        sortOrder: liveMatch.sortOrder ?? idx,
+        isSeedFallback: false,
+      };
+    });
+
+    const extraCustom = liveCategories
+      .filter((c) => !usedLiveIds.has(c.id))
+      .map((c) => ({
+        id: c.id,
+        name: c.name,
+        imageUrl:
+          !c.imageLocked && (!c.imageUrl || c.imageUrl.startsWith('data:image/svg+xml'))
+            ? getCategoryDefaultImage(c.name)
+            : c.imageUrl || getCategoryDefaultImage(c.name),
+        imageLocked: c.imageLocked,
+        subcategories: (c.subcategories || []).map((sub) => ({
+          ...sub,
+          imageUrl:
+            !sub.imageLocked && (!sub.imageUrl || sub.imageUrl.startsWith('data:image/svg+xml'))
+              ? getCategoryDefaultImage(`${sub.name} ${c.name}`)
+              : sub.imageUrl || getCategoryDefaultImage(`${sub.name} ${c.name}`),
+        })),
+        sortOrder: c.sortOrder ?? 99,
+        isSeedFallback: false,
+      }));
+
+    return [...mergedSeed, ...extraCustom].sort(
+      (a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0)
+    );
+  }, [liveCategories]);
+
+  const allProducts = useMemo(() => {
+    const liveMap = new Map(liveProducts.map((p) => [p.id, p]));
+    const activeLive = liveProducts.filter((p) => p.isActive);
+    const fallbackNotInDb = INITIAL_SEED_PRODUCTS.filter((p) => !liveMap.has(p.id));
+    return [...activeLive, ...fallbackNotInDb];
+  }, [liveProducts]);
+
+  const adminProducts = useMemo(() => {
+    const liveMap = new Map(liveProducts.map((p) => [p.id, p]));
+    const fallbackNotInDb = INITIAL_SEED_PRODUCTS.filter((p) => !liveMap.has(p.id));
+    return [...liveProducts, ...fallbackNotInDb];
+  }, [liveProducts]);
+
+  useEffect(() => {
+    if (!productsLoaded && liveProducts.length === 0) return;
+    const params = new URLSearchParams(window.location.search);
+    const sharedId = params.get('product');
+    const sharedPid = params.get('pid')?.trim().toLowerCase();
+    if (sharedId || sharedPid) {
+      const found =
+        (sharedId ? allProducts.find((p) => p.id === sharedId) : undefined) ||
+        (sharedPid
+          ? allProducts.find(
+              (p) =>
+                (p.sku || '').trim().toLowerCase() === sharedPid ||
+                getDisplayProductId(p).toLowerCase() === sharedPid
+            )
+          : undefined);
+      if (found) {
+        setSelectedProduct(found);
+      }
+    }
+  }, [allProducts, productsLoaded, liveProducts.length]);
+
+  useEffect(() => {
+    const brand = storeConfig.brandName || 'Zenova Mart';
+    if (viewMode === 'contact') {
+      document.title = `Contact Us & Customer Support | ${brand} Pakistan`;
+    } else if (selectedProduct) {
+      document.title = `${selectedProduct.title} — Rs.${Math.round(selectedProduct.pricePkr).toLocaleString('en-PK')} | ${brand}`;
+    } else {
+      document.title = `${brand} — Shop Smart · Cash on Delivery Pakistan`;
+    }
+  }, [selectedProduct, viewMode, storeConfig.brandName]);
+
+  const filteredProducts = useMemo(() => {
+    let list = [...allProducts];
+
+    if (activeTab === 'Best-Selling' || activeTab === 'Cyber Deals') {
+      list = list.sort((a, b) => b.soldCount - a.soldCount);
+    } else if (activeTab === '5-Star' || activeTab === '5-Star Rated' || activeTab === 'Holiday Gift Deals') {
+      list = list.filter((p) => p.rating >= 4.7);
+    } else if (activeTab === 'New In') {
+      list = list.slice().reverse();
+    } else if (
+      activeTab !== 'Recommended' &&
+      activeTab !== 'Featured' &&
+      activeTab !== 'Cash on Delivery' &&
+      activeTab !== 'Free Shipping'
+    ) {
+      list = list.filter(
+        (p) =>
+          p.category.toLowerCase() === activeTab.toLowerCase() ||
+          p.subcategory.toLowerCase().includes(activeTab.toLowerCase())
+      );
+    }
+
+    if (selectedSubcategory) {
+      const subMatch = list.filter((p) =>
+        p.subcategory.toLowerCase().includes(selectedSubcategory.toLowerCase())
+      );
+      if (subMatch.length > 0) {
+        list = subMatch;
+      }
+    }
+
+    const q = searchQuery.trim().toLowerCase();
+    if (q) {
+      list = list.filter(
+        (p) =>
+          p.title.toLowerCase().includes(q) ||
+          p.brand.toLowerCase().includes(q) ||
+          p.category.toLowerCase().includes(q) ||
+          p.subcategory.toLowerCase().includes(q) ||
+          p.id.toLowerCase().includes(q) ||
+          (p.sku || '').toLowerCase().includes(q) ||
+          getDisplayProductId(p).toLowerCase().includes(q)
+      );
+    }
+
+    return list;
+  }, [allProducts, activeTab, selectedSubcategory, searchQuery]);
+
+  const displayedProducts = useMemo(
+    () => filteredProducts.slice(0, visibleLimit),
+    [filteredProducts, visibleLimit]
+  );
+
+  const showToast = (msg: string) => {
+    setToastMsg(msg);
+    setTimeout(() => setToastMsg(''), 2400);
+  };
+
+  const clearProductFromUrl = () => {
+    setSelectedProduct(null);
+    const params = new URLSearchParams(window.location.search);
+    if (params.has('product') || params.has('pid')) {
+      window.history.replaceState(null, '', window.location.pathname);
+    }
+  };
+
+  const handleSelectProduct = (product: Product) => {
+    setSelectedProduct(product);
+    const displayPid = getDisplayProductId(product);
+    window.history.replaceState(
+      null,
+      '',
+      `?product=${encodeURIComponent(product.id)}&pid=${encodeURIComponent(displayPid)}`
+    );
+    void logAnalyticsEvent({
+      eventType: 'view',
+      productId: product.id,
+      productTitle: product.title,
+      category: product.category,
+    });
+  };
+
+  const handleAddToCart = (
+    product: Product,
+    quantity = 1,
+    color = product.colors?.[0] || 'Standard'
+  ) => {
+    setCart((prev) => {
+      const idx = prev.findIndex(
+        (item) => item.product.id === product.id && item.selectedColor === color
+      );
+      if (idx > -1) {
+        const updated = [...prev];
+        updated[idx] = {
+          ...updated[idx],
+          quantity: updated[idx].quantity + quantity,
+        };
+        return updated;
+      }
+      return [...prev, { product, quantity, selectedColor: color }];
+    });
+
+    void logAnalyticsEvent({
+      eventType: 'cart_add',
+      productId: product.id,
+      productTitle: product.title,
+      category: product.category,
+    });
+    showToast('Added to Cash on Delivery cart');
+  };
+
+  const handleUpdateCartQty = (productId: string, color: string, delta: number) => {
+    setCart((prev) =>
+      prev
+        .map((item) => {
+          if (item.product.id === productId && item.selectedColor === color) {
+            return { ...item, quantity: item.quantity + delta };
+          }
+          return item;
+        })
+        .filter((item) => item.quantity > 0)
+    );
+  };
+
+  const handleRemoveCartItem = (productId: string, color: string) => {
+    setCart((prev) =>
+      prev.filter(
+        (item) => !(item.product.id === productId && item.selectedColor === color)
+      )
+    );
+  };
+
+  const handleSelectCategory = (category: string, subcategory?: string) => {
+    setViewMode('store');
+    clearProductFromUrl();
+    setActiveTab(category === 'Featured' ? 'Recommended' : category);
+    setSelectedSubcategory(subcategory || null);
+    setVisibleLimit(storeConfig.defaultPageSize || 25);
+  };
+
+  const openContactView = (section: 'contact' | 'shipping' | 'returns' | 'about' = 'contact') => {
+    setContactSection(section);
+    clearProductFromUrl();
+    setViewMode('contact');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const totalCartCount = cart.reduce((acc, item) => acc + item.quantity, 0);
+  const primaryWaDisplay = formatWhatsAppDisplay(storeConfig.primaryWhatsapp);
+  const primaryWaIntl = toIntlWhatsApp(storeConfig.primaryWhatsapp);
+  const secondaryWaDisplay = formatWhatsAppDisplay(storeConfig.secondaryWhatsapp);
+  const secondaryWaIntl = toIntlWhatsApp(storeConfig.secondaryWhatsapp);
+
+  const showcaseHeroProducts = useMemo(() => {
+    const productById = new Map(allProducts.map((p) => [p.id, p]));
+    const picked: Product[] = [];
+    const pickedIds = new Set<string>();
+    for (const id of storeConfig.heroProductIds || []) {
+      const match = productById.get(id);
+      if (match && !pickedIds.has(match.id)) {
+        picked.push(match);
+        pickedIds.add(match.id);
+      }
+      if (picked.length >= 4) break;
+    }
+    if (picked.length < 4) {
+      for (const p of allProducts) {
+        if (!pickedIds.has(p.id)) {
+          picked.push(p);
+          pickedIds.add(p.id);
+        }
+        if (picked.length >= 4) break;
+      }
+    }
+    return picked;
+  }, [allProducts, storeConfig.heroProductIds]);
+
+  const flashDealProducts = useMemo(() => {
+    const productById = new Map(allProducts.map((p) => [p.id, p]));
+    const picked: Product[] = [];
+    const pickedIds = new Set<string>();
+    for (const id of storeConfig.flashDealProductIds || []) {
+      const match = productById.get(id);
+      if (match && !pickedIds.has(match.id)) {
+        picked.push(match);
+        pickedIds.add(match.id);
+      }
+      if (picked.length >= 10) break;
+    }
+    if (picked.length === 0) {
+      const discounted = [...allProducts]
+        .sort((a, b) => (b.discountPercent || 0) - (a.discountPercent || 0) || b.soldCount - a.soldCount)
+        .slice(0, 10);
+      return discounted;
+    }
+    return picked;
+  }, [allProducts, storeConfig.flashDealProductIds]);
+
+  const flashCountdown = useMemo(() => {
+    const enabled = storeConfig.flashDealEnabled !== false;
+    const rawEnd = (storeConfig.flashDealEndsAt || '').trim();
+    const parsedEnd = rawEnd ? Date.parse(rawEnd) : NaN;
+    const isExplicitDeadline = Number.isFinite(parsedEnd);
+
+    let diffMs = 0;
+    if (isExplicitDeadline) {
+      diffMs = Math.max(0, parsedEnd - nowMs);
+    } else {
+      const endOfDay = new Date(nowMs);
+      endOfDay.setHours(23, 59, 59, 999);
+      diffMs = Math.max(0, endOfDay.getTime() - nowMs);
+    }
+
+    const totalSec = Math.floor(diffMs / 1000);
+    const days = Math.floor(totalSec / 86400);
+    const hours = Math.floor((totalSec % 86400) / 3600);
+    const minutes = Math.floor((totalSec % 3600) / 60);
+    const seconds = totalSec % 60;
+    const pad2 = (n: number) => String(n).padStart(2, '0');
+
+    return {
+      enabled,
+      isExplicitDeadline,
+      isExpired: isExplicitDeadline && diffMs <= 0,
+      days,
+      hh: pad2(hours),
+      mm: pad2(minutes),
+      ss: pad2(seconds),
+    };
+  }, [storeConfig.flashDealEnabled, storeConfig.flashDealEndsAt, nowMs]);
+
+  if (viewMode === 'admin') {
+    return (
+      <AdminPanel
+        user={user}
+        isAdminUser={isAdminUser}
+        adminRole={adminRole}
+        products={adminProducts}
+        categories={mergedCategories}
+        storeConfig={storeConfig}
+        onBackToStore={() => setViewMode('store')}
+      />
+    );
+  }
+
+  const quickTabNames = new Set(QUICK_FILTER_TABS.map((t) => t.label.toLowerCase()));
+  const customStripCategories = mergedCategories.filter(
+    (c) => c.name !== 'Featured' && !quickTabNames.has(c.name.toLowerCase())
+  );
+
+  const showHomeHero =
+    !searchQuery.trim() &&
+    activeTab === 'Recommended' &&
+    !selectedSubcategory &&
+    (storeConfig.showHeroBanner ||
+      (flashCountdown.enabled && !flashCountdown.isExpired && flashDealProducts.length > 0));
+
+  const heroGradientClass =
+    storeConfig.heroTheme === 'dark'
+      ? 'from-[#111111] via-[#1F1F1F] to-[#2B2B2B]'
+      : storeConfig.heroTheme === 'crimson'
+      ? 'from-[#DC2626] via-[#C81E1E] to-[#991B1B]'
+      : 'from-[#FB7701] via-[#F26200] to-[#DC4A00]';
+
+  return (
+    <div className="min-h-screen flex flex-col bg-white overflow-x-clip">
+      {toastMsg && (
+        <div className="fixed bottom-16 sm:bottom-5 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-full bg-[#111111] text-white text-xs font-semibold shadow-lg whitespace-nowrap">
+          {toastMsg}
+        </div>
+      )}
+
+      <Header
+        categories={mergedCategories}
+        storeConfig={storeConfig}
+        searchQuery={searchQuery}
+        onSearchChange={(q) => {
+          setSearchQuery(q);
+          if (q.trim()) {
+            if (viewMode !== 'store') setViewMode('store');
+            if (selectedProduct) clearProductFromUrl();
+          }
+        }}
+        activeNavFilter={activeTab}
+        onSelectNavFilter={(f) => {
+          setViewMode('store');
+          clearProductFromUrl();
+          setActiveTab(f);
+          setSelectedSubcategory(null);
+        }}
+        onSelectCategory={handleSelectCategory}
+        cartCount={totalCartCount}
+        onOpenCart={() => setCartOpen(true)}
+        onOpenAccount={() => setAccountOpen(true)}
+        onOpenSupport={() => setSupportOpen(true)}
+        onOpenContact={() => openContactView('contact')}
+        activeView={viewMode}
+        userEmail={user?.email}
+        mobileMenuOpen={mobileCategoriesOpen}
+        onSetMobileMenuOpen={setMobileCategoriesOpen}
+      />
+
+      {viewMode === 'contact' ? (
+        <ContactPage
+          initialSection={contactSection}
+          storeConfig={storeConfig}
+          onBackToStore={() => {
+            setViewMode('store');
+            window.scrollTo({ top: 0, behavior: 'smooth' });
+          }}
+          onOpenTrackOrders={() => setAccountOpen(true)}
+        />
+      ) : selectedProduct ? (
+        <main className="flex-1">
+          <ProductDetailPage
+            product={selectedProduct}
+            relatedProducts={allProducts.filter((p) => p.id !== selectedProduct.id)}
+            storeConfig={storeConfig}
+            onBack={clearProductFromUrl}
+            onAddToCart={handleAddToCart}
+            onOpenShare={(p) => setShareProduct(p)}
+            onSelectRelated={(p) => handleSelectProduct(p)}
+            onWhatsAppClick={(p, phoneRaw) => {
+              void logAnalyticsEvent({
+                eventType: 'whatsapp_click',
+                productId: p.id,
+                productTitle: p.title,
+                category: p.category,
+                platform: `whatsapp_${phoneRaw}`,
+              });
+            }}
+          />
+        </main>
+      ) : (
+        <>
+          {/* Mobile-Only Non-Sticky Value Strip (keeps sticky header slim <=15% height) */}
+          {storeConfig.showTopBar && (
+            <div className="sm:hidden bg-[#111111] text-white px-3 py-1.5 flex items-center justify-between text-[10px] font-semibold">
+              <span className="inline-flex items-center gap-1.5 text-[#A3E635] truncate">
+                <Truck className="w-3.5 h-3.5 shrink-0" />
+                {storeConfig.shippingBarTitle} · COD Pakistan
+              </span>
+              <span className="text-[#FDE047] shrink-0">{storeConfig.returnsBarTitle}</span>
+            </div>
+          )}
+
+          {/* Temu-Style Homepage Campaign Hero + Shop by Category Circular Grid */}
+          {showHomeHero && (
+            <section className="bg-[#FFF7F0] border-b border-orange-100">
+              <div className="max-w-[1440px] mx-auto px-3 sm:px-4 py-3.5 sm:py-5 space-y-4 sm:space-y-5">
+                {storeConfig.showHeroBanner && (
+                <div className={`rounded-xl sm:rounded-2xl bg-gradient-to-r ${heroGradientClass} text-white p-4 sm:p-7 grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6 items-center`}>
+                  <div className="lg:col-span-6 space-y-2.5 sm:space-y-3.5">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <p className="text-[11px] sm:text-xs font-bold uppercase tracking-wider text-orange-100">
+                        {storeConfig.heroKicker}
+                      </p>
+                      {flashCountdown.enabled && !flashCountdown.isExpired && (
+                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#111111]/85 text-[#FDE047] text-[10px] sm:text-[11px] font-bold font-mono-num border border-white/20">
+                          <Zap className="w-3 h-3 fill-[#FDE047] text-[#FDE047]" />
+                          DEAL ENDS IN{' '}
+                          {flashCountdown.days > 0 ? `${flashCountdown.days}D ` : ''}
+                          {flashCountdown.hh}:{flashCountdown.mm}:{flashCountdown.ss}
+                        </span>
+                      )}
+                    </div>
+                    <h1 className="font-display text-xl sm:text-4xl font-extrabold tracking-tight leading-tight text-balance">
+                      {storeConfig.heroHeadline}
+                    </h1>
+                    <p className="text-xs sm:text-sm text-orange-50 max-w-xl leading-relaxed">
+                      {storeConfig.heroSubheadline}{' '}
+                      <span className="font-mono-num font-bold text-white">
+                        {primaryWaDisplay}
+                      </span>{' '}
+                      &{' '}
+                      <span className="font-mono-num font-bold text-white">
+                        {secondaryWaDisplay}
+                      </span>
+                      .
+                    </p>
+
+                    <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setActiveTab('Best-Selling');
+                          setSelectedSubcategory(null);
+                        }}
+                        className="min-h-[40px] sm:min-h-0 px-4 sm:px-6 py-2 sm:py-2.5 rounded-full bg-[#111111] hover:bg-neutral-800 text-white text-xs sm:text-sm font-bold transition-colors cursor-pointer"
+                      >
+                        {storeConfig.heroCtaText}
+                      </button>
+                      <a
+                        href={buildWhatsAppSupportUrl(
+                          primaryWaIntl,
+                          'Homepage Quick Order'
+                        )}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="min-h-[40px] sm:min-h-0 px-4 sm:px-5 py-2 sm:py-2.5 rounded-full bg-white text-[#111111] hover:bg-emerald-50 text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 transition-colors"
+                      >
+                        <MessageCircle className="w-4 h-4 text-emerald-600" />
+                        Order on WhatsApp
+                      </a>
+                      <button
+                        type="button"
+                        onClick={() => openContactView('contact')}
+                        className="min-h-[40px] sm:min-h-0 px-3.5 sm:px-4 py-2 sm:py-2.5 rounded-full border border-white/50 hover:bg-white/15 text-white text-xs sm:text-sm font-semibold transition-colors cursor-pointer"
+                      >
+                        Contact Us
+                      </button>
+                    </div>
+                  </div>
+
+                  {/* Custom Hero Banner Photo or 4 Featured Deal Cards */}
+                  {storeConfig.heroBannerImage ? (
+                    <div className="lg:col-span-6 grid grid-cols-1 sm:grid-cols-12 gap-3 items-stretch">
+                      <div className="sm:col-span-7 rounded-xl overflow-hidden bg-white/10 border border-white/20 max-h-48 sm:max-h-56">
+                        <img
+                          src={storeConfig.heroBannerImage}
+                          alt={storeConfig.heroHeadline}
+                          draggable={false}
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
+                      <div className="sm:col-span-5 grid grid-cols-4 sm:grid-cols-2 gap-1.5 sm:gap-2">
+                        {showcaseHeroProducts.slice(0, 4).map((item) => (
+                          <button
+                            key={item.id}
+                            type="button"
+                            onClick={() => handleSelectProduct(item)}
+                            className="bg-white text-left rounded-lg p-1.5 hover:-translate-y-0.5 transition-transform shadow-sm cursor-pointer flex flex-col justify-between gap-1"
+                          >
+                            <div className="aspect-square w-full rounded overflow-hidden bg-neutral-100">
+                              <img
+                                src={item.imageUrl}
+                                alt={item.title}
+                                referrerPolicy="no-referrer"
+                                draggable={false}
+                                className="w-full h-full object-cover"
+                              />
+                            </div>
+                            <span className="font-mono-num text-[10px] sm:text-[11px] font-extrabold text-[#111111] truncate">
+                              {formatPkr(item.pricePkr)}
+                            </span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="lg:col-span-6 grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-2.5">
+                      {showcaseHeroProducts.map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => handleSelectProduct(item)}
+                          className="bg-white text-left rounded-xl p-2 hover:-translate-y-0.5 transition-transform shadow-sm cursor-pointer flex flex-col justify-between gap-1.5"
+                        >
+                          <div className="aspect-square w-full rounded-lg overflow-hidden bg-neutral-100">
+                            <img
+                              src={item.imageUrl}
+                              alt={item.title}
+                              referrerPolicy="no-referrer"
+                              draggable={false}
+                              className="w-full h-full object-cover"
+                            />
+                          </div>
+                          <div>
+                            <p className="text-[11px] font-medium text-neutral-800 truncate">
+                              {item.title}
+                            </p>
+                            <div className="flex items-baseline justify-between gap-1 mt-0.5">
+                              <span className="font-mono-num text-xs font-extrabold text-[#111111]">
+                                {formatPkr(item.pricePkr)}
+                              </span>
+                              {item.discountPercent > 0 && (
+                                <span className="text-[10px] font-bold text-[#FB7701]">
+                                  -{item.discountPercent}%
+                                </span>
+                              )}
+                            </div>
+                          </div>
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                </div>
+                )}
+
+                {/* Timed Flash / Lightning Deal Showcase Strip */}
+                {flashCountdown.enabled &&
+                  !flashCountdown.isExpired &&
+                  flashDealProducts.length > 0 && (
+                    <div className="bg-white rounded-xl sm:rounded-2xl border border-orange-200 shadow-2xs overflow-hidden">
+                      <div className="bg-gradient-to-r from-[#111111] via-[#1F1F1F] to-[#2B1707] text-white px-3.5 sm:px-5 py-2.5 sm:py-3 flex flex-wrap items-center justify-between gap-2.5">
+                        <div className="flex items-center gap-2 min-w-0">
+                          <span className="w-7 h-7 rounded-lg bg-[#FB7701] text-white inline-flex items-center justify-center shrink-0">
+                            <Zap className="w-4 h-4 fill-white" />
+                          </span>
+                          <div className="min-w-0">
+                            <h2 className="font-display text-xs sm:text-sm font-extrabold tracking-tight truncate">
+                              {storeConfig.flashDealTitle ||
+                                'LIGHTNING DEALS · Limited-Time Flash Sale'}
+                            </h2>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center gap-2 sm:gap-3 ml-auto">
+                          <div className="flex items-center gap-1 text-[11px] font-bold">
+                            <Clock className="w-3.5 h-3.5 text-[#FDE047] shrink-0" />
+                            <span className="hidden sm:inline text-neutral-300 mr-0.5">
+                              Ends in
+                            </span>
+                            {flashCountdown.days > 0 && (
+                              <>
+                                <span className="px-1.5 py-0.5 rounded bg-[#FB7701] text-white font-mono-num">
+                                  {flashCountdown.days}d
+                                </span>
+                                <span className="text-neutral-400">:</span>
+                              </>
+                            )}
+                            <span className="px-1.5 py-0.5 rounded bg-white text-[#111111] font-mono-num">
+                              {flashCountdown.hh}
+                            </span>
+                            <span className="text-neutral-400">:</span>
+                            <span className="px-1.5 py-0.5 rounded bg-white text-[#111111] font-mono-num">
+                              {flashCountdown.mm}
+                            </span>
+                            <span className="text-neutral-400">:</span>
+                            <span className="px-1.5 py-0.5 rounded bg-[#FB7701] text-white font-mono-num">
+                              {flashCountdown.ss}
+                            </span>
+                          </div>
+
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setActiveTab('Cyber Deals');
+                              setSelectedSubcategory(null);
+                            }}
+                            className="hidden sm:inline-flex items-center gap-1 text-[11px] font-bold text-[#FDE047] hover:text-white cursor-pointer"
+                          >
+                            All Deals →
+                          </button>
+                        </div>
+                      </div>
+
+                      <div className="p-2.5 sm:p-3.5 grid grid-flow-col auto-cols-[148px] sm:auto-cols-[176px] lg:grid-flow-row lg:grid-cols-5 gap-2.5 overflow-x-auto lg:overflow-visible no-scrollbar">
+                        {flashDealProducts.slice(0, 5).map((item) => (
+                          <div
+                            key={`flash-${item.id}`}
+                            onClick={() => handleSelectProduct(item)}
+                            className="group border border-neutral-200 hover:border-[#FB7701] rounded-xl p-2 bg-white transition-all cursor-pointer flex flex-col justify-between gap-2"
+                          >
+                            <div>
+                              <div className="relative aspect-square rounded-lg overflow-hidden bg-neutral-100">
+                                <img
+                                  src={item.imageUrl}
+                                  alt={item.title}
+                                  referrerPolicy="no-referrer"
+                                  draggable={false}
+                                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                                />
+                                {item.discountPercent > 0 && (
+                                  <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-[#DC2626] text-white text-[10px] font-extrabold font-mono-num shadow-xs">
+                                    -{item.discountPercent}% FLASH
+                                  </span>
+                                )}
+                              </div>
+                              <p className="mt-1.5 text-[11px] sm:text-xs font-semibold text-neutral-900 line-clamp-1">
+                                {item.title}
+                              </p>
+                            </div>
+
+                            <div className="space-y-1.5">
+                              <div className="flex items-baseline justify-between gap-1">
+                                <div className="flex items-baseline gap-1 min-w-0">
+                                  <span className="font-mono-num text-xs sm:text-sm font-extrabold text-[#DC2626]">
+                                    {formatPkr(item.pricePkr)}
+                                  </span>
+                                  {item.originalPricePkr > item.pricePkr && (
+                                    <span className="font-mono-num text-[10px] text-neutral-400 line-through truncate">
+                                      {formatPkr(item.originalPricePkr)}
+                                    </span>
+                                  )}
+                                </div>
+                                <button
+                                  type="button"
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    handleAddToCart(item, 1);
+                                  }}
+                                  aria-label={`Add ${item.title} to cart`}
+                                  className="w-6 h-6 rounded-full bg-[#111111] hover:bg-[#FB7701] text-white inline-flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                                >
+                                  <ShoppingCart className="w-3 h-3" />
+                                </button>
+                              </div>
+                              <div className="flex items-center justify-between text-[10px] text-neutral-500">
+                                <span className="text-[#FB7701] font-bold">
+                                  🔥 {item.soldCount}+ sold
+                                </span>
+                                <span className="font-semibold text-emerald-700">Free Ship</span>
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
+              </div>
+            </section>
+          )}
+
+          {/* Horizontal Category Strip — Category-Wise Image Above Every Category Name */}
+          <div className="bg-white border-b border-neutral-100">
+            <div className="max-w-[1440px] mx-auto px-3 sm:px-4 py-2.5 sm:py-3 flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setMobileCategoriesOpen(true)}
+                className="xl:hidden px-3 py-2 min-h-[44px] rounded-xl bg-[#FB7701] text-white text-xs font-bold inline-flex flex-col items-center justify-center gap-1 shrink-0 shadow-2xs cursor-pointer"
+              >
+                <LayoutGrid className="w-4 h-4" />
+                <span>All</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => tabsRef.current?.scrollBy({ left: -280, behavior: 'smooth' })}
+                aria-label="Scroll categories left"
+                className="hidden sm:flex w-8 h-8 rounded-full border border-neutral-200 bg-white shadow-xs hover:bg-neutral-50 items-center justify-center shrink-0 cursor-pointer"
+              >
+                <ChevronLeft className="w-4 h-4" />
+              </button>
+
+              <div
+                ref={tabsRef}
+                className="flex items-stretch gap-2 overflow-x-auto no-scrollbar flex-1 py-0.5"
+              >
+                {QUICK_FILTER_TABS.map((tab) => {
+                  const active = activeTab === tab.label && !selectedSubcategory;
+                  const catMatch = mergedCategories.find(
+                    (c) => c.name.toLowerCase() === tab.label.toLowerCase()
+                  );
+                  const quickTabImg =
+                    catMatch?.imageUrl ||
+                    (tab.label === 'Best-Selling'
+                      ? CATEGORY_IMAGE_ASSETS.kitchenAppliances
+                      : tab.label === 'Holiday Gift Deals'
+                      ? CATEGORY_IMAGE_ASSETS.jewelry
+                      : tab.label === 'Free Shipping'
+                      ? CATEGORY_IMAGE_ASSETS.cleaningHome
+                      : tab.label === 'Cyber Deals'
+                      ? CATEGORY_IMAGE_ASSETS.electronicsMain
+                      : getCategoryDefaultImage(tab.label));
+                  return (
+                    <button
+                      key={tab.label}
+                      type="button"
+                      onClick={() => {
+                        setActiveTab(tab.label);
+                        setSelectedSubcategory(null);
+                        setVisibleLimit(25);
+                      }}
+                      className={`group flex flex-col items-center justify-start gap-1.5 w-[78px] sm:w-[88px] py-1.5 px-1.5 rounded-xl shrink-0 border transition-all cursor-pointer ${
+                        active
+                          ? 'bg-[#FFF5EB] text-[#FB7701] border-[#FB7701] shadow-2xs'
+                          : 'bg-white text-neutral-700 border-neutral-200 hover:border-[#FB7701]/60 hover:bg-neutral-50'
+                      }`}
+                    >
+                      <div
+                        className={`w-11 h-11 sm:w-12 sm:h-12 rounded-full overflow-hidden border shrink-0 bg-neutral-100 ${
+                          active
+                            ? 'border-[#FB7701] ring-2 ring-[#FB7701]/20'
+                            : 'border-neutral-200'
+                        }`}
+                      >
+                        <img
+                          src={quickTabImg}
+                          alt={tab.label}
+                          referrerPolicy="no-referrer"
+                          draggable={false}
+                          className="w-full h-full object-cover transition-transform duration-150 group-hover:scale-105"
+                        />
+                      </div>
+                      <span className="text-[11px] font-semibold leading-tight text-center line-clamp-2 w-full">
+                        {tab.label}
+                      </span>
+                    </button>
+                  );
+                })}
+
+                {customStripCategories.map((cat) => {
+                  const active = activeTab === cat.name && !selectedSubcategory;
+                  const catImgSrc =
+                    cat.imageUrl && !cat.imageUrl.startsWith('data:image/svg+xml')
+                      ? cat.imageUrl
+                      : getCategoryDefaultImage(cat.name);
+                  return (
+                    <button
+                      key={cat.id || cat.name}
+                      type="button"
+                      onClick={() => {
+                        setActiveTab(cat.name);
+                        setSelectedSubcategory(null);
+                        setVisibleLimit(25);
+                      }}
+                      className={`group flex flex-col items-center justify-start gap-1.5 w-[78px] sm:w-[88px] py-1.5 px-1.5 rounded-xl shrink-0 border transition-all cursor-pointer ${
+                        active
+                          ? 'bg-[#FFF5EB] text-[#FB7701] border-[#FB7701] shadow-2xs'
+                          : 'bg-white text-neutral-700 border-neutral-200 hover:border-[#FB7701]/60 hover:bg-neutral-50'
+                      }`}
+                    >
+                      <div
+                        className={`w-11 h-11 sm:w-12 sm:h-12 rounded-full overflow-hidden border shrink-0 bg-neutral-100 ${
+                          active
+                            ? 'border-[#FB7701] ring-2 ring-[#FB7701]/20'
+                            : 'border-neutral-200'
+                        }`}
+                      >
+                        <img
+                          src={catImgSrc}
+                          alt={cat.name}
+                          referrerPolicy="no-referrer"
+                          draggable={false}
+                          className="w-full h-full object-cover transition-transform duration-150 group-hover:scale-105"
+                        />
+                      </div>
+                      <span className="text-[11px] font-semibold leading-tight text-center line-clamp-2 w-full">
+                        {cat.name}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <button
+                type="button"
+                onClick={() => tabsRef.current?.scrollBy({ left: 280, behavior: 'smooth' })}
+                aria-label="Scroll categories right"
+                className="hidden sm:flex w-8 h-8 rounded-full border border-neutral-200 bg-white shadow-xs hover:bg-neutral-50 items-center justify-center shrink-0 cursor-pointer"
+              >
+                <ChevronRight className="w-4 h-4" />
+              </button>
+            </div>
+          </div>
+
+          {/* Immediate 5-Column Product Grid matching Video 00:00 & 01:08 */}
+          <main className="flex-1 max-w-[1440px] w-full mx-auto px-3 sm:px-4 py-3.5 sm:py-4 space-y-5 sm:space-y-6">
+            {(selectedSubcategory || searchQuery.trim() || activeTab !== 'Recommended') && (
+              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-neutral-600 bg-neutral-50 px-3 sm:px-4 py-2.5 rounded-lg border border-neutral-200">
+                <span>
+                  Showing <strong className="font-mono-num">{filteredProducts.length}</strong>{' '}
+                  results
+                  {activeTab !== 'Recommended' ? ` in ${activeTab}` : ''}
+                  {selectedSubcategory ? ` › ${selectedSubcategory}` : ''}
+                  {searchQuery ? ` for "${searchQuery}"` : ''}
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery('');
+                    setActiveTab('Recommended');
+                    setSelectedSubcategory(null);
+                  }}
+                  className="font-semibold text-[#FB7701] hover:underline cursor-pointer"
+                >
+                  Reset Filters
+                </button>
+              </div>
+            )}
+
+            {displayedProducts.length === 0 ? (
+              <div className="border border-neutral-200 rounded-xl p-10 sm:p-12 text-center space-y-3">
+                <Package className="w-10 h-10 text-neutral-300 mx-auto" />
+                <p className="text-sm font-bold text-neutral-900">No matching products found</p>
+                <p className="text-xs text-neutral-500">
+                  Try clearing your search or selecting another category from Zenova Mart.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchQuery('');
+                    setActiveTab('Recommended');
+                    setSelectedSubcategory(null);
+                  }}
+                  className="px-5 py-2.5 min-h-[44px] rounded-full bg-[#FB7701] text-white text-xs font-bold cursor-pointer"
+                >
+                  View All Products
+                </button>
+              </div>
+            ) : (
+              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-2.5 sm:gap-3.5">
+                {displayedProducts.map((product) => (
+                  <ProductCard
+                    key={product.id}
+                    product={product}
+                    onSelect={handleSelectProduct}
+                    onAddToCart={(p) => handleAddToCart(p, 1)}
+                  />
+                ))}
+              </div>
+            )}
+
+            {/* Centered Orange Pill "View more" matching Video 00:38 */}
+            {filteredProducts.length > displayedProducts.length && (
+              <div className="flex justify-center pt-2 pb-4">
+                <button
+                  type="button"
+                  onClick={() => setVisibleLimit((prev) => prev + 15)}
+                  className="inline-flex items-center gap-1.5 px-12 py-3 rounded-full bg-[#FB7701] hover:bg-[#e56a00] text-white text-sm font-bold shadow-xs transition-colors cursor-pointer"
+                >
+                  View more
+                  <ChevronDown className="w-4 h-4" />
+                </button>
+              </div>
+            )}
+          </main>
+        </>
+      )}
+
+      {/* Floating Bottom-Right Quick Utility Dock matching Video 00:50 & 01:40 */}
+      <div className="fixed right-3 bottom-6 z-30 hidden sm:flex flex-col bg-white border border-neutral-200 rounded-xl shadow-lg overflow-hidden text-[10px] font-semibold text-neutral-700">
+        <a
+          href={buildWhatsAppSupportUrl(primaryWaIntl)}
+          target="_blank"
+          rel="noopener noreferrer"
+          title={`WhatsApp ${primaryWaDisplay}`}
+          className="p-2.5 flex flex-col items-center gap-1 hover:bg-emerald-50 hover:text-emerald-700 border-b border-neutral-100"
+        >
+          <MessageCircle className="w-4 h-4 text-emerald-600" />
+          <span>WA 1</span>
+        </a>
+        <a
+          href={buildWhatsAppSupportUrl(secondaryWaIntl)}
+          target="_blank"
+          rel="noopener noreferrer"
+          title={`WhatsApp ${secondaryWaDisplay}`}
+          className="p-2.5 flex flex-col items-center gap-1 hover:bg-emerald-50 hover:text-emerald-700 border-b border-neutral-100"
+        >
+          <MessageCircle className="w-4 h-4 text-neutral-800" />
+          <span>WA 2</span>
+        </a>
+        <button
+          type="button"
+          onClick={() => openContactView('contact')}
+          className="p-2.5 flex flex-col items-center gap-1 hover:bg-neutral-50 border-b border-neutral-100 cursor-pointer"
+        >
+          <Headphones className="w-4 h-4" />
+          <span>Contact</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => window.scrollTo({ top: 0, behavior: 'smooth' })}
+          className="p-2.5 flex flex-col items-center gap-1 hover:bg-neutral-50 cursor-pointer"
+        >
+          <ArrowUp className="w-4 h-4" />
+          <span>Top</span>
+        </button>
+      </div>
+
+      {/* Mobile App Bottom Navigation Bar (Home / Categories / Cart / Orders / WhatsApp) */}
+      {!selectedProduct && (
+        <nav
+          aria-label="Mobile navigation"
+          className="sm:hidden fixed bottom-0 inset-x-0 z-30 h-12 bg-white/95 backdrop-blur-xs border-t border-neutral-200 grid grid-cols-5 items-center shadow-[0_-2px_10px_rgba(0,0,0,0.06)]"
+        >
+          <button
+            type="button"
+            onClick={() => {
+              setViewMode('store');
+              clearProductFromUrl();
+              setActiveTab('Recommended');
+              setSelectedSubcategory(null);
+              setSearchQuery('');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold cursor-pointer ${
+              viewMode === 'store' && activeTab === 'Recommended'
+                ? 'text-[#FB7701]'
+                : 'text-neutral-700'
+            }`}
+          >
+            <Home className="w-4 h-4" />
+            <span>Home</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setMobileCategoriesOpen(true)}
+            className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold cursor-pointer ${
+              mobileCategoriesOpen ? 'text-[#FB7701]' : 'text-neutral-700'
+            }`}
+          >
+            <LayoutGrid className="w-4 h-4" />
+            <span>Categories</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setCartOpen(true)}
+            className="relative min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold text-neutral-700 cursor-pointer"
+          >
+            <span className="relative">
+              <ShoppingCart className="w-4 h-4" />
+              {totalCartCount > 0 && (
+                <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-[16px] px-1 rounded-full bg-[#FB7701] text-white text-[9px] font-bold font-mono-num flex items-center justify-center">
+                  {totalCartCount}
+                </span>
+              )}
+            </span>
+            <span>Cart</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setAccountOpen(true)}
+            className="min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold text-neutral-700 cursor-pointer"
+          >
+            <UserIcon className="w-4 h-4" />
+            <span>Orders</span>
+          </button>
+
+          <a
+            href={buildWhatsAppSupportUrl(primaryWaIntl)}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold text-emerald-700"
+          >
+            <MessageCircle className="w-4 h-4" />
+            <span>WhatsApp</span>
+          </a>
+        </nav>
+      )}
+
+      {/* Dark Storefront Footer matching Temu.com */}
+      <footer className="bg-[#111111] text-neutral-300 mt-8 pb-14 sm:pb-0">
+        <div className="max-w-[1440px] mx-auto px-4 py-8 sm:py-10 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 sm:gap-8 text-xs">
+          <div className="space-y-3">
+            {safeLogoSrc(storeConfig.logoUrl) && (
+              <img
+                src={safeLogoSrc(storeConfig.logoUrl) || ''}
+                alt={storeConfig.brandName}
+                draggable={false}
+                className="h-9 w-auto max-w-[150px] object-contain rounded bg-white/95 p-1"
+              />
+            )}
+            <p className="font-bold text-white text-sm">Company info</p>
+            <ul className="space-y-1.5 text-neutral-400">
+              <li>
+                <button
+                  type="button"
+                  onClick={() => openContactView('about')}
+                  className="hover:text-white cursor-pointer"
+                >
+                  About Zenova Mart Pakistan
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => openContactView('contact')}
+                  className="hover:text-white cursor-pointer"
+                >
+                  Contact Us & Support Center
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => openContactView('shipping')}
+                  className="hover:text-white cursor-pointer"
+                >
+                  Cash on Delivery Nationwide
+                </button>
+              </li>
+              <li>Courier Partners: PostEx · Speedaf · TCS</li>
+            </ul>
+          </div>
+
+          <div className="space-y-2.5">
+            <p className="font-bold text-white text-sm">Customer service & Complaints</p>
+            <p className="text-neutral-400" dir="rtl">
+              آرڈر یا کسی بھی شکایت / مسئلے کے لیے ان دونوں واٹس ایپ نمبرز پر رابطہ کریں:
+            </p>
+            <div className="space-y-1.5 pt-1">
+              <a
+                href={buildWhatsAppSupportUrl(primaryWaIntl)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center gap-2 text-emerald-400 hover:text-emerald-300 font-mono-num font-semibold"
+              >
+                <MessageCircle className="w-4 h-4" />
+                WhatsApp Order & Support: {primaryWaDisplay}
+              </a>
+              <a
+                href={buildWhatsAppSupportUrl(secondaryWaIntl)}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center gap-2 text-emerald-400 hover:text-emerald-300 font-mono-num font-semibold"
+              >
+                <MessageCircle className="w-4 h-4" />
+                WhatsApp Support & Complaints: {secondaryWaDisplay}
+              </a>
+            </div>
+            <div className="flex flex-wrap items-center gap-4 pt-1">
+              <button
+                type="button"
+                onClick={() => openContactView('contact')}
+                className="text-white underline hover:text-[#FB7701] cursor-pointer font-semibold"
+              >
+                Open Contact Us Page
+              </button>
+              <button
+                type="button"
+                onClick={() => setSupportOpen(true)}
+                className="text-neutral-300 underline hover:text-[#FB7701] cursor-pointer"
+              >
+                Quick Complaint Form
+              </button>
+            </div>
+          </div>
+
+          <div className="space-y-2.5">
+            <p className="font-bold text-white text-sm">Help & Purchase Protection</p>
+            <ul className="space-y-1.5 text-neutral-400">
+              <li>
+                <button
+                  type="button"
+                  onClick={() => openContactView('shipping')}
+                  className="flex items-center gap-2 hover:text-white cursor-pointer"
+                >
+                  <Truck className="w-3.5 h-3.5 text-[#FB7701]" />
+                  {storeConfig.shippingBarTitle}
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => openContactView('returns')}
+                  className="flex items-center gap-2 hover:text-white cursor-pointer"
+                >
+                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+                  90-day Return & Refund policy
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => openContactView('contact')}
+                  className="hover:text-white cursor-pointer"
+                >
+                  {storeConfig.priceAdjustLabel} within 30 days
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => setAccountOpen(true)}
+                  className="hover:text-white cursor-pointer"
+                >
+                  Track Your COD Order
+                </button>
+              </li>
+            </ul>
+          </div>
+
+          <div className="space-y-3">
+            <p className="font-bold text-white text-sm">Shop with Confidence</p>
+            <ul className="space-y-1.5 text-neutral-400">
+              <li>100% Cash on Delivery across Pakistan</li>
+              <li>Verified quality &amp; locked product photos</li>
+              <li>Quick WhatsApp order confirmation</li>
+              <li>Safe packaging via PostEx, Speedaf &amp; TCS</li>
+            </ul>
+            <div className="pt-1">
+              <SocialLinksRow
+                facebookUrl={storeConfig.facebookUrl}
+                tiktokUrl={storeConfig.tiktokUrl}
+                instagramUrl={storeConfig.instagramUrl}
+                variant="dark"
+              />
+            </div>
+          </div>
+        </div>
+
+        <div className="border-t border-neutral-800">
+          <div className="max-w-[1440px] mx-auto px-4 py-4 flex flex-col sm:flex-row items-center justify-between gap-3 text-[11px] text-neutral-500">
+            <span>© {new Date().getFullYear()} {storeConfig.brandName} Pakistan. All rights reserved.</span>
+            <div className="flex flex-wrap items-center justify-center gap-4">
+              <span className="font-mono-num text-neutral-400">
+                Helpline: {primaryWaDisplay} · {secondaryWaDisplay}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setViewMode('admin');
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded text-neutral-500 hover:text-neutral-200 hover:bg-neutral-900 transition-colors cursor-pointer"
+              >
+                <SlidersHorizontal className="w-3 h-3" />
+                Admin Panel
+              </button>
+            </div>
+          </div>
+        </div>
+      </footer>
+
+      <CartCheckoutDrawer
+        isOpen={cartOpen}
+        items={cart}
+        storeConfig={storeConfig}
+        onClose={() => setCartOpen(false)}
+        onUpdateQty={handleUpdateCartQty}
+        onRemoveItem={handleRemoveCartItem}
+        onClearCart={() => setCart([])}
+      />
+
+      <ShareModal product={shareProduct} onClose={() => setShareProduct(null)} />
+
+      <SupportModal isOpen={supportOpen} onClose={() => setSupportOpen(false)} />
+
+      <AccountOrdersModal
+        isOpen={accountOpen}
+        user={user}
+        onClose={() => setAccountOpen(false)}
+      />
+    </div>
+  );
+}
+
+export default function App() {
+  return (
+    <ErrorBoundary>
+      <ZenovaMartApp />
+    </ErrorBoundary>
+  );
+}
