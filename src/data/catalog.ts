@@ -1,860 +1,618 @@
 import { CategoryGroup, Product } from '../types';
 
-export type StudioIconType =
-  | 'blender'
-  | 'lamp'
-  | 'pillow'
-  | 'charger'
-  | 'watch'
-  | 'solar'
-  | 'wrench'
-  | 'sleep'
-  | 'teeth'
-  | 'roller'
-  | 'lights'
-  | 'coaster'
-  | 'dolphin'
-  | 'sofa_navy'
-  | 'sofa_camping'
-  | 'bean_cover'
-  | 'sofa_pump'
-  | 'spray'
-  | 'slippers'
-  | 'chopper'
-  | 'comb'
-  | 'clips'
-  | 'faucet'
-  | 'beanie'
-  | 'patches'
-  | 'infuser'
-  | 'tablets'
-  | 'glasses'
-  | 'glue'
-  | 'moon'
-  | 'screwdriver'
-  | 'socks'
-  | 'brush_face'
-  | 'knee'
-  | 'pry_kit'
-  | 'shoe_bag'
-  | 'organizer'
-  | 'screen'
-  | 'duster'
-  | 'projector';
-
-export function makeStudioSvgDataUri(
-  bgTop: string,
-  bgBottom: string,
+function makeStudioSvgDataUri(
+  bgStart: string,
+  bgEnd: string,
   accent: string,
   label: string,
-  iconType: StudioIconType
+  _glyph?: string
 ): string {
-  let glyph = '';
-  switch (iconType) {
-    case 'shoe_bag':
-      glyph = `
-        <rect x="105" y="135" width="210" height="145" rx="34" fill="#FACC15" stroke="#CA8A04" stroke-width="5"/>
-        <rect x="132" y="155" width="156" height="95" rx="22" fill="#FEF08A"/>
-        <path d="M148 228 C165 182 230 182 268 212 L274 234 L148 234 Z" fill="#1E293B"/>
-        <line x1="185" y1="196" x2="215" y2="210" stroke="#ffffff" stroke-width="5" stroke-linecap="round"/>
-      `;
-      break;
-    case 'organizer':
-      glyph = `
-        <ellipse cx="210" cy="272" rx="92" ry="22" fill="#FDE68A" stroke="${accent}" stroke-width="4"/>
-        <rect x="135" y="128" width="150" height="140" rx="18" fill="#ffffff" stroke="${accent}" stroke-width="4"/>
-        <line x1="135" y1="186" x2="285" y2="186" stroke="${accent}" stroke-width="4"/>
-        <rect x="155" y="96" width="26" height="60" rx="8" fill="#FB7701"/>
-        <rect x="195" y="88" width="32" height="72" rx="8" fill="#EC4899"/>
-        <rect x="240" y="104" width="24" height="54" rx="8" fill="#38BDF8"/>
-      `;
-      break;
-    case 'screen':
-      glyph = `
-        <rect x="128" y="88" width="108" height="196" rx="18" fill="#0F172A" stroke="#334155" stroke-width="5"/>
-        <rect x="184" y="102" width="108" height="196" rx="18" fill="#1E293B" stroke="#64748B" stroke-width="4"/>
-        <rect x="194" y="116" width="88" height="168" rx="10" fill="#020617"/>
-        <circle cx="238" cy="196" r="24" fill="${accent}" opacity="0.25"/>
-        <text x="238" y="202" text-anchor="middle" font-family="sans-serif" font-size="14" font-weight="bold" fill="#ffffff">3 PCS</text>
-      `;
-      break;
-    case 'duster':
-      glyph = `
-        <line x1="125" y1="288" x2="225" y2="188" stroke="#64748B" stroke-width="12" stroke-linecap="round"/>
-        <ellipse cx="258" cy="155" rx="58" ry="28" transform="rotate(-45 258 155)" fill="#CBD5E1" stroke="#94A3B8" stroke-width="4"/>
-        <ellipse cx="258" cy="155" rx="38" ry="16" transform="rotate(-45 258 155)" fill="${accent}" opacity="0.35"/>
-      `;
-      break;
-    case 'projector':
-      glyph = `
-        <rect x="120" y="135" width="180" height="125" rx="22" fill="#F8FAFC" stroke="#94A3B8" stroke-width="4"/>
-        <circle cx="210" cy="196" r="38" fill="#0F172A" stroke="#334155" stroke-width="6"/>
-        <circle cx="210" cy="196" r="18" fill="${accent}" opacity="0.85"/>
-        <rect x="150" y="115" width="120" height="18" rx="6" fill="#E2E8F0"/>
-      `;
-      break;
-    case 'blender':
-      glyph = `
-        <rect x="165" y="95" width="90" height="140" rx="18" fill="#ffffff" stroke="${accent}" stroke-width="5"/>
-        <rect x="178" y="110" width="64" height="90" rx="8" fill="${accent}" opacity="0.22"/>
-        <circle cx="210" cy="155" r="24" fill="${accent}" opacity="0.85"/>
-        <rect x="155" y="235" width="110" height="70" rx="16" fill="#1E293B"/>
-        <circle cx="210" cy="270" r="10" fill="${accent}"/>
-        <rect x="172" y="75" width="76" height="22" rx="8" fill="${accent}"/>
-      `;
-      break;
-    case 'lamp':
-      glyph = `
-        <circle cx="210" cy="155" r="68" fill="#0F172A"/>
-        <circle cx="210" cy="155" r="54" fill="${accent}" opacity="0.28"/>
-        <circle cx="192" cy="136" r="18" fill="${accent}" opacity="0.7"/>
-        <circle cx="228" cy="172" r="22" fill="#38BDF8" opacity="0.65"/>
-        <rect x="175" y="232" width="70" height="44" rx="10" fill="#1E293B"/>
-        <rect x="196" y="220" width="28" height="16" fill="#334155"/>
-      `;
-      break;
-    case 'pillow':
-      glyph = `
-        <path d="M125 225 C115 150 155 105 210 105 C265 105 305 150 295 225 C285 265 250 270 235 245 C225 228 195 228 185 245 C170 270 135 265 125 225 Z" fill="${accent}" opacity="0.9"/>
-        <path d="M165 160 C180 140 240 140 255 160" stroke="#ffffff" stroke-width="6" stroke-linecap="round" fill="none" opacity="0.5"/>
-      `;
-      break;
-    case 'charger':
-      glyph = `
-        <rect x="140" y="115" width="140" height="150" rx="20" fill="#1E293B"/>
-        <rect x="160" y="138" width="44" height="16" rx="6" fill="${accent}"/>
-        <rect x="160" y="168" width="44" height="16" rx="6" fill="${accent}"/>
-        <rect x="160" y="198" width="60" height="18" rx="6" fill="#38BDF8"/>
-        <text x="235" y="170" fill="#ffffff" font-family="sans-serif" font-size="22" font-weight="bold">65W</text>
-        <text x="235" y="196" fill="${accent}" font-family="sans-serif" font-size="13" font-weight="bold">GAN</text>
-      `;
-      break;
-    case 'watch':
-      glyph = `
-        <rect x="182" y="76" width="56" height="248" rx="14" fill="#334155"/>
-        <rect x="155" y="128" width="110" height="144" rx="28" fill="#0F172A" stroke="#94A3B8" stroke-width="5"/>
-        <circle cx="210" cy="200" r="36" fill="none" stroke="${accent}" stroke-width="6"/>
-        <line x1="210" y1="200" x2="210" y2="174" stroke="#ffffff" stroke-width="4" stroke-linecap="round"/>
-        <line x1="210" y1="200" x2="228" y2="210" stroke="${accent}" stroke-width="4" stroke-linecap="round"/>
-      `;
-      break;
-    case 'solar':
-      glyph = `
-        <rect x="125" y="105" width="170" height="80" rx="10" fill="#0F172A" stroke="#475569" stroke-width="4"/>
-        <line x1="165" y1="105" x2="165" y2="185" stroke="#334155" stroke-width="2"/>
-        <line x1="210" y1="105" x2="210" y2="185" stroke="#334155" stroke-width="2"/>
-        <line x1="255" y1="105" x2="255" y2="185" stroke="#334155" stroke-width="2"/>
-        <rect x="135" y="198" width="150" height="46" rx="10" fill="#1E293B"/>
-        <circle cx="165" cy="221" r="10" fill="${accent}"/>
-        <circle cx="210" cy="221" r="10" fill="${accent}"/>
-        <circle cx="255" cy="221" r="10" fill="${accent}"/>
-        <polygon points="150,248 270,248 295,295 125,295" fill="${accent}" opacity="0.25"/>
-      `;
-      break;
-    case 'wrench':
-      glyph = `
-        <path d="M150 250 L245 155 C265 162 288 152 294 130 L272 142 L258 128 L270 106 C248 112 238 135 245 155" fill="none" stroke="#334155" stroke-width="18" stroke-linecap="round" stroke-linejoin="round"/>
-        <rect x="125" y="232" width="52" height="24" rx="8" transform="rotate(-45 151 244)" fill="${accent}"/>
-      `;
-      break;
-    case 'sleep':
-      glyph = `
-        <path d="M105 185 C105 145 155 135 210 155 C265 135 315 145 315 185 C315 232 265 248 228 220 C218 212 202 212 192 220 C155 248 105 232 105 185 Z" fill="#1E293B"/>
-        <circle cx="160" cy="185" r="22" fill="#0F172A" stroke="${accent}" stroke-width="3"/>
-        <circle cx="260" cy="185" r="22" fill="#0F172A" stroke="${accent}" stroke-width="3"/>
-      `;
-      break;
-    case 'teeth':
-      glyph = `
-        <rect x="145" y="105" width="130" height="150" rx="22" fill="#ffffff" stroke="${accent}" stroke-width="5"/>
-        <rect x="145" y="90" width="130" height="28" rx="10" fill="#1E293B"/>
-        <circle cx="210" cy="180" r="34" fill="${accent}" opacity="0.2"/>
-        <text x="210" y="186" text-anchor="middle" font-family="sans-serif" font-size="18" font-weight="bold" fill="${accent}">5D WHITE</text>
-      `;
-      break;
-    case 'roller':
-      glyph = `
-        <rect x="115" y="160" width="190" height="58" rx="24" fill="#334155"/>
-        <rect x="135" y="150" width="28" height="78" rx="10" fill="${accent}"/>
-        <rect x="175" y="150" width="28" height="78" rx="10" fill="${accent}"/>
-        <rect x="215" y="150" width="28" height="78" rx="10" fill="${accent}"/>
-        <rect x="255" y="150" width="28" height="78" rx="10" fill="${accent}"/>
-      `;
-      break;
-    case 'lights':
-      glyph = `
-        <path d="M90 140 Q150 210 210 140 T330 140" fill="none" stroke="#334155" stroke-width="4"/>
-        <circle cx="115" cy="166" r="14" fill="${accent}"/>
-        <circle cx="162" cy="176" r="14" fill="#FDE047"/>
-        <circle cx="210" cy="142" r="14" fill="${accent}"/>
-        <circle cx="258" cy="174" r="14" fill="#FDE047"/>
-        <circle cx="304" cy="164" r="14" fill="${accent}"/>
-      `;
-      break;
-    case 'coaster':
-      glyph = `
-        <circle cx="170" cy="185" r="56" fill="#ffffff" stroke="${accent}" stroke-width="6"/>
-        <circle cx="248" cy="205" r="56" fill="#FEF2F2" stroke="#16A34A" stroke-width="6"/>
-        <circle cx="210" cy="165" r="56" fill="#FFFBEB" stroke="#DC2626" stroke-width="6"/>
-      `;
-      break;
-    case 'dolphin':
-      glyph = `
-        <rect x="145" y="248" width="130" height="32" rx="12" fill="#0F172A"/>
-        <path d="M165 245 C155 180 185 115 245 120 C265 122 278 145 258 175 C238 205 255 235 235 245 Z" fill="#38BDF8" opacity="0.82" stroke="#ffffff" stroke-width="3"/>
-      `;
-      break;
-    case 'sofa_navy':
-    case 'sofa_camping':
-    case 'bean_cover':
-    case 'sofa_pump':
-      glyph = `
-        <ellipse cx="210" cy="218" rx="102" ry="74" fill="${accent}"/>
-        <ellipse cx="210" cy="172" rx="76" ry="48" fill="${accent}" opacity="0.85"/>
-        <path d="M148 210 Q210 245 272 210" stroke="#ffffff" stroke-width="5" fill="none" opacity="0.4"/>
-      `;
-      break;
-    case 'spray':
-      glyph = `
-        <rect x="172" y="135" width="76" height="150" rx="16" fill="#ffffff" stroke="${accent}" stroke-width="5"/>
-        <rect x="188" y="96" width="44" height="40" rx="8" fill="#1E293B"/>
-        <rect x="186" y="175" width="48" height="64" rx="8" fill="${accent}" opacity="0.22"/>
-        <circle cx="248" cy="112" r="7" fill="#38BDF8"/>
-        <circle cx="268" cy="100" r="5" fill="#38BDF8"/>
-      `;
-      break;
-    case 'slippers':
-      glyph = `
-        <ellipse cx="165" cy="200" rx="42" ry="86" transform="rotate(-10 165 200)" fill="#E2E8F0" stroke="${accent}" stroke-width="6"/>
-        <ellipse cx="255" cy="205" rx="42" ry="86" transform="rotate(10 255 205)" fill="#E2E8F0" stroke="${accent}" stroke-width="6"/>
-        <path d="M128 172 Q165 152 202 172" stroke="${accent}" stroke-width="18" stroke-linecap="round" fill="none"/>
-        <path d="M218 176 Q255 156 292 176" stroke="${accent}" stroke-width="18" stroke-linecap="round" fill="none"/>
-      `;
-      break;
-    case 'chopper':
-      glyph = `
-        <rect x="130" y="150" width="160" height="110" rx="16" fill="#F8FAFC" stroke="${accent}" stroke-width="5"/>
-        <rect x="140" y="122" width="140" height="32" rx="10" fill="${accent}"/>
-        <circle cx="210" cy="205" r="32" fill="#EF4444" opacity="0.75"/>
-      `;
-      break;
-    case 'comb':
-      glyph = `
-        <rect x="115" y="170" width="190" height="42" rx="14" fill="#1E293B"/>
-        <line x1="135" y1="140" x2="135" y2="170" stroke="${accent}" stroke-width="8" stroke-linecap="round"/>
-        <line x1="160" y1="140" x2="160" y2="170" stroke="${accent}" stroke-width="8" stroke-linecap="round"/>
-        <line x1="185" y1="140" x2="185" y2="170" stroke="${accent}" stroke-width="8" stroke-linecap="round"/>
-        <line x1="210" y1="140" x2="210" y2="170" stroke="${accent}" stroke-width="8" stroke-linecap="round"/>
-      `;
-      break;
-    case 'clips':
-      glyph = `
-        <circle cx="160" cy="160" r="28" fill="#ffffff" stroke="${accent}" stroke-width="6"/>
-        <circle cx="260" cy="160" r="28" fill="#ffffff" stroke="${accent}" stroke-width="6"/>
-        <circle cx="160" cy="240" r="28" fill="#ffffff" stroke="${accent}" stroke-width="6"/>
-        <circle cx="260" cy="240" r="28" fill="#ffffff" stroke="${accent}" stroke-width="6"/>
-      `;
-      break;
-    case 'faucet':
-      glyph = `
-        <path d="M135 235 L135 155 C135 115 215 115 215 155 L215 182" fill="none" stroke="#94A3B8" stroke-width="24" stroke-linecap="round"/>
-        <rect x="188" y="180" width="54" height="42" rx="10" fill="${accent}"/>
-        <line x1="196" y1="232" x2="196" y2="275" stroke="#38BDF8" stroke-width="5" stroke-dasharray="6 6"/>
-        <line x1="215" y1="232" x2="215" y2="275" stroke="#38BDF8" stroke-width="5" stroke-dasharray="6 6"/>
-        <line x1="234" y1="232" x2="234" y2="275" stroke="#38BDF8" stroke-width="5" stroke-dasharray="6 6"/>
-      `;
-      break;
-    case 'beanie':
-      glyph = `
-        <path d="M130 205 C130 120 290 120 290 205 Z" fill="#1E293B"/>
-        <rect x="122" y="195" width="176" height="40" rx="14" fill="#334155"/>
-        <rect x="186" y="205" width="48" height="20" rx="4" fill="${accent}"/>
-      `;
-      break;
-    case 'patches':
-      glyph = `
-        <rect x="122" y="128" width="176" height="136" rx="18" fill="#FDE047" stroke="#CA8A04" stroke-width="4"/>
-        <circle cx="210" cy="196" r="38" fill="#ffffff"/>
-        <text x="210" y="202" text-anchor="middle" font-family="sans-serif" font-size="16" font-weight="bold" fill="#15803D">30 PCS</text>
-      `;
-      break;
-    case 'infuser':
-      glyph = `
-        <circle cx="210" cy="200" r="56" fill="#CBD5E1" stroke="#64748B" stroke-width="6"/>
-        <line x1="210" y1="100" x2="210" y2="144" stroke="#64748B" stroke-width="5"/>
-        <circle cx="210" cy="96" r="10" fill="none" stroke="${accent}" stroke-width="4"/>
-      `;
-      break;
-    case 'tablets':
-      glyph = `
-        <rect x="135" y="110" width="150" height="175" rx="20" fill="#ffffff" stroke="${accent}" stroke-width="5"/>
-        <circle cx="210" cy="196" r="40" fill="${accent}" opacity="0.28"/>
-        <text x="210" y="202" text-anchor="middle" font-family="sans-serif" font-size="18" font-weight="bold" fill="${accent}">30 PCS</text>
-      `;
-      break;
-    case 'glasses':
-      glyph = `
-        <rect x="108" y="158" width="88" height="58" rx="16" fill="#FACC15" stroke="#1E293B" stroke-width="6"/>
-        <rect x="224" y="158" width="88" height="58" rx="16" fill="#FACC15" stroke="#1E293B" stroke-width="6"/>
-        <line x1="196" y1="178" x2="224" y2="178" stroke="#1E293B" stroke-width="6"/>
-      `;
-      break;
-    case 'glue':
-      glyph = `
-        <path d="M185 110 L235 110 L250 265 L170 265 Z" fill="${accent}"/>
-        <polygon points="200,72 220,72 225,110 195,110" fill="#1E293B"/>
-        <rect x="182" y="156" width="56" height="72" rx="6" fill="#ffffff"/>
-      `;
-      break;
-    case 'moon':
-      glyph = `
-        <circle cx="210" cy="182" r="76" fill="${accent}" opacity="0.9"/>
-        <circle cx="182" cy="158" r="16" fill="#ffffff" opacity="0.3"/>
-        <circle cx="236" cy="204" r="20" fill="#ffffff" opacity="0.24"/>
-        <rect x="172" y="264" width="76" height="22" rx="8" fill="#1E293B"/>
-      `;
-      break;
-    case 'screwdriver':
-      glyph = `
-        <rect x="195" y="95" width="30" height="90" rx="8" fill="#94A3B8"/>
-        <rect x="185" y="185" width="50" height="95" rx="12" fill="${accent}"/>
-        <circle cx="210" cy="95" r="14" fill="none" stroke="#475569" stroke-width="5"/>
-      `;
-      break;
-    case 'socks':
-      glyph = `
-        <path d="M145 105 L188 105 L188 228 L238 248 L220 278 L145 245 Z" fill="#1E293B"/>
-        <path d="M210 115 L253 115 L253 238 L298 256 L280 286 L210 255 Z" fill="#475569"/>
-      `;
-      break;
-    case 'brush_face':
-      glyph = `
-        <ellipse cx="210" cy="186" rx="56" ry="74" fill="${accent}"/>
-        <circle cx="192" cy="166" r="6" fill="#ffffff" opacity="0.7"/>
-        <circle cx="210" cy="166" r="6" fill="#ffffff" opacity="0.7"/>
-        <circle cx="228" cy="166" r="6" fill="#ffffff" opacity="0.7"/>
-        <circle cx="192" cy="192" r="6" fill="#ffffff" opacity="0.7"/>
-        <circle cx="210" cy="192" r="6" fill="#ffffff" opacity="0.7"/>
-        <circle cx="228" cy="192" r="6" fill="#ffffff" opacity="0.7"/>
-      `;
-      break;
-    case 'knee':
-      glyph = `
-        <path d="M158 105 L262 105 L248 280 L172 280 Z" fill="#1E293B"/>
-        <rect x="164" y="168" width="92" height="28" rx="8" fill="${accent}"/>
-      `;
-      break;
-    case 'pry_kit':
-      glyph = `
-        <rect x="125" y="110" width="24" height="175" rx="10" fill="${accent}"/>
-        <rect x="168" y="122" width="24" height="162" rx="10" fill="#FB7701"/>
-        <rect x="211" y="116" width="24" height="168" rx="10" fill="${accent}"/>
-        <rect x="254" y="130" width="24" height="154" rx="10" fill="#FB7701"/>
-      `;
-      break;
-  }
-
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 420 420">
+  const safeLabel = label
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="800" height="800" viewBox="0 0 800 800">
     <defs>
-      <linearGradient id="g" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0%" stop-color="${bgTop}"/>
-        <stop offset="100%" stop-color="${bgBottom}"/>
+      <linearGradient id="g" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stop-color="${bgStart}" />
+        <stop offset="100%" stop-color="${bgEnd}" />
       </linearGradient>
     </defs>
-    <rect width="420" height="420" fill="url(#g)"/>
-    <ellipse cx="210" cy="316" rx="108" ry="18" fill="#000000" opacity="0.06"/>
-    ${glyph}
-    ${label ? `<text x="210" y="366" text-anchor="middle" font-family="system-ui,sans-serif" font-size="16" font-weight="700" fill="#334155" letter-spacing="0.5">${label}</text>` : ''}
+    <rect width="800" height="800" rx="48" fill="url(#g)" />
+    <circle cx="400" cy="350" r="150" fill="#FFFFFF" fill-opacity="0.72" stroke="${accent}" stroke-width="10" />
+    <text x="400" y="368" text-anchor="middle" font-family="Arial, sans-serif" font-size="38" font-weight="800" fill="${accent}">ZENOVA</text>
+    <rect x="90" y="575" width="620" height="86" rx="43" fill="#111111" />
+    <text x="400" y="630" text-anchor="middle" font-family="Arial, sans-serif" font-size="26" font-weight="700" fill="#FFFFFF">${safeLabel}</text>
   </svg>`;
-
-  return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
+  return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
 }
 
-const catImg = (accent: string, _label: string, icon: StudioIconType) =>
-  makeStudioSvgDataUri('#F8FAFC', '#EEF2F6', accent, '', icon);
-
-export const CATEGORY_IMAGE_ASSETS = {
-  fashion: './src/assets/images/cat_fashion_apparel_1796019069698.jpg',
-  mensClothing: './src/assets/images/cat_mens_clothing_1796025703031.jpg',
-  footwear: './src/assets/images/cat_footwear_shoes_1796019069776.jpg',
-  jewelry: './src/assets/images/cat_jewelry_watches_1796019070956.jpg',
-  sports: './src/assets/images/cat_sports_fitness_1796019070761.jpg',
-  toolsAuto: './src/assets/images/cat_tools_automotive_1796019070828.jpg',
-  automotive: './src/assets/images/cat_automotive_1796025703602.jpg',
-  kitchenAppliances: './src/assets/images/cat_kitchen_appliances_1796019071359.jpg',
-  foodGrocery: './src/assets/images/cat_food_grocery_1796025702158.jpg',
-  bagsShoes: './src/assets/images/product_shoe_washing_bag_1795872664971.jpg',
-  bagsLuggage: './src/assets/images/cat_bags_luggage_1796025703241.jpg',
-  beauty: './src/assets/images/product_makeup_organizer_1795872666695.jpg',
-  electronics: './src/assets/images/product_mini_projector_1795872667550.jpg',
-  electronicsMain: './src/assets/images/cat_electronics_1796025704954.jpg',
-  phones: './src/assets/images/product_privacy_screen_kit_1795872667345.jpg',
-  cleaningHome: './src/assets/images/product_retractable_duster_1795872667700.jpg',
-  healthHousehold: './src/assets/images/cat_health_household_1796025703194.jpg',
-  furniture: './src/assets/images/product_bean_bag_sofa_1795872668054.jpg',
-  toys: './src/assets/images/cat_toys_games_1796019445385.jpg',
-  baby: './src/assets/images/cat_baby_maternity_1796019444973.jpg',
-  patio: './src/assets/images/cat_patio_garden_1796019445239.jpg',
-  artsOffice: './src/assets/images/cat_arts_office_1796019444953.jpg',
-  pets: './src/assets/images/cat_pet_supplies_1796019445657.jpg',
-  music: './src/assets/images/cat_musical_instruments_1796019445538.jpg',
-} as const;
+export const LEGACY_SEED_CATEGORY_IDS = new Set<string>([
+  'cat-featured',
+  'cat-home-kitchen',
+  'cat-womens-clothing',
+  'cat-womens-curve',
+  'cat-womens-shoes',
+  'cat-mens-clothing',
+  'cat-mens-shoes',
+  'cat-sports-outdoors',
+  'cat-jewelry-accessories',
+  'cat-beauty-personal-care',
+  'cat-toys-games',
+  'cat-automotive',
+  'cat-kids-fashion',
+  'cat-baby-maternity',
+  'cat-bags-luggage',
+  'cat-patio-garden',
+  'cat-arts-crafts',
+  'cat-electronics',
+  'cat-tools-home',
+  'cat-appliances',
+  'cat-office-school',
+  'cat-health-household',
+  'cat-pet-supplies',
+  'cat-cell-phones',
+  'cat-smart-home',
+  'cat-musical',
+  'cat-food-grocery',
+  'cat-furniture',
+]);
 
 export function getCategoryDefaultImage(categoryName: string): string {
   const name = (categoryName || '').trim().toLowerCase();
-  if (!name) return CATEGORY_IMAGE_ASSETS.bagsShoes;
-
-  if (/(toy|game|puzzle|educational|remote control|board game)/.test(name)) {
-    return CATEGORY_IMAGE_ASSETS.toys;
-  }
-  if (/(baby|maternity|infant|nursery|feeding|diaper)/.test(name)) {
-    return CATEGORY_IMAGE_ASSETS.baby;
-  }
-  if (/(patio|garden|lawn|solar|outdoor light|plant|hose)/.test(name)) {
-    return CATEGORY_IMAGE_ASSETS.patio;
-  }
-  if (/(pet|dog|cat|animal|collar|feeder|grooming)/.test(name)) {
-    return CATEGORY_IMAGE_ASSETS.pets;
-  }
-  if (/(music|instrument|guitar|mic|microphone|studio gear)/.test(name)) {
-    return CATEGORY_IMAGE_ASSETS.music;
-  }
-  if (/(art|craft|sewing|office|school|stationery|desk|writing|personalized)/.test(name)) {
-    return CATEGORY_IMAGE_ASSETS.artsOffice;
-  }
-  if (/(food|grocery|coffee|tea|seasoning|spice|honey|pantry)/.test(name)) {
-    return CATEGORY_IMAGE_ASSETS.foodGrocery;
-  }
-  if (/(automotive|car |car$|vehicle|dashboard|mount|interior organizer|rain & glass)/.test(name)) {
-    return CATEGORY_IMAGE_ASSETS.automotive;
-  }
-  if (/(bag|luggage|suitcase|travel|backpack|wallet|purse|duffel)/.test(name)) {
-    return CATEGORY_IMAGE_ASSETS.bagsLuggage;
-  }
-  if (/(shoe|sneaker|slipper|sandal|boot|heel|footwear)/.test(name)) {
-    return CATEGORY_IMAGE_ASSETS.footwear;
-  }
-  if (/(men's cloth|mens cloth|polo|denim|hoodie|tees|activewear)/.test(name)) {
-    return CATEGORY_IMAGE_ASSETS.mensClothing;
-  }
-  if (/(cloth|fashion|apparel|wear|dress|shirt|kurta|abaya|jacket|jeans|kid|knitwear|loungewear|socks|beanie|outerwear|tops)/.test(name)) {
-    return CATEGORY_IMAGE_ASSETS.fashion;
-  }
-  if (/(watch|jewel|ring|bracelet|sunglass|glass|necklace|earring|accessor|holiday gift)/.test(name)) {
-    return CATEGORY_IMAGE_ASSETS.jewelry;
-  }
-  if (/(beauty|makeup|cosmetic|skin|hair|personal care|perfume|salon|facial|organizer)/.test(name)) {
-    return CATEGORY_IMAGE_ASSETS.beauty;
-  }
-  if (/(phone|mobile|cell|screen|case|charger|cable|power bank|plug|outlet|stand)/.test(name)) {
-    return CATEGORY_IMAGE_ASSETS.phones;
-  }
-  if (/(smart home|projector|doorbell|surveillance|home entertainment)/.test(name)) {
-    return CATEGORY_IMAGE_ASSETS.electronics;
-  }
-  if (/(electronic|gadget|tech|audio|headphone|speaker|laptop|computer|gaming|cyber|wifi|network)/.test(name)) {
-    return CATEGORY_IMAGE_ASSETS.electronicsMain;
-  }
-  if (/(kitchen|appliance|cook|blender|juicer|dining)/.test(name)) {
-    return CATEGORY_IMAGE_ASSETS.kitchenAppliances;
-  }
-  if (/(health|household|massage|neck|sleep|oral|teeth|wellness|towel|roller)/.test(name)) {
-    return CATEGORY_IMAGE_ASSETS.healthHousehold;
-  }
-  if (/(sport|fitness|gym|exercise|camping|outdoor|cycling|yoga|compression|foot|knee)/.test(name)) {
-    return CATEGORY_IMAGE_ASSETS.sports;
-  }
-  if (/(tool|hardware|wrench|diy|repair|glue|adhesive|building|fixture|flashlight)/.test(name)) {
-    return CATEGORY_IMAGE_ASSETS.toolsAuto;
-  }
-  if (/(furniture|sofa|chair|bed|table|living|bedroom|bathroom|cushion|pillow)/.test(name)) {
-    return CATEGORY_IMAGE_ASSETS.furniture;
-  }
-  if (/(clean|duster|vacuum|floor|faucet|laundry|wash bag|closet)/.test(name)) {
-    return CATEGORY_IMAGE_ASSETS.cleaningHome;
-  }
-  if (/(best-selling|recommended|featured|new arrival|flash|free shipping|cash on delivery)/.test(name)) {
-    return CATEGORY_IMAGE_ASSETS.bagsShoes;
-  }
-  return CATEGORY_IMAGE_ASSETS.bagsShoes;
+  if (!name) return '/assets/categories/home-essentials/cover.jpg';
+  if (/(cosmetic|makeup|skin care|hair|k-beauty|nail|mehndi|grooming|serum)/.test(name)) return '/assets/categories/cosmetics/cover.jpg';
+  if (/(women.*unstitched)/.test(name)) return '/assets/categories/womens-unstitched/cover.jpg';
+  if (/(women.*stitched|maxi|dupatta|kurta|lehenga|swimwear|sleep wear)/.test(name)) return '/assets/categories/womens-stitched/cover.jpg';
+  if (/(men.*unstitched|cotton|khaddar|boski|karandi|jacquard)/.test(name)) return '/assets/categories/mens-unstitched/cover.jpg';
+  if (/(kid.*cloth|full dress|bathrobe|costume)/.test(name)) return '/assets/categories/kids-clothing/cover.jpg';
+  if (/(handbag|clutch|shoulder bag|purse)/.test(name)) return '/assets/categories/womens-handbags/cover.jpg';
+  if (/(men.*stitched|t-shirt|waist coat|trouser|hoodie)/.test(name)) return '/assets/categories/mens-stitched/cover.jpg';
+  if (/(kid.*accessor|educational toy|classic toy|outdoor toy)/.test(name)) return '/assets/categories/kids-accessories/cover.jpg';
+  if (/(jewel|necklace|earring|ring|bangle|tikka|anklet)/.test(name)) return '/assets/categories/jewellery/cover.jpg';
+  if (/(kitchen|cookware|bakeware|utensil|cutlery|bottle|tray|plate|bowl|cup)/.test(name)) return '/assets/categories/kitchenware/cover.jpg';
+  if (/(fashion accessor|watch|wallet|sock|hat|cap|glove|muffler|belt|cufflink|scarf|lace|sunglass)/.test(name)) return '/assets/categories/fashion-accessories/cover.jpg';
+  if (/(home essential|clean|hardware|tool|bathroom|health|gardening)/.test(name)) return '/assets/categories/home-essentials/cover.jpg';
+  if (/(bedding|bedsheet|bed sheet|comforter|razai|blanket|mattress|pillow|bedspread)/.test(name)) return '/assets/categories/bedding/cover.jpg';
+  if (/(shoe|khussa|flat|sandal|pump|heel|slipper|jogger|chappal|boot)/.test(name)) return '/assets/categories/shoes/cover.jpg';
+  if (/(festive|nikkah|fancy)/.test(name)) return '/assets/categories/festive-collection/cover.jpg';
+  if (/(home decor|clock|decoration|wall decor|rug|carpet|decor light|artificial plant)/.test(name)) return '/assets/categories/home-decor/cover.jpg';
+  if (/(islamic|prayer|tasbeeh|abaya|umrah)/.test(name)) return '/assets/categories/islamic-accessories/cover.jpg';
+  if (/(mother|baby|feeder|pacifier|diaper)/.test(name)) return '/assets/categories/mother-and-baby/cover.jpg';
+  if (/(women.*undergarment|bra|panties|lingerie|camisole)/.test(name)) return '/assets/categories/women-undergarments/cover.jpg';
+  if (/(men.*undergarment|undershirt|underwear|thermal)/.test(name)) return '/assets/categories/mens-undergarments/cover.jpg';
+  if (/(book|stationery|novel|poetry|biography|office|party|school bag)/.test(name)) return '/assets/categories/books-and-stationery/cover.jpg';
+  if (/(electronic accessor|headphone|smart watch|speaker|charger|power bank|ring light|tripod|mobile cover|handsfree)/.test(name)) return '/assets/categories/electronic-accessories/cover.jpg';
+  if (/(perfume|fragrance)/.test(name)) return '/assets/categories/perfumes/cover.jpg';
+  if (/(men.*shawl)/.test(name)) return '/assets/categories/mens-shawls/cover.jpg';
+  if (/(women.*shawl|pashmina|cashmere|shawl)/.test(name)) return '/assets/categories/womens-shawls/cover.jpg';
+  if (/(bag|travel bag|duffel|crossbody|laptop bag|luggage)/.test(name)) return '/assets/categories/bags/cover.jpg';
+  if (/(linen|sofa cover|towel|curtain|cushion|roti cover)/.test(name)) return '/assets/categories/home-linen/cover.jpg';
+  if (/(auto|bike|car |bi-cycle|automotive)/.test(name)) return '/assets/categories/auto-and-bike-accessories/cover.jpg';
+  if (/(fitness|gym|sport)/.test(name)) return '/assets/categories/fitness/cover.jpg';
+  if (/(electronic|camera|massager|mobile phone|smart home|appliance|light)/.test(name)) return '/assets/categories/electronics/cover.jpg';
+  if (/(gift|other)/.test(name)) return '/assets/categories/other/cover.jpg';
+  return '/assets/categories/home-essentials/cover.jpg';
 }
 
 export const MEGA_CATEGORIES: CategoryGroup[] = [
   {
-    id: 'cat-featured',
-    name: 'Featured',
-    imageUrl: CATEGORY_IMAGE_ASSETS.bagsShoes,
+    id: 'cat-cosmetics',
+    name: 'Cosmetics',
+    imageUrl: '/assets/categories/cosmetics/cover.jpg',
     imageLocked: false,
     sortOrder: 0,
     subcategories: [
-      { name: 'Best-Selling Items', accent: '#FB7701', imageUrl: CATEGORY_IMAGE_ASSETS.bagsShoes },
-      { name: '5-Star Rated', accent: '#EA580C', imageUrl: CATEGORY_IMAGE_ASSETS.beauty },
-      { name: 'Cash on Delivery Top Picks', accent: '#16A34A', imageUrl: CATEGORY_IMAGE_ASSETS.phones },
-      { name: 'Under Rs. 1,500', accent: '#0284C7', imageUrl: CATEGORY_IMAGE_ASSETS.cleaningHome },
-      { name: 'Flash Home Deals', accent: '#DC2626', imageUrl: CATEGORY_IMAGE_ASSETS.kitchenAppliances },
-      { name: 'New Arrivals', accent: '#7C3AED', imageUrl: CATEGORY_IMAGE_ASSETS.electronicsMain },
-      { name: 'Holiday Gift Deals', accent: '#E11D48', imageUrl: CATEGORY_IMAGE_ASSETS.jewelry },
-      { name: 'Cyber Deals', accent: '#2563EB', imageUrl: CATEGORY_IMAGE_ASSETS.electronicsMain },
+      { name: 'Skin Care', accent: '#FB7701', imageUrl: '/assets/categories/cosmetics/skin-care.jpg' },
+      { name: 'Hair Dryers', accent: '#E11D48', imageUrl: '/assets/categories/cosmetics/hair-dryers.jpg' },
+      { name: 'Shavers & Trimmers', accent: '#2563EB', imageUrl: '/assets/categories/cosmetics/shavers-and-trimmers.jpg' },
+      { name: 'Hair Care', accent: '#0D9488', imageUrl: '/assets/categories/cosmetics/hair-care.jpg' },
+      { name: 'Curlers & Straighteners', accent: '#7C3AED', imageUrl: '/assets/categories/cosmetics/curlers-and-straighteners.jpg' },
+      { name: 'K-Beauty', accent: '#EA580C', imageUrl: '/assets/categories/cosmetics/k-beauty.jpg' },
+      { name: 'Face', accent: '#0284C7', imageUrl: '/assets/categories/cosmetics/face.jpg' },
+      { name: 'Serum & Oil', accent: '#16A34A', imageUrl: '/assets/categories/cosmetics/serum-and-oil.jpg' },
+      { name: 'Lips', accent: '#FB7701', imageUrl: '/assets/categories/cosmetics/lips.jpg' },
+      { name: 'Hair Removal', accent: '#E11D48', imageUrl: '/assets/categories/cosmetics/hair-removal.jpg' },
+      { name: 'Grooming Accessories', accent: '#2563EB', imageUrl: '/assets/categories/cosmetics/grooming-accessories.jpg' },
+      { name: 'Makeup Accessories', accent: '#0D9488', imageUrl: '/assets/categories/cosmetics/makeup-accessories.jpg' },
+      { name: 'Eye', accent: '#7C3AED', imageUrl: '/assets/categories/cosmetics/eye.jpg' },
+      { name: 'Bundles', accent: '#EA580C', imageUrl: '/assets/categories/cosmetics/bundles.jpg' },
+      { name: 'Personal Care', accent: '#0284C7', imageUrl: '/assets/categories/cosmetics/personal-care.jpg' },
+      { name: 'Nails', accent: '#16A34A', imageUrl: '/assets/categories/cosmetics/nails.jpg' },
+      { name: 'Mehndi', accent: '#FB7701', imageUrl: '/assets/categories/cosmetics/mehndi.jpg' },
     ],
   },
   {
-    id: 'cat-home-kitchen',
-    name: 'Home & Kitchen',
-    imageUrl: CATEGORY_IMAGE_ASSETS.kitchenAppliances,
+    id: 'cat-womens-unstitched',
+    name: 'Women\'s Unstitched',
+    imageUrl: '/assets/categories/womens-unstitched/cover.jpg',
     imageLocked: false,
     sortOrder: 1,
     subcategories: [
-      { name: 'Closet & Laundry Storage', accent: '#EAB308', imageUrl: CATEGORY_IMAGE_ASSETS.bagsShoes },
-      { name: 'Kitchen Gadgets', accent: '#F97316', imageUrl: CATEGORY_IMAGE_ASSETS.kitchenAppliances },
-      { name: 'Cleaning Tools', accent: '#0EA5E9', imageUrl: CATEGORY_IMAGE_ASSETS.cleaningHome },
-      { name: 'Storage & Organization', accent: '#10B981', imageUrl: CATEGORY_IMAGE_ASSETS.beauty },
-      { name: 'Bedding & Cushions', accent: '#8B5CF6', imageUrl: CATEGORY_IMAGE_ASSETS.furniture },
-      { name: 'Coffee & Tea Tools', accent: '#78350F', imageUrl: CATEGORY_IMAGE_ASSETS.foodGrocery },
-      { name: 'Bathroom Accessories', accent: '#06B6D4', imageUrl: CATEGORY_IMAGE_ASSETS.healthHousehold },
-      { name: 'Wall & Home Decor', accent: '#EC4899', imageUrl: CATEGORY_IMAGE_ASSETS.patio },
+      { name: 'Shirt', accent: '#E11D48', imageUrl: '/assets/categories/womens-unstitched/shirt.jpg' },
+      { name: '2 Piece Suits', accent: '#2563EB', imageUrl: '/assets/categories/womens-unstitched/2-piece-suits.jpg' },
+      { name: '3 Piece Suits', accent: '#0D9488', imageUrl: '/assets/categories/womens-unstitched/3-piece-suits.jpg' },
     ],
   },
   {
-    id: 'cat-womens-clothing',
-    name: "Women's Clothing",
-    imageUrl: CATEGORY_IMAGE_ASSETS.fashion,
+    id: 'cat-womens-stitched',
+    name: 'Women\'s Stitched',
+    imageUrl: '/assets/categories/womens-stitched/cover.jpg',
     imageLocked: false,
     sortOrder: 2,
     subcategories: [
-      { name: 'Seasonal Knitwear', accent: '#E11D48', imageUrl: CATEGORY_IMAGE_ASSETS.fashion },
-      { name: 'Loungewear & Comfort', accent: '#8B5CF6', imageUrl: CATEGORY_IMAGE_ASSETS.fashion },
-      { name: 'Winter Socks & Wraps', accent: '#D97706', imageUrl: CATEGORY_IMAGE_ASSETS.fashion },
-      { name: 'Everyday Tops', accent: '#EC4899', imageUrl: CATEGORY_IMAGE_ASSETS.fashion },
+      { name: 'Shirt', accent: '#2563EB', imageUrl: '/assets/categories/womens-stitched/shirt.jpg' },
+      { name: '2 Piece Suits', accent: '#0D9488', imageUrl: '/assets/categories/womens-stitched/2-piece-suits.jpg' },
+      { name: 'West', accent: '#7C3AED', imageUrl: '/assets/categories/womens-stitched/west.jpg' },
+      { name: 'Women\'s Coat', accent: '#EA580C', imageUrl: '/assets/categories/womens-stitched/womens-coat.jpg' },
+      { name: '3 Piece Suits', accent: '#0284C7', imageUrl: '/assets/categories/womens-stitched/3-piece-suits.jpg' },
+      { name: 'Maxi', accent: '#16A34A', imageUrl: '/assets/categories/womens-stitched/maxi.jpg' },
+      { name: 'Dupatta', accent: '#FB7701', imageUrl: '/assets/categories/womens-stitched/dupatta.jpg' },
+      { name: 'Women\'s Kurta', accent: '#E11D48', imageUrl: '/assets/categories/womens-stitched/womens-kurta.jpg' },
+      { name: 'Lehenga', accent: '#2563EB', imageUrl: '/assets/categories/womens-stitched/lehenga.jpg' },
+      { name: 'Swimwear', accent: '#0D9488', imageUrl: '/assets/categories/womens-stitched/swimwear.jpg' },
+      { name: 'Sleep Wear', accent: '#7C3AED', imageUrl: '/assets/categories/womens-stitched/sleep-wear.jpg' },
+      { name: 'Women\'s Track Suit', accent: '#EA580C', imageUrl: '/assets/categories/womens-stitched/womens-track-suit.jpg' },
+      { name: 'Sweaters & Sweatshirts', accent: '#0284C7', imageUrl: '/assets/categories/womens-stitched/sweaters-and-sweatshirts.jpg' },
     ],
   },
   {
-    id: 'cat-womens-curve',
-    name: "Women's Curve Clothing",
-    imageUrl: CATEGORY_IMAGE_ASSETS.fashion,
+    id: 'cat-mens-unstitched',
+    name: 'Men\'s Unstitched',
+    imageUrl: '/assets/categories/mens-unstitched/cover.jpg',
     imageLocked: false,
     sortOrder: 3,
     subcategories: [
-      { name: 'Plus Size Dresses', accent: '#DB2777', imageUrl: CATEGORY_IMAGE_ASSETS.fashion },
-      { name: 'Plus Size Loungewear', accent: '#7C3AED', imageUrl: CATEGORY_IMAGE_ASSETS.fashion },
-      { name: 'Plus Size Outerwear', accent: '#0284C7', imageUrl: CATEGORY_IMAGE_ASSETS.fashion },
+      { name: 'Cotton', accent: '#0D9488', imageUrl: '/assets/categories/mens-unstitched/cotton.jpg' },
+      { name: 'Khaddar', accent: '#7C3AED', imageUrl: '/assets/categories/mens-unstitched/khaddar.jpg' },
+      { name: 'Boski', accent: '#EA580C', imageUrl: '/assets/categories/mens-unstitched/boski.jpg' },
+      { name: 'Wool', accent: '#0284C7', imageUrl: '/assets/categories/mens-unstitched/wool.jpg' },
+      { name: 'Wash n Wear', accent: '#16A34A', imageUrl: '/assets/categories/mens-unstitched/wash-n-wear.jpg' },
+      { name: 'Silk', accent: '#FB7701', imageUrl: '/assets/categories/mens-unstitched/silk.jpg' },
+      { name: 'Karandi', accent: '#E11D48', imageUrl: '/assets/categories/mens-unstitched/karandi.jpg' },
+      { name: 'Jacquard', accent: '#2563EB', imageUrl: '/assets/categories/mens-unstitched/jacquard.jpg' },
     ],
   },
   {
-    id: 'cat-womens-shoes',
-    name: "Women's Shoes",
-    imageUrl: CATEGORY_IMAGE_ASSETS.footwear,
+    id: 'cat-kids-clothing',
+    name: 'Kids Clothing',
+    imageUrl: '/assets/categories/kids-clothing/cover.jpg',
     imageLocked: false,
     sortOrder: 4,
     subcategories: [
-      { name: 'Comfort Flats', accent: '#D97706', imageUrl: CATEGORY_IMAGE_ASSETS.footwear },
-      { name: 'Running Sneakers', accent: '#0EA5E9', imageUrl: CATEGORY_IMAGE_ASSETS.footwear },
-      { name: 'Home Slippers', accent: '#EC4899', imageUrl: CATEGORY_IMAGE_ASSETS.bagsShoes },
+      { name: 'Full Dress', accent: '#7C3AED', imageUrl: '/assets/categories/kids-clothing/full-dress.jpg' },
+      { name: 'Kids Formal Wear', accent: '#EA580C', imageUrl: '/assets/categories/kids-clothing/kids-formal-wear.jpg' },
+      { name: 'Girl\'s Kurta', accent: '#0284C7', imageUrl: '/assets/categories/kids-clothing/girls-kurta.jpg' },
+      { name: 'Kids Bathrobes', accent: '#16A34A', imageUrl: '/assets/categories/kids-clothing/kids-bathrobes.jpg' },
+      { name: 'Kids Hoodies', accent: '#FB7701', imageUrl: '/assets/categories/kids-clothing/kids-hoodies.jpg' },
+      { name: 'Kids Track Suits', accent: '#E11D48', imageUrl: '/assets/categories/kids-clothing/kids-track-suits.jpg' },
+      { name: 'Kid\'s Jacket', accent: '#2563EB', imageUrl: '/assets/categories/kids-clothing/kids-jacket.jpg' },
+      { name: 'Kids Sleep Wear', accent: '#0D9488', imageUrl: '/assets/categories/kids-clothing/kids-sleep-wear.jpg' },
+      { name: 'Costumes', accent: '#7C3AED', imageUrl: '/assets/categories/kids-clothing/costumes.jpg' },
+      { name: 'West', accent: '#EA580C', imageUrl: '/assets/categories/kids-clothing/west.jpg' },
+      { name: 'Bottoms', accent: '#0284C7', imageUrl: '/assets/categories/kids-clothing/bottoms.jpg' },
     ],
   },
   {
-    id: 'cat-mens-clothing',
-    name: "Men's Clothing",
-    imageUrl: CATEGORY_IMAGE_ASSETS.mensClothing,
+    id: 'cat-womens-handbags',
+    name: 'Women\'s Handbags',
+    imageUrl: '/assets/categories/womens-handbags/cover.jpg',
     imageLocked: false,
     sortOrder: 5,
     subcategories: [
-      { name: 'Winter Beanies & Caps', accent: '#1E293B', imageUrl: CATEGORY_IMAGE_ASSETS.mensClothing },
-      { name: 'Thermal Socks', accent: '#334155', imageUrl: CATEGORY_IMAGE_ASSETS.mensClothing },
-      { name: 'Everyday Tees & Hoodies', accent: '#0284C7', imageUrl: CATEGORY_IMAGE_ASSETS.mensClothing },
-      { name: 'Activewear Sets', accent: '#16A34A', imageUrl: CATEGORY_IMAGE_ASSETS.sports },
+      { name: 'Clutches', accent: '#EA580C', imageUrl: '/assets/categories/womens-handbags/clutches.jpg' },
+      { name: 'Shoulder Bags', accent: '#0284C7', imageUrl: '/assets/categories/womens-handbags/shoulder-bags.jpg' },
+      { name: 'Hand Bags', accent: '#16A34A', imageUrl: '/assets/categories/womens-handbags/hand-bags.jpg' },
+      { name: 'Purse', accent: '#FB7701', imageUrl: '/assets/categories/womens-handbags/purse.jpg' },
     ],
   },
   {
-    id: 'cat-mens-shoes',
-    name: "Men's Shoes",
-    imageUrl: CATEGORY_IMAGE_ASSETS.footwear,
+    id: 'cat-mens-stitched',
+    name: 'Men\'s Stitched',
+    imageUrl: '/assets/categories/mens-stitched/cover.jpg',
     imageLocked: false,
     sortOrder: 6,
     subcategories: [
-      { name: 'Sneakers & Trainers', accent: '#1E293B', imageUrl: CATEGORY_IMAGE_ASSETS.footwear },
-      { name: 'Shoe Care & Wash Bags', accent: '#EAB308', imageUrl: CATEGORY_IMAGE_ASSETS.bagsShoes },
-      { name: 'EVA Cloud Slippers', accent: '#0284C7', imageUrl: CATEGORY_IMAGE_ASSETS.footwear },
+      { name: 'T-Shirts', accent: '#0284C7', imageUrl: '/assets/categories/mens-stitched/t-shirts.jpg' },
+      { name: 'Hoodies', accent: '#16A34A', imageUrl: '/assets/categories/mens-stitched/hoodies.jpg' },
+      { name: 'Track Suit', accent: '#FB7701', imageUrl: '/assets/categories/mens-stitched/track-suit.jpg' },
+      { name: 'Men\'s Jacket', accent: '#E11D48', imageUrl: '/assets/categories/mens-stitched/mens-jacket.jpg' },
+      { name: 'Pants & Trousers', accent: '#2563EB', imageUrl: '/assets/categories/mens-stitched/pants-and-trousers.jpg' },
+      { name: 'Men\'s Shirt', accent: '#0D9488', imageUrl: '/assets/categories/mens-stitched/mens-shirt.jpg' },
+      { name: 'Waist Coat', accent: '#7C3AED', imageUrl: '/assets/categories/mens-stitched/waist-coat.jpg' },
+      { name: 'Men\'s Sweater', accent: '#EA580C', imageUrl: '/assets/categories/mens-stitched/mens-sweater.jpg' },
+      { name: 'Men\'s Sleep Wear', accent: '#0284C7', imageUrl: '/assets/categories/mens-stitched/mens-sleep-wear.jpg' },
     ],
   },
   {
-    id: 'cat-sports-outdoors',
-    name: 'Sports & Outdoors',
-    imageUrl: CATEGORY_IMAGE_ASSETS.sports,
+    id: 'cat-kids-accessories',
+    name: 'Kids Accessories',
+    imageUrl: '/assets/categories/kids-accessories/cover.jpg',
     imageLocked: false,
     sortOrder: 7,
     subcategories: [
-      { name: 'Fitness & Compression', accent: '#16A34A', imageUrl: CATEGORY_IMAGE_ASSETS.sports },
-      { name: 'Outdoor Gear', accent: '#0284C7', imageUrl: CATEGORY_IMAGE_ASSETS.patio },
-      { name: 'Cycling Accessories', accent: '#EA580C', imageUrl: CATEGORY_IMAGE_ASSETS.sports },
-      { name: 'Camping Lights', accent: '#F59E0B', imageUrl: CATEGORY_IMAGE_ASSETS.patio },
+      { name: 'Kids Shoes', accent: '#16A34A', imageUrl: '/assets/categories/kids-accessories/kids-shoes.jpg' },
+      { name: 'Bags', accent: '#FB7701', imageUrl: '/assets/categories/kids-accessories/bags.jpg' },
+      { name: 'Styling Accessories', accent: '#E11D48', imageUrl: '/assets/categories/kids-accessories/styling-accessories.jpg' },
+      { name: 'Educational Toys', accent: '#2563EB', imageUrl: '/assets/categories/kids-accessories/educational-toys.jpg' },
+      { name: 'Classic Toys', accent: '#0D9488', imageUrl: '/assets/categories/kids-accessories/classic-toys.jpg' },
+      { name: 'Sports & Outdoor Toys', accent: '#7C3AED', imageUrl: '/assets/categories/kids-accessories/sports-and-outdoor-toys.jpg' },
     ],
   },
   {
-    id: 'cat-jewelry-accessories',
-    name: 'Jewelry & Accessories',
-    imageUrl: CATEGORY_IMAGE_ASSETS.jewelry,
+    id: 'cat-jewellery',
+    name: 'Jewellery',
+    imageUrl: '/assets/categories/jewellery/cover.jpg',
     imageLocked: false,
     sortOrder: 8,
     subcategories: [
-      { name: 'Wrist Watches', accent: '#0F172A', imageUrl: CATEGORY_IMAGE_ASSETS.jewelry },
-      { name: 'Night Vision & Sunglasses', accent: '#EAB308', imageUrl: CATEGORY_IMAGE_ASSETS.jewelry },
-      { name: 'Jewelry Organizers', accent: '#EC4899', imageUrl: CATEGORY_IMAGE_ASSETS.beauty },
+      { name: 'Necklace', accent: '#FB7701', imageUrl: '/assets/categories/jewellery/necklace.jpg' },
+      { name: 'Artificial Sets', accent: '#E11D48', imageUrl: '/assets/categories/jewellery/artificial-sets.jpg' },
+      { name: 'Earrings', accent: '#2563EB', imageUrl: '/assets/categories/jewellery/earrings.jpg' },
+      { name: 'Rings', accent: '#0D9488', imageUrl: '/assets/categories/jewellery/rings.jpg' },
+      { name: 'Bangles & Bracelets', accent: '#7C3AED', imageUrl: '/assets/categories/jewellery/bangles-and-bracelets.jpg' },
+      { name: 'Tikka', accent: '#EA580C', imageUrl: '/assets/categories/jewellery/tikka.jpg' },
+      { name: 'Jewellery Accessories', accent: '#0284C7', imageUrl: '/assets/categories/jewellery/jewellery-accessories.jpg' },
+      { name: 'Anklets', accent: '#16A34A', imageUrl: '/assets/categories/jewellery/anklets.jpg' },
+      { name: 'Jewellery Organizers', accent: '#FB7701', imageUrl: '/assets/categories/jewellery/jewellery-organizers.jpg' },
     ],
   },
   {
-    id: 'cat-beauty-personal-care',
-    name: 'Beauty & Personal Care',
-    imageUrl: CATEGORY_IMAGE_ASSETS.beauty,
+    id: 'cat-kitchenware',
+    name: 'Kitchenware',
+    imageUrl: '/assets/categories/kitchenware/cover.jpg',
     imageLocked: false,
     sortOrder: 9,
     subcategories: [
-      { name: 'Rotating Organizers', accent: '#DB2777', imageUrl: CATEGORY_IMAGE_ASSETS.beauty },
-      { name: 'Hair Brushes & Dye Tools', accent: '#9333EA', imageUrl: CATEGORY_IMAGE_ASSETS.beauty },
-      { name: 'Facial Cleansing', accent: '#0D9488', imageUrl: CATEGORY_IMAGE_ASSETS.beauty },
-      { name: 'Oral & Teeth Care', accent: '#0284C7', imageUrl: CATEGORY_IMAGE_ASSETS.healthHousehold },
+      { name: 'Kitchen Accessories', accent: '#E11D48', imageUrl: '/assets/categories/kitchenware/kitchen-accessories.jpg' },
+      { name: 'Kitchen Organizers', accent: '#2563EB', imageUrl: '/assets/categories/kitchenware/kitchen-organizers.jpg' },
+      { name: 'Kitchen Appliances', accent: '#0D9488', imageUrl: '/assets/categories/kitchenware/kitchen-appliances.jpg' },
+      { name: 'Utensils', accent: '#7C3AED', imageUrl: '/assets/categories/kitchenware/utensils.jpg' },
+      { name: 'Cookware', accent: '#EA580C', imageUrl: '/assets/categories/kitchenware/cookware.jpg' },
+      { name: 'Bakeware', accent: '#0284C7', imageUrl: '/assets/categories/kitchenware/bakeware.jpg' },
+      { name: 'Cleaning Accessories', accent: '#16A34A', imageUrl: '/assets/categories/kitchenware/cleaning-accessories.jpg' },
+      { name: 'Bottles', accent: '#FB7701', imageUrl: '/assets/categories/kitchenware/bottles.jpg' },
+      { name: 'Cutlery', accent: '#E11D48', imageUrl: '/assets/categories/kitchenware/cutlery.jpg' },
+      { name: 'Trays & Dishes', accent: '#2563EB', imageUrl: '/assets/categories/kitchenware/trays-and-dishes.jpg' },
+      { name: 'Glasses & Cups', accent: '#0D9488', imageUrl: '/assets/categories/kitchenware/glasses-and-cups.jpg' },
+      { name: 'Plates & Bowls', accent: '#7C3AED', imageUrl: '/assets/categories/kitchenware/plates-and-bowls.jpg' },
     ],
   },
   {
-    id: 'cat-toys-games',
-    name: 'Toys & Games',
-    imageUrl: CATEGORY_IMAGE_ASSETS.toys,
+    id: 'cat-fashion-accessories',
+    name: 'Fashion Accessories',
+    imageUrl: '/assets/categories/fashion-accessories/cover.jpg',
     imageLocked: false,
     sortOrder: 10,
     subcategories: [
-      { name: 'Educational Toys', accent: '#F59E0B', imageUrl: CATEGORY_IMAGE_ASSETS.toys },
-      { name: 'Remote Control Gadgets', accent: '#2563EB', imageUrl: CATEGORY_IMAGE_ASSETS.toys },
-      { name: 'Puzzle & Board Games', accent: '#10B981', imageUrl: CATEGORY_IMAGE_ASSETS.toys },
+      { name: 'Men\'s Watches', accent: '#2563EB', imageUrl: '/assets/categories/fashion-accessories/mens-watches.jpg' },
+      { name: 'Women\'s Watches', accent: '#0D9488', imageUrl: '/assets/categories/fashion-accessories/womens-watches.jpg' },
+      { name: 'Men\'s Wallets', accent: '#7C3AED', imageUrl: '/assets/categories/fashion-accessories/mens-wallets.jpg' },
+      { name: 'Socks & Hosiery', accent: '#EA580C', imageUrl: '/assets/categories/fashion-accessories/socks-and-hosiery.jpg' },
+      { name: 'Hats & Caps', accent: '#0284C7', imageUrl: '/assets/categories/fashion-accessories/hats-and-caps.jpg' },
+      { name: 'Women\'s Wallets', accent: '#16A34A', imageUrl: '/assets/categories/fashion-accessories/womens-wallets.jpg' },
+      { name: 'Gloves & Mufflers', accent: '#FB7701', imageUrl: '/assets/categories/fashion-accessories/gloves-and-mufflers.jpg' },
+      { name: 'Women\'s Belt', accent: '#E11D48', imageUrl: '/assets/categories/fashion-accessories/womens-belt.jpg' },
+      { name: 'Men\'s Belt', accent: '#2563EB', imageUrl: '/assets/categories/fashion-accessories/mens-belt.jpg' },
+      { name: 'Men\'s Cufflinks', accent: '#0D9488', imageUrl: '/assets/categories/fashion-accessories/mens-cufflinks.jpg' },
+      { name: 'Scarves & Stoles', accent: '#7C3AED', imageUrl: '/assets/categories/fashion-accessories/scarves-and-stoles.jpg' },
+      { name: 'Laces', accent: '#EA580C', imageUrl: '/assets/categories/fashion-accessories/laces.jpg' },
+      { name: 'Sunglasses', accent: '#0284C7', imageUrl: '/assets/categories/fashion-accessories/sunglasses.jpg' },
+      { name: 'Unisex Wallets', accent: '#16A34A', imageUrl: '/assets/categories/fashion-accessories/unisex-wallets.jpg' },
+      { name: 'Couple Watches', accent: '#FB7701', imageUrl: '/assets/categories/fashion-accessories/couple-watches.jpg' },
+      { name: 'Hair Accessories', accent: '#E11D48', imageUrl: '/assets/categories/fashion-accessories/hair-accessories.jpg' },
     ],
   },
   {
-    id: 'cat-automotive',
-    name: 'Automotive',
-    imageUrl: CATEGORY_IMAGE_ASSETS.automotive,
+    id: 'cat-home-essentials',
+    name: 'Home Essentials',
+    imageUrl: '/assets/categories/home-essentials/cover.jpg',
     imageLocked: false,
     sortOrder: 11,
     subcategories: [
-      { name: 'Car Phone Mounts', accent: '#1E293B', imageUrl: CATEGORY_IMAGE_ASSETS.automotive },
-      { name: 'Rain & Glass Repellent', accent: '#0284C7', imageUrl: CATEGORY_IMAGE_ASSETS.automotive },
-      { name: 'Interior Organizers', accent: '#475569', imageUrl: CATEGORY_IMAGE_ASSETS.automotive },
+      { name: 'Home Accessories', accent: '#0D9488', imageUrl: '/assets/categories/home-essentials/home-accessories.jpg' },
+      { name: 'Home Organizers', accent: '#7C3AED', imageUrl: '/assets/categories/home-essentials/home-organizers.jpg' },
+      { name: 'Home Appliances', accent: '#EA580C', imageUrl: '/assets/categories/home-essentials/home-appliances.jpg' },
+      { name: 'Bathroom Essentials', accent: '#0284C7', imageUrl: '/assets/categories/home-essentials/bathroom-essentials.jpg' },
+      { name: 'Health Accessories', accent: '#16A34A', imageUrl: '/assets/categories/home-essentials/health-accessories.jpg' },
+      { name: 'Travel Accessories', accent: '#FB7701', imageUrl: '/assets/categories/home-essentials/travel-accessories.jpg' },
+      { name: 'Hardware & Tools', accent: '#E11D48', imageUrl: '/assets/categories/home-essentials/hardware-and-tools.jpg' },
+      { name: 'Gardening Tools', accent: '#2563EB', imageUrl: '/assets/categories/home-essentials/gardening-tools.jpg' },
     ],
   },
   {
-    id: 'cat-kids-fashion',
-    name: "Kids' Fashion",
-    imageUrl: CATEGORY_IMAGE_ASSETS.fashion,
+    id: 'cat-bedding',
+    name: 'Bedding',
+    imageUrl: '/assets/categories/bedding/cover.jpg',
     imageLocked: false,
     sortOrder: 12,
     subcategories: [
-      { name: 'Kids Sets & Hoodies', accent: '#EC4899', imageUrl: CATEGORY_IMAGE_ASSETS.fashion },
-      { name: 'School Backpacks', accent: '#2563EB', imageUrl: CATEGORY_IMAGE_ASSETS.bagsLuggage },
-      { name: 'Winter Accessories', accent: '#D97706', imageUrl: CATEGORY_IMAGE_ASSETS.fashion },
+      { name: 'Single Bedsheets', accent: '#7C3AED', imageUrl: '/assets/categories/bedding/single-bedsheets.jpg' },
+      { name: 'Double Bed Sheets', accent: '#EA580C', imageUrl: '/assets/categories/bedding/double-bed-sheets.jpg' },
+      { name: 'Comforter Sets', accent: '#0284C7', imageUrl: '/assets/categories/bedding/comforter-sets.jpg' },
+      { name: 'Razai Sets', accent: '#16A34A', imageUrl: '/assets/categories/bedding/razai-sets.jpg' },
+      { name: 'Bridal Sets', accent: '#FB7701', imageUrl: '/assets/categories/bedding/bridal-sets.jpg' },
+      { name: 'Blankets', accent: '#E11D48', imageUrl: '/assets/categories/bedding/blankets.jpg' },
+      { name: 'Mattress & Covers', accent: '#2563EB', imageUrl: '/assets/categories/bedding/mattress-and-covers.jpg' },
+      { name: 'Bed Pillows', accent: '#0D9488', imageUrl: '/assets/categories/bedding/bed-pillows.jpg' },
+      { name: 'Pillow Covers', accent: '#7C3AED', imageUrl: '/assets/categories/bedding/pillow-covers.jpg' },
+      { name: 'Razai Covers', accent: '#EA580C', imageUrl: '/assets/categories/bedding/razai-covers.jpg' },
+      { name: 'Bedspread', accent: '#0284C7', imageUrl: '/assets/categories/bedding/bedspread.jpg' },
+      { name: 'Fitted Sheets', accent: '#16A34A', imageUrl: '/assets/categories/bedding/fitted-sheets.jpg' },
     ],
   },
   {
-    id: 'cat-baby-maternity',
-    name: 'Baby & Maternity',
-    imageUrl: CATEGORY_IMAGE_ASSETS.baby,
+    id: 'cat-shoes',
+    name: 'Shoes',
+    imageUrl: '/assets/categories/shoes/cover.jpg',
     imageLocked: false,
     sortOrder: 13,
     subcategories: [
-      { name: 'Baby Care Organizers', accent: '#F43F5E', imageUrl: CATEGORY_IMAGE_ASSETS.baby },
-      { name: 'Safety Corner Guards', accent: '#0EA5E9', imageUrl: CATEGORY_IMAGE_ASSETS.baby },
-      { name: 'Feeding Essentials', accent: '#10B981', imageUrl: CATEGORY_IMAGE_ASSETS.baby },
+      { name: 'Women\'s Khussa', accent: '#EA580C', imageUrl: '/assets/categories/shoes/womens-khussa.jpg' },
+      { name: 'Women\'s Flats', accent: '#0284C7', imageUrl: '/assets/categories/shoes/womens-flats.jpg' },
+      { name: 'Women\' Sandals', accent: '#16A34A', imageUrl: '/assets/categories/shoes/women-sandals.jpg' },
+      { name: 'Women\'s Pumps', accent: '#FB7701', imageUrl: '/assets/categories/shoes/womens-pumps.jpg' },
+      { name: 'Women\'s Heels', accent: '#E11D48', imageUrl: '/assets/categories/shoes/womens-heels.jpg' },
+      { name: 'Men\'s Shoes', accent: '#2563EB', imageUrl: '/assets/categories/shoes/mens-shoes.jpg' },
+      { name: 'Men\'s Slippers', accent: '#0D9488', imageUrl: '/assets/categories/shoes/mens-slippers.jpg' },
+      { name: 'Men\'s Sandals', accent: '#7C3AED', imageUrl: '/assets/categories/shoes/mens-sandals.jpg' },
+      { name: 'Men\'s Joggers', accent: '#EA580C', imageUrl: '/assets/categories/shoes/mens-joggers.jpg' },
+      { name: 'Women\'s Joggers', accent: '#0284C7', imageUrl: '/assets/categories/shoes/womens-joggers.jpg' },
+      { name: 'Shoes Accessories', accent: '#16A34A', imageUrl: '/assets/categories/shoes/shoes-accessories.jpg' },
+      { name: 'Men\'s Chappals', accent: '#FB7701', imageUrl: '/assets/categories/shoes/mens-chappals.jpg' },
+      { name: 'Men\'s Boots', accent: '#E11D48', imageUrl: '/assets/categories/shoes/mens-boots.jpg' },
+      { name: 'Women\'s Boots', accent: '#2563EB', imageUrl: '/assets/categories/shoes/womens-boots.jpg' },
     ],
   },
   {
-    id: 'cat-bags-luggage',
-    name: 'Bags & Luggage',
-    imageUrl: CATEGORY_IMAGE_ASSETS.bagsLuggage,
+    id: 'cat-festive-collection',
+    name: 'Festive Collection',
+    imageUrl: '/assets/categories/festive-collection/cover.jpg',
     imageLocked: false,
     sortOrder: 14,
     subcategories: [
-      { name: 'Travel Organizers', accent: '#0284C7', imageUrl: CATEGORY_IMAGE_ASSETS.bagsLuggage },
-      { name: 'Shoe Storage Bags', accent: '#EAB308', imageUrl: CATEGORY_IMAGE_ASSETS.bagsShoes },
-      { name: 'Laptop Backpacks', accent: '#1E293B', imageUrl: CATEGORY_IMAGE_ASSETS.bagsLuggage },
+      { name: 'Nikkah Dupatta', accent: '#0284C7', imageUrl: '/assets/categories/festive-collection/nikkah-dupatta.jpg' },
+      { name: 'Fancy Stitched', accent: '#16A34A', imageUrl: '/assets/categories/festive-collection/fancy-stitched.jpg' },
+      { name: '3 Piece Unstitched', accent: '#FB7701', imageUrl: '/assets/categories/festive-collection/3-piece-unstitched.jpg' },
+      { name: '2 Piece Stitched', accent: '#E11D48', imageUrl: '/assets/categories/festive-collection/2-piece-stitched.jpg' },
+      { name: '3 Piece Stitched', accent: '#2563EB', imageUrl: '/assets/categories/festive-collection/3-piece-stitched.jpg' },
     ],
   },
   {
-    id: 'cat-patio-garden',
-    name: 'Patio, Lawn & Garden',
-    imageUrl: CATEGORY_IMAGE_ASSETS.patio,
+    id: 'cat-home-decor',
+    name: 'Home Decor',
+    imageUrl: '/assets/categories/home-decor/cover.jpg',
     imageLocked: false,
     sortOrder: 15,
     subcategories: [
-      { name: 'Solar Wall Lights', accent: '#EAB308', imageUrl: CATEGORY_IMAGE_ASSETS.patio },
-      { name: 'Garden Hose & Tools', accent: '#16A34A', imageUrl: CATEGORY_IMAGE_ASSETS.patio },
-      { name: 'Outdoor Seating', accent: '#D97706', imageUrl: CATEGORY_IMAGE_ASSETS.furniture },
+      { name: 'Wall Clocks', accent: '#16A34A', imageUrl: '/assets/categories/home-decor/wall-clocks.jpg' },
+      { name: 'Decoration', accent: '#FB7701', imageUrl: '/assets/categories/home-decor/decoration.jpg' },
+      { name: 'Wall Decor', accent: '#E11D48', imageUrl: '/assets/categories/home-decor/wall-decor.jpg' },
+      { name: 'Rugs & Carpets', accent: '#2563EB', imageUrl: '/assets/categories/home-decor/rugs-and-carpets.jpg' },
+      { name: 'Decor Lights', accent: '#0D9488', imageUrl: '/assets/categories/home-decor/decor-lights.jpg' },
+      { name: 'Artificial Plants & Flowers', accent: '#7C3AED', imageUrl: '/assets/categories/home-decor/artificial-plants-and-flowers.jpg' },
     ],
   },
   {
-    id: 'cat-arts-crafts',
-    name: 'Arts, Crafts & Sewing',
-    imageUrl: CATEGORY_IMAGE_ASSETS.artsOffice,
+    id: 'cat-islamic-accessories',
+    name: 'Islamic Accessories',
+    imageUrl: '/assets/categories/islamic-accessories/cover.jpg',
     imageLocked: false,
     sortOrder: 16,
     subcategories: [
-      { name: 'DIY Kits & Adhesives', accent: '#EA580C', imageUrl: CATEGORY_IMAGE_ASSETS.artsOffice },
-      { name: 'Sewing Organizers', accent: '#DB2777', imageUrl: CATEGORY_IMAGE_ASSETS.artsOffice },
+      { name: 'Prayer Mats', accent: '#FB7701', imageUrl: '/assets/categories/islamic-accessories/prayer-mats.jpg' },
+      { name: 'Tasbeeh', accent: '#E11D48', imageUrl: '/assets/categories/islamic-accessories/tasbeeh.jpg' },
+      { name: 'Caps', accent: '#2563EB', imageUrl: '/assets/categories/islamic-accessories/caps.jpg' },
+      { name: 'Abaya', accent: '#0D9488', imageUrl: '/assets/categories/islamic-accessories/abaya.jpg' },
+      { name: 'Scarf', accent: '#7C3AED', imageUrl: '/assets/categories/islamic-accessories/scarf.jpg' },
+      { name: 'Umrah Accessories', accent: '#EA580C', imageUrl: '/assets/categories/islamic-accessories/umrah-accessories.jpg' },
+    ],
+  },
+  {
+    id: 'cat-mother-and-baby',
+    name: 'Mother & Baby',
+    imageUrl: '/assets/categories/mother-and-baby/cover.jpg',
+    imageLocked: false,
+    sortOrder: 17,
+    subcategories: [
+      { name: 'Baby Bags', accent: '#E11D48', imageUrl: '/assets/categories/mother-and-baby/baby-bags.jpg' },
+      { name: 'Feeder & Pacifier', accent: '#2563EB', imageUrl: '/assets/categories/mother-and-baby/feeder-and-pacifier.jpg' },
+      { name: 'Baby Accessories', accent: '#0D9488', imageUrl: '/assets/categories/mother-and-baby/baby-accessories.jpg' },
+      { name: 'Baby Toys', accent: '#7C3AED', imageUrl: '/assets/categories/mother-and-baby/baby-toys.jpg' },
+      { name: 'Baby Shoes', accent: '#EA580C', imageUrl: '/assets/categories/mother-and-baby/baby-shoes.jpg' },
+      { name: 'Baby Health', accent: '#0284C7', imageUrl: '/assets/categories/mother-and-baby/baby-health.jpg' },
+      { name: 'Diapers', accent: '#16A34A', imageUrl: '/assets/categories/mother-and-baby/diapers.jpg' },
+      { name: 'Baby Clothes', accent: '#FB7701', imageUrl: '/assets/categories/mother-and-baby/baby-clothes.jpg' },
+      { name: 'Baby Care', accent: '#E11D48', imageUrl: '/assets/categories/mother-and-baby/baby-care.jpg' },
+    ],
+  },
+  {
+    id: 'cat-women-undergarments',
+    name: 'Women Undergarments',
+    imageUrl: '/assets/categories/women-undergarments/cover.jpg',
+    imageLocked: false,
+    sortOrder: 18,
+    subcategories: [
+      { name: 'Bras', accent: '#2563EB', imageUrl: '/assets/categories/women-undergarments/bras.jpg' },
+      { name: 'Bra Sets', accent: '#0D9488', imageUrl: '/assets/categories/women-undergarments/bra-sets.jpg' },
+      { name: 'Panties', accent: '#7C3AED', imageUrl: '/assets/categories/women-undergarments/panties.jpg' },
+      { name: 'Lingerie', accent: '#EA580C', imageUrl: '/assets/categories/women-undergarments/lingerie.jpg' },
+      { name: 'Women\'s Thermals', accent: '#0284C7', imageUrl: '/assets/categories/women-undergarments/womens-thermals.jpg' },
+      { name: 'Camisoles', accent: '#16A34A', imageUrl: '/assets/categories/women-undergarments/camisoles.jpg' },
+      { name: 'Undergarment Accessories', accent: '#FB7701', imageUrl: '/assets/categories/women-undergarments/undergarment-accessories.jpg' },
+    ],
+  },
+  {
+    id: 'cat-mens-undergarments',
+    name: 'Men\'s Undergarments',
+    imageUrl: '/assets/categories/mens-undergarments/cover.jpg',
+    imageLocked: false,
+    sortOrder: 19,
+    subcategories: [
+      { name: 'Undershirts', accent: '#0D9488', imageUrl: '/assets/categories/mens-undergarments/undershirts.jpg' },
+      { name: 'Men\'s Underwear', accent: '#7C3AED', imageUrl: '/assets/categories/mens-undergarments/mens-underwear.jpg' },
+      { name: 'Men\'s Thermals', accent: '#EA580C', imageUrl: '/assets/categories/mens-undergarments/mens-thermals.jpg' },
+    ],
+  },
+  {
+    id: 'cat-books-and-stationery',
+    name: 'Books & Stationery',
+    imageUrl: '/assets/categories/books-and-stationery/cover.jpg',
+    imageLocked: false,
+    sortOrder: 20,
+    subcategories: [
+      { name: 'Autobiography', accent: '#7C3AED', imageUrl: '/assets/categories/books-and-stationery/autobiography.jpg' },
+      { name: 'Biography', accent: '#EA580C', imageUrl: '/assets/categories/books-and-stationery/biography.jpg' },
+      { name: 'Fiction Books', accent: '#0284C7', imageUrl: '/assets/categories/books-and-stationery/fiction-books.jpg' },
+      { name: 'Kid\'s Books', accent: '#16A34A', imageUrl: '/assets/categories/books-and-stationery/kids-books.jpg' },
+      { name: 'Learning Books', accent: '#FB7701', imageUrl: '/assets/categories/books-and-stationery/learning-books.jpg' },
+      { name: 'Non-Fiction Books', accent: '#E11D48', imageUrl: '/assets/categories/books-and-stationery/non-fiction-books.jpg' },
+      { name: 'Novels', accent: '#2563EB', imageUrl: '/assets/categories/books-and-stationery/novels.jpg' },
+      { name: 'Poetry Books', accent: '#0D9488', imageUrl: '/assets/categories/books-and-stationery/poetry-books.jpg' },
+      { name: 'Political & History Books', accent: '#7C3AED', imageUrl: '/assets/categories/books-and-stationery/political-and-history-books.jpg' },
+      { name: 'Self-Help Learning Books', accent: '#EA580C', imageUrl: '/assets/categories/books-and-stationery/self-help-learning-books.jpg' },
+      { name: 'Stationery', accent: '#0284C7', imageUrl: '/assets/categories/books-and-stationery/stationery.jpg' },
+      { name: 'Office Supplies', accent: '#16A34A', imageUrl: '/assets/categories/books-and-stationery/office-supplies.jpg' },
+      { name: 'Party Supplies', accent: '#FB7701', imageUrl: '/assets/categories/books-and-stationery/party-supplies.jpg' },
+      { name: 'School Bags', accent: '#E11D48', imageUrl: '/assets/categories/books-and-stationery/school-bags.jpg' },
+    ],
+  },
+  {
+    id: 'cat-electronic-accessories',
+    name: 'Electronic Accessories',
+    imageUrl: '/assets/categories/electronic-accessories/cover.jpg',
+    imageLocked: false,
+    sortOrder: 21,
+    subcategories: [
+      { name: 'Headphones & Headsets', accent: '#EA580C', imageUrl: '/assets/categories/electronic-accessories/headphones-and-headsets.jpg' },
+      { name: 'Smart Watches', accent: '#0284C7', imageUrl: '/assets/categories/electronic-accessories/smart-watches.jpg' },
+      { name: 'Speakers', accent: '#16A34A', imageUrl: '/assets/categories/electronic-accessories/speakers.jpg' },
+      { name: 'Chargers & Cables', accent: '#FB7701', imageUrl: '/assets/categories/electronic-accessories/chargers-and-cables.jpg' },
+      { name: 'Power Banks', accent: '#E11D48', imageUrl: '/assets/categories/electronic-accessories/power-banks.jpg' },
+      { name: 'Ring Lights', accent: '#2563EB', imageUrl: '/assets/categories/electronic-accessories/ring-lights.jpg' },
+      { name: 'Tripods & Stands', accent: '#0D9488', imageUrl: '/assets/categories/electronic-accessories/tripods-and-stands.jpg' },
+      { name: 'Mobile Accessories', accent: '#7C3AED', imageUrl: '/assets/categories/electronic-accessories/mobile-accessories.jpg' },
+      { name: 'Computer Accessories', accent: '#EA580C', imageUrl: '/assets/categories/electronic-accessories/computer-accessories.jpg' },
+      { name: 'Mobile Cover', accent: '#0284C7', imageUrl: '/assets/categories/electronic-accessories/mobile-cover.jpg' },
+      { name: 'Handsfree', accent: '#16A34A', imageUrl: '/assets/categories/electronic-accessories/handsfree.jpg' },
+    ],
+  },
+  {
+    id: 'cat-perfumes',
+    name: 'Perfumes',
+    imageUrl: '/assets/categories/perfumes/cover.jpg',
+    imageLocked: false,
+    sortOrder: 22,
+    subcategories: [
+      { name: 'Women\'s Perfumes', accent: '#0284C7', imageUrl: '/assets/categories/perfumes/womens-perfumes.jpg' },
+      { name: 'Men\'s Perfumes', accent: '#16A34A', imageUrl: '/assets/categories/perfumes/mens-perfumes.jpg' },
+      { name: 'Perfume Oil', accent: '#FB7701', imageUrl: '/assets/categories/perfumes/perfume-oil.jpg' },
+      { name: 'Unisex Perfumes', accent: '#E11D48', imageUrl: '/assets/categories/perfumes/unisex-perfumes.jpg' },
+    ],
+  },
+  {
+    id: 'cat-mens-shawls',
+    name: 'Men\'s Shawls',
+    imageUrl: '/assets/categories/mens-shawls/cover.jpg',
+    imageLocked: false,
+    sortOrder: 23,
+    subcategories: [
+      { name: 'Wool Shawls', accent: '#16A34A', imageUrl: '/assets/categories/mens-shawls/wool-shawls.jpg' },
+      { name: 'Velvet Shawls', accent: '#FB7701', imageUrl: '/assets/categories/mens-shawls/velvet-shawls.jpg' },
+    ],
+  },
+  {
+    id: 'cat-womens-shawls',
+    name: 'Women\'s Shawls',
+    imageUrl: '/assets/categories/womens-shawls/cover.jpg',
+    imageLocked: false,
+    sortOrder: 24,
+    subcategories: [
+      { name: 'Pashmina Shawls', accent: '#FB7701', imageUrl: '/assets/categories/womens-shawls/pashmina-shawls.jpg' },
+      { name: 'Cashmere Shawls', accent: '#E11D48', imageUrl: '/assets/categories/womens-shawls/cashmere-shawls.jpg' },
+      { name: 'Cape Shawls', accent: '#2563EB', imageUrl: '/assets/categories/womens-shawls/cape-shawls.jpg' },
+      { name: 'Lawn Shawls', accent: '#0D9488', imageUrl: '/assets/categories/womens-shawls/lawn-shawls.jpg' },
+      { name: 'Woolen Shawls', accent: '#7C3AED', imageUrl: '/assets/categories/womens-shawls/woolen-shawls.jpg' },
+      { name: 'Linen Shawls', accent: '#EA580C', imageUrl: '/assets/categories/womens-shawls/linen-shawls.jpg' },
+      { name: 'Swiss Shawls', accent: '#0284C7', imageUrl: '/assets/categories/womens-shawls/swiss-shawls.jpg' },
+      { name: 'Velvet Shawls', accent: '#16A34A', imageUrl: '/assets/categories/womens-shawls/velvet-shawls.jpg' },
+    ],
+  },
+  {
+    id: 'cat-bags',
+    name: 'Bags',
+    imageUrl: '/assets/categories/bags/cover.jpg',
+    imageLocked: false,
+    sortOrder: 25,
+    subcategories: [
+      { name: 'Travel Bags', accent: '#E11D48', imageUrl: '/assets/categories/bags/travel-bags.jpg' },
+      { name: 'Duffel Bags', accent: '#2563EB', imageUrl: '/assets/categories/bags/duffel-bags.jpg' },
+      { name: 'Crossbody Bags', accent: '#0D9488', imageUrl: '/assets/categories/bags/crossbody-bags.jpg' },
+      { name: 'Laptop Bags', accent: '#7C3AED', imageUrl: '/assets/categories/bags/laptop-bags.jpg' },
+    ],
+  },
+  {
+    id: 'cat-home-linen',
+    name: 'Home Linen',
+    imageUrl: '/assets/categories/home-linen/cover.jpg',
+    imageLocked: false,
+    sortOrder: 26,
+    subcategories: [
+      { name: 'Sofa Covers', accent: '#2563EB', imageUrl: '/assets/categories/home-linen/sofa-covers.jpg' },
+      { name: 'Towels', accent: '#0D9488', imageUrl: '/assets/categories/home-linen/towels.jpg' },
+      { name: 'Covers', accent: '#7C3AED', imageUrl: '/assets/categories/home-linen/covers.jpg' },
+      { name: 'Curtains', accent: '#EA580C', imageUrl: '/assets/categories/home-linen/curtains.jpg' },
+      { name: 'Cushion Covers', accent: '#0284C7', imageUrl: '/assets/categories/home-linen/cushion-covers.jpg' },
+      { name: 'Roti Covers', accent: '#16A34A', imageUrl: '/assets/categories/home-linen/roti-covers.jpg' },
+      { name: 'Kitchen & Table Linen', accent: '#FB7701', imageUrl: '/assets/categories/home-linen/kitchen-and-table-linen.jpg' },
+    ],
+  },
+  {
+    id: 'cat-auto-and-bike-accessories',
+    name: 'Auto & Bike Accessories',
+    imageUrl: '/assets/categories/auto-and-bike-accessories/cover.jpg',
+    imageLocked: false,
+    sortOrder: 27,
+    subcategories: [
+      { name: 'Car Accessories', accent: '#0D9488', imageUrl: '/assets/categories/auto-and-bike-accessories/car-accessories.jpg' },
+      { name: 'Bike Accessories', accent: '#7C3AED', imageUrl: '/assets/categories/auto-and-bike-accessories/bike-accessories.jpg' },
+      { name: 'Bi-Cycle Accessories', accent: '#EA580C', imageUrl: '/assets/categories/auto-and-bike-accessories/bi-cycle-accessories.jpg' },
+    ],
+  },
+  {
+    id: 'cat-fitness',
+    name: 'Fitness',
+    imageUrl: '/assets/categories/fitness/cover.jpg',
+    imageLocked: false,
+    sortOrder: 28,
+    subcategories: [
+      { name: 'Gym', accent: '#7C3AED', imageUrl: '/assets/categories/fitness/gym.jpg' },
+      { name: 'Sports', accent: '#EA580C', imageUrl: '/assets/categories/fitness/sports.jpg' },
     ],
   },
   {
     id: 'cat-electronics',
     name: 'Electronics',
-    imageUrl: CATEGORY_IMAGE_ASSETS.electronicsMain,
+    imageUrl: '/assets/categories/electronics/cover.jpg',
     imageLocked: false,
-    sortOrder: 17,
+    sortOrder: 29,
     subcategories: [
-      { name: 'Mini Projectors', accent: '#2563EB', imageUrl: CATEGORY_IMAGE_ASSETS.electronics },
-      { name: '65W GaN Charging Hubs', accent: '#0D9488', imageUrl: CATEGORY_IMAGE_ASSETS.electronicsMain },
-      { name: 'Bluetooth Audio', accent: '#4F46E5', imageUrl: CATEGORY_IMAGE_ASSETS.electronicsMain },
+      { name: 'Lights', accent: '#EA580C', imageUrl: '/assets/categories/electronics/lights.jpg' },
+      { name: 'Electrical Power Accessories', accent: '#0284C7', imageUrl: '/assets/categories/electronics/electrical-power-accessories.jpg' },
+      { name: 'Cameras & Accessories', accent: '#16A34A', imageUrl: '/assets/categories/electronics/cameras-and-accessories.jpg' },
+      { name: 'Massager', accent: '#FB7701', imageUrl: '/assets/categories/electronics/massager.jpg' },
+      { name: 'Mobile Phones', accent: '#E11D48', imageUrl: '/assets/categories/electronics/mobile-phones.jpg' },
     ],
   },
   {
-    id: 'cat-tools-home',
-    name: 'Tools & Home Improvement',
-    imageUrl: CATEGORY_IMAGE_ASSETS.toolsAuto,
+    id: 'cat-other',
+    name: 'Other',
+    imageUrl: '/assets/categories/other/cover.jpg',
     imageLocked: false,
-    sortOrder: 18,
+    sortOrder: 30,
     subcategories: [
-      { name: 'Lighting & Ceiling Fans', accent: '#F59E0B', imageUrl: CATEGORY_IMAGE_ASSETS.electronics },
-      { name: 'Holiday Lighting', accent: '#E11D48', imageUrl: CATEGORY_IMAGE_ASSETS.patio },
-      { name: 'Building Supplies', accent: '#64748B', imageUrl: CATEGORY_IMAGE_ASSETS.toolsAuto },
-      { name: 'Hardware & Adhesives', accent: '#DC2626', imageUrl: CATEGORY_IMAGE_ASSETS.toolsAuto },
-      { name: 'Outdoor Lighting', accent: '#EAB308', imageUrl: CATEGORY_IMAGE_ASSETS.patio },
-      { name: 'Flashlights', accent: '#0284C7', imageUrl: CATEGORY_IMAGE_ASSETS.toolsAuto },
-      { name: 'Bath Fixtures', accent: '#06B6D4', imageUrl: CATEGORY_IMAGE_ASSETS.cleaningHome },
-      { name: 'Hand Tools & Wrenches', accent: '#475569', imageUrl: CATEGORY_IMAGE_ASSETS.toolsAuto },
-    ],
-  },
-  {
-    id: 'cat-appliances',
-    name: 'Appliances',
-    imageUrl: CATEGORY_IMAGE_ASSETS.kitchenAppliances,
-    imageLocked: false,
-    sortOrder: 19,
-    subcategories: [
-      { name: 'Fans & Air Conditioners', accent: '#0284C7', imageUrl: CATEGORY_IMAGE_ASSETS.electronicsMain },
-      { name: 'Hair Care Electronics', accent: '#DB2777', imageUrl: CATEGORY_IMAGE_ASSETS.beauty },
-      { name: 'Electric Massagers', accent: '#7C3AED', imageUrl: CATEGORY_IMAGE_ASSETS.healthHousehold },
-      { name: 'Kitchen Appliances', accent: '#F97316', imageUrl: CATEGORY_IMAGE_ASSETS.kitchenAppliances },
-      { name: 'Vacuums & Floor Care', accent: '#334155', imageUrl: CATEGORY_IMAGE_ASSETS.cleaningHome },
-      { name: 'Laundry Supplies', accent: '#EAB308', imageUrl: CATEGORY_IMAGE_ASSETS.bagsShoes },
-      { name: 'Juicers & Food Processors', accent: '#FB7701', imageUrl: CATEGORY_IMAGE_ASSETS.kitchenAppliances },
-      { name: 'Oral Care Electronics', accent: '#0EA5E9', imageUrl: CATEGORY_IMAGE_ASSETS.healthHousehold },
-    ],
-  },
-  {
-    id: 'cat-office-school',
-    name: 'Office & School Supplies',
-    imageUrl: CATEGORY_IMAGE_ASSETS.artsOffice,
-    imageLocked: false,
-    sortOrder: 20,
-    subcategories: [
-      { name: 'Personalized Products', accent: '#6366F1', imageUrl: CATEGORY_IMAGE_ASSETS.artsOffice },
-      { name: 'Office & School Supplies', accent: '#4F46E5', imageUrl: CATEGORY_IMAGE_ASSETS.artsOffice },
-      { name: 'Office Electronics', accent: '#1E293B', imageUrl: CATEGORY_IMAGE_ASSETS.electronicsMain },
-      { name: 'Writing Supplies', accent: '#0284C7', imageUrl: CATEGORY_IMAGE_ASSETS.artsOffice },
-      { name: 'Storage & Organization', accent: '#059669', imageUrl: CATEGORY_IMAGE_ASSETS.beauty },
-      { name: 'Desk Accessories', accent: '#D97706', imageUrl: CATEGORY_IMAGE_ASSETS.artsOffice },
-    ],
-  },
-  {
-    id: 'cat-health-household',
-    name: 'Health & Household',
-    imageUrl: CATEGORY_IMAGE_ASSETS.healthHousehold,
-    imageLocked: false,
-    sortOrder: 21,
-    subcategories: [
-      { name: 'Beauty & Organizers', accent: '#EC4899', imageUrl: CATEGORY_IMAGE_ASSETS.beauty },
-      { name: 'Household & Cleaning', accent: '#16A34A', imageUrl: CATEGORY_IMAGE_ASSETS.cleaningHome },
-      { name: 'Oral Care Products', accent: '#06B6D4', imageUrl: CATEGORY_IMAGE_ASSETS.healthHousehold },
-      { name: 'Neck & Sleep Comfort', accent: '#6366F1', imageUrl: CATEGORY_IMAGE_ASSETS.healthHousehold },
-      { name: 'Electric Massagers', accent: '#7C3AED', imageUrl: CATEGORY_IMAGE_ASSETS.healthHousehold },
-      { name: 'Foot Health & Rollers', accent: '#D97706', imageUrl: CATEGORY_IMAGE_ASSETS.sports },
-    ],
-  },
-  {
-    id: 'cat-pet-supplies',
-    name: 'Pet Supplies',
-    imageUrl: CATEGORY_IMAGE_ASSETS.pets,
-    imageLocked: false,
-    sortOrder: 22,
-    subcategories: [
-      { name: 'Pet Beds & Bedding', accent: '#B45309', imageUrl: CATEGORY_IMAGE_ASSETS.pets },
-      { name: 'Pet Cleaning & Grooming', accent: '#0D9488', imageUrl: CATEGORY_IMAGE_ASSETS.pets },
-      { name: 'Bowls & Feeders', accent: '#EA580C', imageUrl: CATEGORY_IMAGE_ASSETS.pets },
-      { name: 'Collars & Harnesses', accent: '#7C3AED', imageUrl: CATEGORY_IMAGE_ASSETS.pets },
-    ],
-  },
-  {
-    id: 'cat-cell-phones',
-    name: 'Cell Phones & Accessories',
-    imageUrl: CATEGORY_IMAGE_ASSETS.phones,
-    imageLocked: false,
-    sortOrder: 23,
-    subcategories: [
-      { name: 'Screen Protectors', accent: '#1E293B', imageUrl: CATEGORY_IMAGE_ASSETS.phones },
-      { name: 'Cases & Holsters', accent: '#EA580C', imageUrl: CATEGORY_IMAGE_ASSETS.phones },
-      { name: 'Chargers & GaN Hubs', accent: '#0D9488', imageUrl: CATEGORY_IMAGE_ASSETS.electronicsMain },
-      { name: 'Cables & Adapters', accent: '#4338CA', imageUrl: CATEGORY_IMAGE_ASSETS.phones },
-      { name: 'Power Banks', accent: '#15803D', imageUrl: CATEGORY_IMAGE_ASSETS.electronicsMain },
-      { name: 'Phone Stands', accent: '#64748B', imageUrl: CATEGORY_IMAGE_ASSETS.phones },
-      { name: 'Wireless Chargers', accent: '#2563EB', imageUrl: CATEGORY_IMAGE_ASSETS.phones },
-    ],
-  },
-  {
-    id: 'cat-smart-home',
-    name: 'Smart Home',
-    imageUrl: CATEGORY_IMAGE_ASSETS.electronics,
-    imageLocked: false,
-    sortOrder: 24,
-    subcategories: [
-      { name: 'Smartwatch & Accessories', accent: '#0F172A', imageUrl: CATEGORY_IMAGE_ASSETS.electronicsMain },
-      { name: 'Smart Lighting', accent: '#F59E0B', imageUrl: CATEGORY_IMAGE_ASSETS.electronics },
-      { name: 'Security & Surveillance', accent: '#DC2626', imageUrl: CATEGORY_IMAGE_ASSETS.electronics },
-      { name: 'Smart Devices & Projectors', accent: '#2563EB', imageUrl: CATEGORY_IMAGE_ASSETS.electronics },
-      { name: 'Home Entertainment', accent: '#7C3AED', imageUrl: CATEGORY_IMAGE_ASSETS.electronics },
-      { name: 'WiFi & Networking', accent: '#0284C7', imageUrl: CATEGORY_IMAGE_ASSETS.electronicsMain },
-      { name: 'Smart Doorbells & Locks', accent: '#059669', imageUrl: CATEGORY_IMAGE_ASSETS.phones },
-      { name: 'Plugs & Outlets', accent: '#475569', imageUrl: CATEGORY_IMAGE_ASSETS.phones },
-    ],
-  },
-  {
-    id: 'cat-musical',
-    name: 'Musical Instruments',
-    imageUrl: CATEGORY_IMAGE_ASSETS.music,
-    imageLocked: false,
-    sortOrder: 25,
-    subcategories: [
-      { name: 'Mini Microphones', accent: '#0F172A', imageUrl: CATEGORY_IMAGE_ASSETS.music },
-      { name: 'Guitar & Studio Gear', accent: '#EA580C', imageUrl: CATEGORY_IMAGE_ASSETS.music },
-    ],
-  },
-  {
-    id: 'cat-food-grocery',
-    name: 'Food & Grocery',
-    imageUrl: CATEGORY_IMAGE_ASSETS.foodGrocery,
-    imageLocked: false,
-    sortOrder: 26,
-    subcategories: [
-      { name: 'Kitchen Seasoning Bags', accent: '#16A34A', imageUrl: CATEGORY_IMAGE_ASSETS.foodGrocery },
-      { name: 'Tea & Coffee Accessories', accent: '#78350F', imageUrl: CATEGORY_IMAGE_ASSETS.foodGrocery },
-    ],
-  },
-  {
-    id: 'cat-furniture',
-    name: 'Furniture',
-    imageUrl: CATEGORY_IMAGE_ASSETS.furniture,
-    imageLocked: false,
-    sortOrder: 27,
-    subcategories: [
-      { name: 'Living Room Furniture', accent: '#D97706', imageUrl: CATEGORY_IMAGE_ASSETS.furniture },
-      { name: 'Patio Furniture', accent: '#059669', imageUrl: CATEGORY_IMAGE_ASSETS.patio },
-      { name: 'Bedroom Furniture', accent: '#4F46E5', imageUrl: CATEGORY_IMAGE_ASSETS.furniture },
-      { name: 'Kitchen & Dining Furniture', accent: '#EA580C', imageUrl: CATEGORY_IMAGE_ASSETS.kitchenAppliances },
-      { name: 'Home Office Furniture', accent: '#334155', imageUrl: CATEGORY_IMAGE_ASSETS.artsOffice },
-      { name: "Kids' & Baby Furniture", accent: '#EC4899', imageUrl: CATEGORY_IMAGE_ASSETS.baby },
-      { name: 'Bathroom Furniture', accent: '#06B6D4', imageUrl: CATEGORY_IMAGE_ASSETS.beauty },
+      { name: 'Gift Items', accent: '#0284C7', imageUrl: '/assets/categories/other/gift-items.jpg' },
     ],
   },
 ];
@@ -862,18 +620,20 @@ export const MEGA_CATEGORIES: CategoryGroup[] = [
 export const QUICK_FILTER_TABS = [
   { label: 'Recommended', tag: '' },
   { label: 'Best-Selling', tag: 'hot' },
-  { label: 'Holiday Gift Deals', tag: 'gift' },
-  { label: 'Free Shipping', tag: 'cod' },
-  { label: 'Cyber Deals', tag: 'deal' },
-  { label: 'Home & Kitchen', tag: '' },
-  { label: 'Smart Home', tag: '' },
-  { label: 'Appliances', tag: '' },
-  { label: 'Furniture', tag: '' },
-  { label: 'Cell Phones & Accessories', tag: '' },
-  { label: 'Health & Household', tag: '' },
-  { label: 'Tools & Home Improvement', tag: '' },
-  { label: "Men's Shoes", tag: '' },
-  { label: 'Sports & Outdoors', tag: '' },
+  { label: '5-Star Rated', tag: 'star' },
+  { label: 'New In', tag: 'new' },
+  { label: 'Cosmetics', tag: '' },
+  { label: 'Women\'s Stitched', tag: '' },
+  { label: 'Women\'s Unstitched', tag: '' },
+  { label: 'Men\'s Stitched', tag: '' },
+  { label: 'Men\'s Unstitched', tag: '' },
+  { label: 'Electronic Accessories', tag: '' },
+  { label: 'Kitchenware', tag: '' },
+  { label: 'Home Essentials', tag: '' },
+  { label: 'Shoes', tag: '' },
+  { label: 'Jewellery', tag: '' },
+  { label: 'Home Decor', tag: '' },
+  { label: 'Bags', tag: '' },
 ];
 
 export const PAKISTAN_CITIES = [

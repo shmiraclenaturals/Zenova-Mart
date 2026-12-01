@@ -11,8 +11,6 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
-  Flame,
-  Gift,
   Headphones,
   Home,
   LayoutGrid,
@@ -21,8 +19,6 @@ import {
   ShieldCheck,
   ShoppingCart,
   SlidersHorizontal,
-  Sparkles,
-  Tag,
   Truck,
   User as UserIcon,
   Zap,
@@ -39,9 +35,9 @@ import { ShareModal } from './components/ShareModal';
 import { SocialLinksRow } from './components/SocialLinksRow';
 import { SupportModal } from './components/SupportModal';
 import {
-  CATEGORY_IMAGE_ASSETS,
   getCategoryDefaultImage,
   INITIAL_SEED_PRODUCTS,
+  LEGACY_SEED_CATEGORY_IDS,
   MEGA_CATEGORIES,
   QUICK_FILTER_TABS,
 } from './data/catalog';
@@ -95,6 +91,8 @@ function ZenovaMartApp() {
   });
   const [activeTab, setActiveTab] = useState('Recommended');
   const [selectedSubcategory, setSelectedSubcategory] = useState<string | null>(null);
+  const [sortBy, setSortBy] = useState<'relevance' | 'best_selling' | 'price_asc' | 'price_desc'>('relevance');
+  const [catDirectoryExpanded, setCatDirectoryExpanded] = useState(false);
   const [visibleLimit, setVisibleLimit] = useState(25);
 
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
@@ -252,7 +250,7 @@ function ZenovaMartApp() {
     });
 
     const extraCustom = liveCategories
-      .filter((c) => !usedLiveIds.has(c.id))
+      .filter((c) => !usedLiveIds.has(c.id) && !LEGACY_SEED_CATEGORY_IDS.has(c.id))
       .map((c) => ({
         id: c.id,
         name: c.name,
@@ -414,7 +412,49 @@ function ZenovaMartApp() {
     }
   }, [selectedProduct, viewMode, storeConfig.brandName]);
 
+  const activeCategoryGroup = useMemo(
+    () =>
+      mergedCategories.find(
+        (c) => c.name.trim().toLowerCase() === activeTab.trim().toLowerCase()
+      ) || null,
+    [mergedCategories, activeTab]
+  );
+
   const filteredProducts = useMemo(() => {
+    const CATEGORY_ALIAS_MAP: Record<string, string[]> = {
+      cosmetics: ['beauty & personal care', 'health & household'],
+      "women's unstitched": ["women's clothing", "women's curve clothing"],
+      "women's stitched": ["women's clothing", "women's curve clothing"],
+      "men's unstitched": ["men's clothing"],
+      'kids clothing': ["kids' fashion", "women's clothing"],
+      "women's handbags": ['bags & luggage'],
+      "men's stitched": ["men's clothing"],
+      'kids accessories': ['toys & games', "kids' fashion", 'bags & luggage'],
+      jewellery: ['jewelry & accessories'],
+      kitchenware: ['home & kitchen', 'appliances', 'food & grocery'],
+      'fashion accessories': ['jewelry & accessories', "men's clothing", "women's clothing"],
+      'home essentials': ['home & kitchen', 'health & household', 'tools & home improvement', 'appliances'],
+      bedding: ['furniture', 'home & kitchen'],
+      shoes: ["men's shoes", "women's shoes", 'home & kitchen'],
+      'festive collection': ["women's clothing", 'jewelry & accessories'],
+      'home decor': ['home & kitchen', 'patio, lawn & garden', 'furniture', 'smart home', 'tools & home improvement'],
+      'islamic accessories': ["women's clothing", 'home & kitchen'],
+      'mother & baby': ['baby & maternity', 'health & household'],
+      'women undergarments': ["women's clothing", 'health & household'],
+      "men's undergarments": ["men's clothing"],
+      'books & stationery': ['office & school supplies', 'arts, crafts & sewing'],
+      'electronic accessories': ['cell phones & accessories', 'smart home', 'electronics', 'musical instruments'],
+      perfumes: ['beauty & personal care'],
+      "men's shawls": ["men's clothing"],
+      "women's shawls": ["women's clothing"],
+      bags: ['bags & luggage', 'home & kitchen'],
+      'home linen': ['home & kitchen', 'furniture'],
+      'auto & bike accessories': ['automotive', 'sports & outdoors', 'tools & home improvement'],
+      fitness: ['sports & outdoors', 'health & household'],
+      electronics: ['electronics', 'smart home', 'appliances', 'cell phones & accessories'],
+      other: ['featured', 'pet supplies', 'food & grocery'],
+    };
+
     let list = [...allProducts];
 
     if (activeTab === 'Best-Selling' || activeTab === 'Cyber Deals') {
@@ -425,20 +465,37 @@ function ZenovaMartApp() {
       list = list.slice().reverse();
     } else if (
       activeTab !== 'Recommended' &&
+      activeTab !== 'All Categories' &&
       activeTab !== 'Featured' &&
       activeTab !== 'Cash on Delivery' &&
       activeTab !== 'Free Shipping'
     ) {
-      list = list.filter(
+      const tabLower = activeTab.trim().toLowerCase();
+      const aliases = CATEGORY_ALIAS_MAP[tabLower] || [];
+      const exactMatches = list.filter(
         (p) =>
-          p.category.toLowerCase() === activeTab.toLowerCase() ||
-          p.subcategory.toLowerCase().includes(activeTab.toLowerCase())
+          p.category.toLowerCase() === tabLower ||
+          p.subcategory.toLowerCase().includes(tabLower)
       );
+      const aliasMatches =
+        aliases.length > 0
+          ? list.filter(
+              (p) =>
+                !exactMatches.some((e) => e.id === p.id) &&
+                aliases.includes(p.category.trim().toLowerCase())
+            )
+          : [];
+      list = [...exactMatches, ...aliasMatches];
     }
 
     if (selectedSubcategory) {
-      const subMatch = list.filter((p) =>
-        p.subcategory.toLowerCase().includes(selectedSubcategory.toLowerCase())
+      const subLower = selectedSubcategory.trim().toLowerCase();
+      const subWords = subLower.split(/[^a-z0-9]+/).filter((w) => w.length >= 3);
+      const subMatch = list.filter(
+        (p) =>
+          p.subcategory.toLowerCase().includes(subLower) ||
+          p.title.toLowerCase().includes(subLower) ||
+          subWords.some((w) => p.subcategory.toLowerCase().includes(w) || p.title.toLowerCase().includes(w))
       );
       if (subMatch.length > 0) {
         list = subMatch;
@@ -459,8 +516,16 @@ function ZenovaMartApp() {
       );
     }
 
+    if (sortBy === 'best_selling') {
+      list = list.slice().sort((a, b) => b.soldCount - a.soldCount);
+    } else if (sortBy === 'price_asc') {
+      list = list.slice().sort((a, b) => a.pricePkr - b.pricePkr);
+    } else if (sortBy === 'price_desc') {
+      list = list.slice().sort((a, b) => b.pricePkr - a.pricePkr);
+    }
+
     return list;
-  }, [allProducts, activeTab, selectedSubcategory, searchQuery]);
+  }, [allProducts, activeTab, selectedSubcategory, searchQuery, sortBy]);
 
   const displayedProducts = useMemo(
     () => filteredProducts.slice(0, visibleLimit),
@@ -549,9 +614,24 @@ function ZenovaMartApp() {
   const handleSelectCategory = (category: string, subcategory?: string) => {
     setViewMode('store');
     clearProductFromUrl();
+    setSearchQuery('');
     setActiveTab(category === 'Featured' ? 'Recommended' : category);
     setSelectedSubcategory(subcategory || null);
+    setSortBy('relevance');
     setVisibleLimit(storeConfig.defaultPageSize || 25);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleGoHome = () => {
+    setViewMode('store');
+    clearProductFromUrl();
+    setSearchQuery('');
+    setActiveTab('Recommended');
+    setSelectedSubcategory(null);
+    setSortBy('relevance');
+    setVisibleLimit(storeConfig.defaultPageSize || 25);
+    setMobileCategoriesOpen(false);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const openContactView = (section: 'contact' | 'shipping' | 'returns' | 'about' = 'contact') => {
@@ -566,30 +646,6 @@ function ZenovaMartApp() {
   const primaryWaIntl = toIntlWhatsApp(storeConfig.primaryWhatsapp);
   const secondaryWaDisplay = formatWhatsAppDisplay(storeConfig.secondaryWhatsapp);
   const secondaryWaIntl = toIntlWhatsApp(storeConfig.secondaryWhatsapp);
-
-  const showcaseHeroProducts = useMemo(() => {
-    const productById = new Map(allProducts.map((p) => [p.id, p]));
-    const picked: Product[] = [];
-    const pickedIds = new Set<string>();
-    for (const id of storeConfig.heroProductIds || []) {
-      const match = productById.get(id);
-      if (match && !pickedIds.has(match.id)) {
-        picked.push(match);
-        pickedIds.add(match.id);
-      }
-      if (picked.length >= 4) break;
-    }
-    if (picked.length < 4) {
-      for (const p of allProducts) {
-        if (!pickedIds.has(p.id)) {
-          picked.push(p);
-          pickedIds.add(p.id);
-        }
-        if (picked.length >= 4) break;
-      }
-    }
-    return picked;
-  }, [allProducts, storeConfig.heroProductIds]);
 
   const flashDealProducts = useMemo(() => {
     const productById = new Map(allProducts.map((p) => [p.id, p]));
@@ -705,6 +761,7 @@ function ZenovaMartApp() {
           setSelectedSubcategory(null);
         }}
         onSelectCategory={handleSelectCategory}
+        onGoHome={handleGoHome}
         cartCount={totalCartCount}
         onOpenCart={() => setCartOpen(true)}
         onOpenAccount={() => setAccountOpen(true)}
@@ -762,148 +819,61 @@ function ZenovaMartApp() {
             </div>
           )}
 
-          {/* Temu-Style Homepage Campaign Hero + Shop by Category Circular Grid */}
+          {/* Full-Bleed Orange Studio Hero Banner matching Screenshot_2026-11-30_161845_150a492d.png */}
           {showHomeHero && (
             <section className="bg-[#FFF7F0] border-b border-orange-100">
-              <div className="max-w-[1440px] mx-auto px-3 sm:px-4 py-3.5 sm:py-5 space-y-4 sm:space-y-5">
-                {storeConfig.showHeroBanner && (
-                <div className={`rounded-xl sm:rounded-2xl bg-gradient-to-r ${heroGradientClass} text-white p-4 sm:p-7 grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6 items-center`}>
-                  <div className="lg:col-span-6 space-y-2.5 sm:space-y-3.5">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <p className="text-[11px] sm:text-xs font-bold uppercase tracking-wider text-orange-100">
-                        {storeConfig.heroKicker}
+              {storeConfig.showHeroBanner && (
+                <div className={`bg-gradient-to-r ${heroGradientClass} text-white`}>
+                  <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-6 sm:py-9 grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-center">
+                    <div className="lg:col-span-5 space-y-3 sm:space-y-4">
+                      <p className="text-[11px] sm:text-xs font-extrabold uppercase tracking-wider text-orange-100">
+                        {storeConfig.heroKicker || 'SEASONAL DEALS · UP TO 65% OFF'}
                       </p>
-                      {flashCountdown.enabled && !flashCountdown.isExpired && (
-                        <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-[#111111]/85 text-[#FDE047] text-[10px] sm:text-[11px] font-bold font-mono-num border border-white/20">
-                          <Zap className="w-3 h-3 fill-[#FDE047] text-[#FDE047]" />
-                          DEAL ENDS IN{' '}
-                          {flashCountdown.days > 0 ? `${flashCountdown.days}D ` : ''}
-                          {flashCountdown.hh}:{flashCountdown.mm}:{flashCountdown.ss}
-                        </span>
-                      )}
-                    </div>
-                    <h1 className="font-display text-xl sm:text-4xl font-extrabold tracking-tight leading-tight text-balance">
-                      {storeConfig.heroHeadline}
-                    </h1>
-                    <p className="text-xs sm:text-sm text-orange-50 max-w-xl leading-relaxed">
-                      {storeConfig.heroSubheadline}{' '}
-                      <span className="font-mono-num font-bold text-white">
-                        {primaryWaDisplay}
-                      </span>{' '}
-                      &{' '}
-                      <span className="font-mono-num font-bold text-white">
-                        {secondaryWaDisplay}
-                      </span>
-                      .
-                    </p>
+                      <h1 className="font-display text-2xl sm:text-4xl lg:text-[42px] font-extrabold tracking-tight leading-[1.1] text-balance">
+                        {storeConfig.heroHeadline || 'Shop like a billionaire at factory-direct prices'}
+                      </h1>
+                      <p className="text-xs sm:text-[15px] text-orange-50/95 max-w-lg leading-relaxed">
+                        {storeConfig.heroSubheadline ||
+                          'Cash on Delivery nationwide with transparent delivery charges, 90-day returns, and 30-day price adjustments across everyday finds.'}
+                      </p>
 
-                    <div className="flex flex-wrap items-center gap-2 sm:gap-2.5 pt-1">
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setActiveTab('Best-Selling');
-                          setSelectedSubcategory(null);
-                        }}
-                        className="min-h-[40px] sm:min-h-0 px-4 sm:px-6 py-2 sm:py-2.5 rounded-full bg-[#111111] hover:bg-neutral-800 text-white text-xs sm:text-sm font-bold transition-colors cursor-pointer"
-                      >
-                        {storeConfig.heroCtaText}
-                      </button>
-                      <a
-                        href={buildWhatsAppSupportUrl(
-                          primaryWaIntl,
-                          'Homepage Quick Order'
-                        )}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="min-h-[40px] sm:min-h-0 px-4 sm:px-5 py-2 sm:py-2.5 rounded-full bg-white text-[#111111] hover:bg-emerald-50 text-xs sm:text-sm font-bold inline-flex items-center gap-1.5 transition-colors"
-                      >
-                        <MessageCircle className="w-4 h-4 text-emerald-600" />
-                        Order on WhatsApp
-                      </a>
-                      <button
-                        type="button"
-                        onClick={() => openContactView('contact')}
-                        className="min-h-[40px] sm:min-h-0 px-3.5 sm:px-4 py-2 sm:py-2.5 rounded-full border border-white/50 hover:bg-white/15 text-white text-xs sm:text-sm font-semibold transition-colors cursor-pointer"
-                      >
-                        Contact Us
-                      </button>
+                      <div className="flex flex-wrap items-center gap-3 pt-1.5">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActiveTab('Best-Selling');
+                            setSelectedSubcategory(null);
+                          }}
+                          className="min-h-[44px] inline-flex items-center gap-1.5 px-5 sm:px-6 py-2.5 rounded-full bg-[#111111] hover:bg-neutral-800 text-white text-xs sm:text-sm font-bold shadow-sm transition-colors cursor-pointer"
+                        >
+                          <span>{storeConfig.heroCtaText || 'Shop Lightning Deals'}</span>
+                          <ChevronRight className="w-4 h-4" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => handleSelectCategory('All Categories')}
+                          className="min-h-[44px] inline-flex items-center px-5 sm:px-6 py-2.5 rounded-full bg-white hover:bg-orange-50 text-[#FB7701] text-xs sm:text-sm font-bold shadow-sm transition-colors cursor-pointer"
+                        >
+                          Explore All Deals
+                        </button>
+                      </div>
                     </div>
-                  </div>
 
-                  {/* Custom Hero Banner Photo or 4 Featured Deal Cards */}
-                  {storeConfig.heroBannerImage ? (
-                    <div className="lg:col-span-6 grid grid-cols-1 sm:grid-cols-12 gap-3 items-stretch">
-                      <div className="sm:col-span-7 rounded-xl overflow-hidden bg-white/10 border border-white/20 max-h-48 sm:max-h-56">
+                    <div className="lg:col-span-7">
+                      <div className="rounded-2xl overflow-hidden shadow-2xl bg-orange-950/10 border border-white/15">
                         <img
-                          src={storeConfig.heroBannerImage}
-                          alt={storeConfig.heroHeadline}
+                          src={storeConfig.heroBannerImage?.trim() || '/assets/hero-banner-studio.jpg'}
+                          alt={storeConfig.heroHeadline || 'Zenova Mart Studio Deals'}
                           draggable={false}
-                          className="w-full h-full object-cover"
+                          className="w-full h-auto max-h-[340px] object-cover aspect-[684/334]"
                         />
                       </div>
-                      <div className="sm:col-span-5 grid grid-cols-4 sm:grid-cols-2 gap-1.5 sm:gap-2">
-                        {showcaseHeroProducts.slice(0, 4).map((item) => (
-                          <button
-                            key={item.id}
-                            type="button"
-                            onClick={() => handleSelectProduct(item)}
-                            className="bg-white text-left rounded-lg p-1.5 hover:-translate-y-0.5 transition-transform shadow-sm cursor-pointer flex flex-col justify-between gap-1"
-                          >
-                            <div className="aspect-square w-full rounded overflow-hidden bg-neutral-100">
-                              <img
-                                src={item.imageUrl}
-                                alt={item.title}
-                                referrerPolicy="no-referrer"
-                                draggable={false}
-                                className="w-full h-full object-cover"
-                              />
-                            </div>
-                            <span className="font-mono-num text-[10px] sm:text-[11px] font-extrabold text-[#111111] truncate">
-                              {formatPkr(item.pricePkr)}
-                            </span>
-                          </button>
-                        ))}
-                      </div>
                     </div>
-                  ) : (
-                    <div className="lg:col-span-6 grid grid-cols-2 sm:grid-cols-4 gap-2 sm:gap-2.5">
-                      {showcaseHeroProducts.map((item) => (
-                        <button
-                          key={item.id}
-                          type="button"
-                          onClick={() => handleSelectProduct(item)}
-                          className="bg-white text-left rounded-xl p-2 hover:-translate-y-0.5 transition-transform shadow-sm cursor-pointer flex flex-col justify-between gap-1.5"
-                        >
-                          <div className="aspect-square w-full rounded-lg overflow-hidden bg-neutral-100">
-                            <img
-                              src={item.imageUrl}
-                              alt={item.title}
-                              referrerPolicy="no-referrer"
-                              draggable={false}
-                              className="w-full h-full object-cover"
-                            />
-                          </div>
-                          <div>
-                            <p className="text-[11px] font-medium text-neutral-800 truncate">
-                              {item.title}
-                            </p>
-                            <div className="flex items-baseline justify-between gap-1 mt-0.5">
-                              <span className="font-mono-num text-xs font-extrabold text-[#111111]">
-                                {formatPkr(item.pricePkr)}
-                              </span>
-                              {item.discountPercent > 0 && (
-                                <span className="text-[10px] font-bold text-[#FB7701]">
-                                  -{item.discountPercent}%
-                                </span>
-                              )}
-                            </div>
-                          </div>
-                        </button>
-                      ))}
-                    </div>
-                  )}
+                  </div>
                 </div>
-                )}
+              )}
+
+              <div className="max-w-[1440px] mx-auto px-3 sm:px-4 py-3.5 sm:py-4 space-y-4">
 
                 {/* Timed Flash / Lightning Deal Showcase Strip */}
                 {flashCountdown.enabled &&
@@ -1044,6 +1014,18 @@ function ZenovaMartApp() {
               </button>
               <button
                 type="button"
+                onClick={() => handleSelectCategory('All Categories')}
+                className={`hidden xl:inline-flex px-3.5 py-2 min-h-[64px] rounded-xl border text-xs font-bold flex-col items-center justify-center gap-1 shrink-0 transition-colors cursor-pointer ${
+                  activeTab === 'All Categories'
+                    ? 'bg-[#FB7701] text-white border-[#FB7701] shadow-2xs'
+                    : 'bg-[#FFF5EB] text-[#FB7701] border-[#FB7701]/40 hover:bg-[#FB7701] hover:text-white'
+                }`}
+              >
+                <LayoutGrid className="w-4 h-4" />
+                <span>All Categories</span>
+              </button>
+              <button
+                type="button"
                 onClick={() => tabsRef.current?.scrollBy({ left: -280, behavior: 'smooth' })}
                 aria-label="Scroll categories left"
                 className="hidden sm:flex w-8 h-8 rounded-full border border-neutral-200 bg-white shadow-xs hover:bg-neutral-50 items-center justify-center shrink-0 cursor-pointer"
@@ -1062,14 +1044,14 @@ function ZenovaMartApp() {
                   );
                   const quickTabImg =
                     catMatch?.imageUrl ||
-                    (tab.label === 'Best-Selling'
-                      ? CATEGORY_IMAGE_ASSETS.kitchenAppliances
-                      : tab.label === 'Holiday Gift Deals'
-                      ? CATEGORY_IMAGE_ASSETS.jewelry
-                      : tab.label === 'Free Shipping'
-                      ? CATEGORY_IMAGE_ASSETS.cleaningHome
-                      : tab.label === 'Cyber Deals'
-                      ? CATEGORY_IMAGE_ASSETS.electronicsMain
+                    (tab.label === 'Recommended'
+                      ? '/assets/categories/home-essentials/cover.jpg'
+                      : tab.label === 'Best-Selling'
+                      ? '/assets/categories/electronic-accessories/cover.jpg'
+                      : tab.label === '5-Star Rated'
+                      ? '/assets/categories/jewellery/cover.jpg'
+                      : tab.label === 'New In'
+                      ? '/assets/categories/cosmetics/cover.jpg'
                       : getCategoryDefaultImage(tab.label));
                   return (
                     <button
@@ -1163,28 +1145,333 @@ function ZenovaMartApp() {
             </div>
           </div>
 
-          {/* Immediate 5-Column Product Grid matching Video 00:00 & 01:08 */}
-          <main className="flex-1 max-w-[1440px] w-full mx-auto px-3 sm:px-4 py-3.5 sm:py-4 space-y-5 sm:space-y-6">
-            {(selectedSubcategory || searchQuery.trim() || activeTab !== 'Recommended') && (
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-neutral-600 bg-neutral-50 px-3 sm:px-4 py-2.5 rounded-lg border border-neutral-200">
-                <span>
-                  Showing <strong className="font-mono-num">{filteredProducts.length}</strong>{' '}
-                  results
-                  {activeTab !== 'Recommended' ? ` in ${activeTab}` : ''}
-                  {selectedSubcategory ? ` › ${selectedSubcategory}` : ''}
-                  {searchQuery ? ` for "${searchQuery}"` : ''}
-                </span>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSearchQuery('');
-                    setActiveTab('Recommended');
-                    setSelectedSubcategory(null);
-                  }}
-                  className="font-semibold text-[#FB7701] hover:underline cursor-pointer"
-                >
-                  Reset Filters
-                </button>
+          {/* Immediate Categories/Subcategories Showcase + 5-Column Product Grid matching Temu & Markaz Videos */}
+          <main className="flex-1 max-w-[1440px] w-full mx-auto px-3 sm:px-4 py-3.5 sm:py-5 space-y-5 sm:space-y-6">
+            {/* CASE A: Clicking "Categories" shows ALL 31 Categories above + Products below */}
+            {activeTab === 'All Categories' && (
+              <section className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div>
+                    <h2 className="font-display text-lg sm:text-xl font-extrabold text-[#111111]">
+                      All Shop Categories ({mergedCategories.length})
+                    </h2>
+                    <p className="text-xs text-neutral-500">
+                      Select any category to explore subcategories & matching Cash on Delivery products below
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setCatDirectoryExpanded((prev) => !prev)}
+                      className="px-3.5 py-2 rounded-full border border-neutral-300 hover:border-[#FB7701] bg-white text-xs font-bold text-neutral-800 cursor-pointer transition-colors"
+                    >
+                      {catDirectoryExpanded
+                        ? 'Compact Circular View'
+                        : 'Expand All 239 Subcategories'}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleGoHome}
+                      className="px-3.5 py-2 rounded-full bg-neutral-100 hover:bg-neutral-200 text-xs font-semibold text-neutral-800 cursor-pointer"
+                    >
+                      Back to Home
+                    </button>
+                  </div>
+                </div>
+
+                {!catDirectoryExpanded ? (
+                  <div className="bg-white border border-neutral-200 rounded-2xl p-4 sm:p-5">
+                    <div className="grid grid-cols-3 sm:grid-cols-5 md:grid-cols-7 lg:grid-cols-9 xl:grid-cols-10 gap-3 sm:gap-4">
+                      {mergedCategories.map((cat) => {
+                        const catThumb =
+                          cat.imageUrl && !cat.imageUrl.startsWith('data:image/svg+xml')
+                            ? cat.imageUrl
+                            : getCategoryDefaultImage(cat.name);
+                        return (
+                          <button
+                            key={cat.id || cat.name}
+                            type="button"
+                            onClick={() => handleSelectCategory(cat.name)}
+                            className="group flex flex-col items-center text-center gap-1.5 p-1.5 rounded-xl hover:bg-orange-50/60 transition-colors cursor-pointer"
+                          >
+                            <div className="w-16 h-16 sm:w-[74px] sm:h-[74px] rounded-full overflow-hidden border border-neutral-200 group-hover:border-[#FB7701] bg-[#F6F6F6] shadow-2xs transition-transform duration-150 group-hover:scale-105">
+                              <img
+                                src={catThumb}
+                                alt={cat.name}
+                                referrerPolicy="no-referrer"
+                                draggable={false}
+                                className="w-full h-full object-cover"
+                              />
+                            </div>
+                            <span className="text-[11px] sm:text-xs font-semibold text-neutral-900 group-hover:text-[#FB7701] leading-tight line-clamp-2">
+                              {cat.name}
+                            </span>
+                            <span className="text-[10px] text-neutral-400">
+                              {cat.subcategories.length} items
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                ) : (
+                  <div className="bg-[#F7F6F2] rounded-2xl p-3 sm:p-5 border border-neutral-200/80">
+                    <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                      {mergedCategories.map((cat) => {
+                        const catThumb =
+                          cat.imageUrl && !cat.imageUrl.startsWith('data:image/svg+xml')
+                            ? cat.imageUrl
+                            : getCategoryDefaultImage(cat.name);
+                        return (
+                          <div
+                            key={cat.id || cat.name}
+                            className="bg-white rounded-2xl border border-neutral-200/90 overflow-hidden flex flex-col"
+                          >
+                            <button
+                              type="button"
+                              onClick={() => handleSelectCategory(cat.name)}
+                              className="w-full px-5 py-4 border-b border-neutral-100 flex items-center justify-between gap-3 hover:bg-neutral-50 transition-colors cursor-pointer text-left"
+                            >
+                              <div className="flex items-center gap-3.5 min-w-0">
+                                <img
+                                  src={catThumb}
+                                  alt={cat.name}
+                                  referrerPolicy="no-referrer"
+                                  draggable={false}
+                                  className="w-12 h-12 rounded-full object-cover border border-neutral-200 bg-[#F6F6F6] shrink-0"
+                                />
+                                <div className="min-w-0">
+                                  <h3 className="font-display text-sm sm:text-base font-bold text-[#0F172A] truncate">
+                                    {cat.name}
+                                  </h3>
+                                  <p className="text-xs text-neutral-500">
+                                    {cat.subcategories.length}{' '}
+                                    {cat.subcategories.length === 1 ? 'subcategory' : 'subcategories'}
+                                  </p>
+                                </div>
+                              </div>
+                              <ChevronRight className="w-4 h-4 text-neutral-400 shrink-0" />
+                            </button>
+
+                            <div className="p-4 grid grid-cols-4 gap-2.5 sm:gap-3">
+                              {cat.subcategories.map((sub) => {
+                                const subThumb =
+                                  sub.imageUrl && !sub.imageUrl.startsWith('data:image/svg+xml')
+                                    ? sub.imageUrl
+                                    : getCategoryDefaultImage(`${sub.name} ${cat.name}`);
+                                return (
+                                  <button
+                                    key={sub.name}
+                                    type="button"
+                                    onClick={() => handleSelectCategory(cat.name, sub.name)}
+                                    className="group flex flex-col items-center text-center gap-1.5 cursor-pointer"
+                                  >
+                                    <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full overflow-hidden border border-neutral-200/90 group-hover:border-[#FB7701] bg-[#F7F7F7] transition-transform duration-150 group-hover:scale-105">
+                                      <img
+                                        src={subThumb}
+                                        alt={sub.name}
+                                        referrerPolicy="no-referrer"
+                                        draggable={false}
+                                        className="w-full h-full object-cover"
+                                      />
+                                    </div>
+                                    <span className="text-[11px] font-medium text-neutral-700 group-hover:text-[#FB7701] leading-tight line-clamp-2">
+                                      {sub.name}
+                                    </span>
+                                  </button>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
+              </section>
+            )}
+
+            {/* CASE B: Temu-Style Selected Category Circular Subcategories Showcase Above Products */}
+            {activeCategoryGroup && (
+              <section className="space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="flex flex-wrap items-center gap-1.5 text-neutral-500">
+                    <button
+                      type="button"
+                      onClick={handleGoHome}
+                      className="hover:text-[#FB7701] font-medium cursor-pointer"
+                    >
+                      Home
+                    </button>
+                    <ChevronRight className="w-3.5 h-3.5" />
+                    <button
+                      type="button"
+                      onClick={() => handleSelectCategory('All Categories')}
+                      className="hover:text-[#FB7701] font-medium cursor-pointer"
+                    >
+                      Categories
+                    </button>
+                    <ChevronRight className="w-3.5 h-3.5" />
+                    <button
+                      type="button"
+                      onClick={() => handleSelectCategory(activeCategoryGroup.name)}
+                      className={`font-bold cursor-pointer ${
+                        !selectedSubcategory ? 'text-[#111111]' : 'hover:text-[#FB7701]'
+                      }`}
+                    >
+                      {activeCategoryGroup.name}
+                    </button>
+                    {selectedSubcategory && (
+                      <>
+                        <ChevronRight className="w-3.5 h-3.5" />
+                        <span className="font-bold text-[#FB7701]">{selectedSubcategory}</span>
+                      </>
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => handleSelectCategory('All Categories')}
+                    className="text-xs font-bold text-[#FB7701] hover:underline cursor-pointer"
+                  >
+                    View All {mergedCategories.length} Categories →
+                  </button>
+                </div>
+
+                {/* Circular Subcategories Row/Grid just like Recording_2026-12-01_124043_41b94e7e.mp4 */}
+                <div className="bg-white border border-neutral-200 rounded-2xl p-4 sm:p-5">
+                  <div className="grid grid-cols-3 sm:grid-cols-5 md:grid-cols-7 lg:grid-cols-9 xl:grid-cols-10 gap-3 sm:gap-4">
+                    {/* All {Category} Tile */}
+                    <button
+                      type="button"
+                      onClick={() => setSelectedSubcategory(null)}
+                      className="group flex flex-col items-center text-center gap-2 p-1 rounded-xl cursor-pointer"
+                    >
+                      <div
+                        className={`w-16 h-16 sm:w-[76px] sm:h-[76px] rounded-full overflow-hidden border-2 bg-[#F6F6F6] transition-transform duration-150 group-hover:scale-105 ${
+                          !selectedSubcategory
+                            ? 'border-[#111111] ring-2 ring-[#FB7701]/25'
+                            : 'border-neutral-200 group-hover:border-[#FB7701]'
+                        }`}
+                      >
+                        <img
+                          src={
+                            activeCategoryGroup.imageUrl &&
+                            !activeCategoryGroup.imageUrl.startsWith('data:image/svg+xml')
+                              ? activeCategoryGroup.imageUrl
+                              : getCategoryDefaultImage(activeCategoryGroup.name)
+                          }
+                          alt={`All ${activeCategoryGroup.name}`}
+                          referrerPolicy="no-referrer"
+                          draggable={false}
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
+                      <span
+                        className={`text-[11px] sm:text-xs leading-tight line-clamp-2 ${
+                          !selectedSubcategory
+                            ? 'font-bold text-[#111111]'
+                            : 'font-medium text-neutral-700 group-hover:text-[#FB7701]'
+                        }`}
+                      >
+                        All {activeCategoryGroup.name}
+                      </span>
+                    </button>
+
+                    {activeCategoryGroup.subcategories.map((sub) => {
+                      const isSubActive =
+                        selectedSubcategory?.toLowerCase() === sub.name.toLowerCase();
+                      const subImg =
+                        sub.imageUrl && !sub.imageUrl.startsWith('data:image/svg+xml')
+                          ? sub.imageUrl
+                          : getCategoryDefaultImage(`${sub.name} ${activeCategoryGroup.name}`);
+                      return (
+                        <button
+                          key={sub.name}
+                          type="button"
+                          onClick={() =>
+                            setSelectedSubcategory(isSubActive ? null : sub.name)
+                          }
+                          className="group flex flex-col items-center text-center gap-2 p-1 rounded-xl cursor-pointer"
+                        >
+                          <div
+                            className={`w-16 h-16 sm:w-[76px] sm:h-[76px] rounded-full overflow-hidden border-2 bg-[#F6F6F6] transition-transform duration-150 group-hover:scale-105 ${
+                              isSubActive
+                                ? 'border-[#FB7701] ring-2 ring-[#FB7701]/25'
+                                : 'border-neutral-200 group-hover:border-[#FB7701]'
+                            }`}
+                          >
+                            <img
+                              src={subImg}
+                              alt={sub.name}
+                              referrerPolicy="no-referrer"
+                              draggable={false}
+                              className="w-full h-full object-cover"
+                            />
+                          </div>
+                          <span
+                            className={`text-[11px] sm:text-xs leading-tight line-clamp-2 ${
+                              isSubActive
+                                ? 'font-bold text-[#FB7701]'
+                                : 'font-medium text-neutral-700 group-hover:text-[#FB7701]'
+                            }`}
+                          >
+                            {sub.name}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </section>
+            )}
+
+            {/* Filter & Sort Bar (Temu Style right above product grid) */}
+            {(activeCategoryGroup ||
+              activeTab === 'All Categories' ||
+              selectedSubcategory ||
+              searchQuery.trim() ||
+              activeTab !== 'Recommended') && (
+              <div className="flex flex-wrap items-center justify-between gap-2.5 text-xs text-neutral-700 bg-neutral-50 px-3 sm:px-4 py-2.5 rounded-xl border border-neutral-200">
+                <div className="flex flex-wrap items-center gap-2">
+                  <span className="font-semibold text-neutral-900">
+                    Showing <strong className="font-mono-num">{filteredProducts.length}</strong>{' '}
+                    products
+                    {activeTab !== 'Recommended' && activeTab !== 'All Categories'
+                      ? ` in ${activeTab}`
+                      : ''}
+                    {selectedSubcategory ? ` › ${selectedSubcategory}` : ''}
+                    {searchQuery ? ` for "${searchQuery}"` : ''}
+                  </span>
+                </div>
+
+                <div className="flex flex-wrap items-center gap-2 ml-auto">
+                  <label className="inline-flex items-center gap-1.5 text-neutral-600">
+                    <SlidersHorizontal className="w-3.5 h-3.5" />
+                    <select
+                      value={sortBy}
+                      onChange={(e) =>
+                        setSortBy(
+                          e.target.value as 'relevance' | 'best_selling' | 'price_asc' | 'price_desc'
+                        )
+                      }
+                      aria-label="Sort products"
+                      className="px-2.5 py-1.5 rounded-full border border-neutral-300 bg-white text-xs font-semibold text-neutral-800 cursor-pointer"
+                    >
+                      <option value="relevance">Sort by Relevance</option>
+                      <option value="best_selling">Best-Selling First</option>
+                      <option value="price_asc">Price: Low to High</option>
+                      <option value="price_desc">Price: High to Low</option>
+                    </select>
+                  </label>
+                  <button
+                    type="button"
+                    onClick={handleGoHome}
+                    className="font-semibold text-[#FB7701] hover:underline cursor-pointer px-1.5"
+                  >
+                    Reset Filters
+                  </button>
+                </div>
               </div>
             )}
 

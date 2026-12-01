@@ -38,6 +38,7 @@ interface HeaderProps {
   activeNavFilter: string;
   onSelectNavFilter: (filter: string) => void;
   onSelectCategory: (category: string, subcategory?: string) => void;
+  onGoHome?: () => void;
   cartCount: number;
   onOpenCart: () => void;
   onOpenAccount: () => void;
@@ -57,6 +58,7 @@ export const Header: React.FC<HeaderProps> = ({
   activeNavFilter,
   onSelectNavFilter,
   onSelectCategory,
+  onGoHome,
   cartCount,
   onOpenCart,
   onOpenAccount,
@@ -117,6 +119,31 @@ export const Header: React.FC<HeaderProps> = ({
   }, []);
 
   const currentMegaGroup = categories[hoveredCatIndex] || categories[0];
+
+  const activeCategoryMatch = categories.find(
+    (c) => c.name.toLowerCase() === activeNavFilter.toLowerCase()
+  );
+  const isCategoriesNavActive =
+    activeView === 'store' &&
+    (activeNavFilter === 'All Categories' || Boolean(activeCategoryMatch));
+  const categoriesNavLabel =
+    activeView === 'store' && activeCategoryMatch
+      ? activeCategoryMatch.name
+      : 'Categories';
+
+  const handleLogoGoHome = () => {
+    setMegaOpen(false);
+    setSupportOpen(false);
+    setRegionOpen(false);
+    setMobileMenuOpen(false);
+    if (onGoHome) {
+      onGoHome();
+    } else {
+      onSelectNavFilter('Recommended');
+      onSearchChange('');
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
+  };
 
   return (
     <header className="sticky top-0 z-40 bg-white border-b border-neutral-200">
@@ -214,11 +241,9 @@ export const Header: React.FC<HeaderProps> = ({
         {/* Zenova Mart Brand Badge / Uploaded Store Logo */}
         <button
           type="button"
-          onClick={() => {
-            onSelectNavFilter('Recommended');
-            onSearchChange('');
-          }}
-          aria-label={storeConfig.brandName}
+          onClick={handleLogoGoHome}
+          title="Return to Zenova Mart Homepage"
+          aria-label={`${storeConfig.brandName} Home`}
           className="flex items-center gap-2 shrink-0 cursor-pointer group min-h-[44px]"
         >
           {logoSrc ? (
@@ -274,7 +299,7 @@ export const Header: React.FC<HeaderProps> = ({
             New In
           </button>
 
-          {/* 2-Pane Categories Mega Menu */}
+          {/* 2-Pane Categories Mega Menu matching Temu.com */}
           <div
             ref={megaRef}
             className="relative"
@@ -283,12 +308,19 @@ export const Header: React.FC<HeaderProps> = ({
           >
             <button
               type="button"
-              onClick={() => setMegaOpen((prev) => !prev)}
-              className="inline-flex items-center gap-1 py-2 whitespace-nowrap shrink-0 text-neutral-900 hover:text-[#FB7701] transition-colors cursor-pointer"
+              onClick={() => {
+                onSelectCategory('All Categories');
+                setMegaOpen(false);
+              }}
+              className={`inline-flex items-center gap-1 py-2 whitespace-nowrap shrink-0 hover:text-[#FB7701] transition-colors cursor-pointer ${
+                isCategoriesNavActive
+                  ? 'text-[#FB7701] font-bold'
+                  : 'text-neutral-900'
+              }`}
             >
-              Categories
+              <span className="max-w-[155px] truncate">{categoriesNavLabel}</span>
               <ChevronDown
-                className={`w-4 h-4 transition-transform duration-150 ${
+                className={`w-4 h-4 shrink-0 transition-transform duration-150 ${
                   megaOpen ? 'rotate-180' : ''
                 }`}
               />
@@ -296,9 +328,29 @@ export const Header: React.FC<HeaderProps> = ({
 
             {megaOpen && currentMegaGroup && (
               <div className="absolute left-0 top-full pt-1 z-50">
-                <div className="w-[860px] h-[520px] bg-white border border-neutral-200 rounded-xl shadow-2xl flex overflow-hidden">
+                <div className="w-[880px] h-[520px] bg-white border border-neutral-200 rounded-xl shadow-2xl flex overflow-hidden">
                   {/* Left Categories Rail */}
                   <div className="w-64 bg-[#F8F8F8] border-r border-neutral-200 overflow-y-auto py-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onSelectCategory('All Categories');
+                        setMegaOpen(false);
+                      }}
+                      className={`w-full px-3.5 py-2.5 mb-1 border-b border-neutral-200 text-left text-[13px] font-bold flex items-center justify-between gap-2 transition-colors cursor-pointer ${
+                        activeNavFilter === 'All Categories'
+                          ? 'bg-orange-50 text-[#FB7701]'
+                          : 'text-neutral-900 hover:bg-white'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2.5 min-w-0">
+                        <span className="w-7 h-7 rounded-full bg-[#FB7701]/10 text-[#FB7701] flex items-center justify-center shrink-0">
+                          <LayoutGrid className="w-4 h-4" />
+                        </span>
+                        <span className="truncate">All Categories ({categories.length})</span>
+                      </span>
+                      <ChevronRight className="w-3.5 h-3.5 shrink-0 opacity-60" />
+                    </button>
                     {categories.map((cat, idx) => {
                       const catThumb =
                         cat.imageUrl && !cat.imageUrl.startsWith('data:image/svg+xml')
@@ -678,7 +730,16 @@ export const Header: React.FC<HeaderProps> = ({
                   <p className="text-[11px] font-bold uppercase tracking-wider text-neutral-500">
                     All Categories ({categories.length})
                   </p>
-                  <span className="text-[10px] text-neutral-400">Tap to expand</span>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onSelectCategory('All Categories');
+                      setMobileMenuOpen(false);
+                    }}
+                    className="text-[11px] font-bold text-[#FB7701] hover:underline cursor-pointer"
+                  >
+                    View Categories + Products →
+                  </button>
                 </div>
 
                 <div className="divide-y divide-neutral-200 border border-neutral-200 rounded-xl overflow-hidden bg-white">

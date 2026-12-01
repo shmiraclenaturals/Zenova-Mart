@@ -16,6 +16,7 @@ import {
 import {
   getCategoryDefaultImage,
   INITIAL_SEED_PRODUCTS,
+  LEGACY_SEED_CATEGORY_IDS,
   MEGA_CATEGORIES,
 } from '../data/catalog';
 import { auth, db, getSessionId, handleFirestoreError, OperationType } from '../lib/firebase';
@@ -480,6 +481,13 @@ export async function seedDefaultCategories(): Promise<number> {
   const batch = writeBatch(db);
   let changeCount = 0;
 
+  existingSnap.docs.forEach((docSnap) => {
+    if (LEGACY_SEED_CATEGORY_IDS.has(docSnap.id)) {
+      batch.delete(doc(db, 'categories', docSnap.id));
+      changeCount += 1;
+    }
+  });
+
   MEGA_CATEGORIES.forEach((cat, idx) => {
     const id = cat.id || slugifyId('cat', cat.name) + `-${idx}`;
     const existing = existingMap.get(id);
@@ -502,25 +510,20 @@ export async function seedDefaultCategories(): Promise<number> {
     const existingSubs: SubCategoryItem[] = Array.isArray(existing.subcategories)
       ? existing.subcategories
       : [];
-    const seedSubMap = new Map(
-      cat.subcategories.map((s) => [s.name.trim().toLowerCase(), s])
+    const existingSubMap = new Map(
+      existingSubs.map((s) => [(s.name || '').trim().toLowerCase(), s])
     );
 
     let subsChanged = false;
-    const upgradedSubs = existingSubs.map((sub) => {
-      if (!sub.imageLocked && isSeedOrSvg(sub.imageUrl)) {
-        const seedSub = seedSubMap.get((sub.name || '').trim().toLowerCase());
-        const targetSubImg =
-          seedSub?.imageUrl || getCategoryDefaultImage(`${sub.name} ${cat.name}`);
-        if (sub.imageUrl !== targetSubImg) {
-          subsChanged = true;
-          return {
-            ...sub,
-            imageUrl: targetSubImg,
-          };
-        }
+    const upgradedSubs: SubCategoryItem[] = cat.subcategories.map((seedSub) => {
+      const prevSub = existingSubMap.get(seedSub.name.trim().toLowerCase());
+      if (prevSub && prevSub.imageLocked && prevSub.imageUrl) {
+        return prevSub;
       }
-      return sub;
+      if (!prevSub || prevSub.imageUrl !== seedSub.imageUrl) {
+        subsChanged = true;
+      }
+      return seedSub;
     });
 
     const targetCatImg = cat.imageUrl || getCategoryDefaultImage(cat.name);
@@ -1153,6 +1156,10 @@ export function subscribeStoreConfig(
         ...DEFAULT_STORE_CONFIG,
         ...data,
         logoUrl: safeLogoSrc(data.logoUrl) || '',
+        heroBannerImage:
+          typeof data.heroBannerImage === 'string' && data.heroBannerImage.trim()
+            ? data.heroBannerImage.trim()
+            : DEFAULT_STORE_CONFIG.heroBannerImage,
         heroProductIds: sanitizeProductIdList(data.heroProductIds, 4),
         flashDealEnabled:
           typeof data.flashDealEnabled === 'boolean'

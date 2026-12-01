@@ -2832,19 +2832,19 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-2.5">
-                  {missingCategoriesCount > 0 && (
-                    <button
-                      type="button"
-                      disabled={seedingCats}
-                      onClick={handleSeedCategories}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-neutral-300 hover:border-[#FB7701] text-xs font-semibold cursor-pointer"
-                    >
-                      <Database className="w-3.5 h-3.5 text-[#FB7701]" />
-                      {seedingCats
-                        ? 'Syncing...'
-                        : `Sync Default Categories (${missingCategoriesCount})`}
-                    </button>
-                  )}
+                  <button
+                    type="button"
+                    disabled={seedingCats}
+                    onClick={handleSeedCategories}
+                    className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-neutral-300 hover:border-[#FB7701] text-xs font-semibold cursor-pointer"
+                  >
+                    <Database className="w-3.5 h-3.5 text-[#FB7701]" />
+                    {seedingCats
+                      ? 'Syncing...'
+                      : missingCategoriesCount > 0
+                      ? `Sync Store Categories (${missingCategoriesCount})`
+                      : `Re-sync Store Categories (${categories.length})`}
+                  </button>
                   <button
                     type="button"
                     onClick={() => setShowAddCatModal(true)}
