@@ -816,21 +816,36 @@ function ZenovaMartApp() {
         </main>
       ) : (
         <>
-          {/* Mobile-Only Non-Sticky Value Strip (keeps sticky header slim <=15% height) */}
+          {/* Mobile-Only Non-Sticky Value Strip & Quick Orders/WhatsApp Row */}
           {storeConfig.showTopBar && (
             <div className="sm:hidden bg-[#111111] text-white px-3 py-1.5 flex items-center justify-between gap-2 text-[10px] font-semibold">
               <span className="inline-flex items-center gap-1.5 text-[#A3E635] truncate">
                 <Truck className="w-3.5 h-3.5 shrink-0" />
-                {effectiveShippingBarTitle} ·{' '}
-                {freeShipActive
-                  ? 'COD Pakistan'
-                  : codDeliveryFee > 0
-                  ? `Del ${formatPkr(codDeliveryFee)}`
-                  : 'COD Only'}
+                {effectiveShippingBarTitle}
               </span>
               <span className="text-[#FDE047] shrink-0">{storeConfig.returnsBarTitle}</span>
             </div>
           )}
+
+          <div className="sm:hidden bg-white border-b border-neutral-200 px-3 py-2 grid grid-cols-2 gap-2.5">
+            <button
+              type="button"
+              onClick={() => setAccountOpen(true)}
+              className="min-h-[42px] px-3 py-2 rounded-xl border border-neutral-300 bg-neutral-50 hover:border-[#FB7701] text-neutral-900 text-xs font-bold flex items-center justify-center gap-2 cursor-pointer shadow-2xs"
+            >
+              <UserIcon className="w-4 h-4 text-[#FB7701] shrink-0" />
+              <span>My Orders</span>
+            </button>
+            <a
+              href={buildWhatsAppSupportUrl(primaryWaIntl)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="min-h-[42px] px-3 py-2 rounded-xl bg-[#25D366] hover:bg-[#1EBE5D] active:scale-[0.98] text-white text-xs font-extrabold flex items-center justify-center gap-2 shadow-xs transition-all"
+            >
+              <WhatsAppIcon className="w-4 h-4 text-white shrink-0" />
+              <span>Order on WhatsApp</span>
+            </a>
+          </div>
 
           {/* Full-Bleed Orange Studio Hero Banner matching Screenshot_2026-11-30_161845_150a492d.png */}
           {showHomeHero && (
@@ -1008,12 +1023,8 @@ function ZenovaMartApp() {
                                 <span className="text-[#FB7701] font-bold">
                                   🔥 {item.soldCount}+ sold
                                 </span>
-                                <span className="font-semibold text-emerald-700 font-mono-num">
-                                  {freeShipActive
-                                    ? 'Free Ship'
-                                    : codDeliveryFee > 0
-                                    ? `COD · ${formatPkr(codDeliveryFee)}`
-                                    : 'Cash on Delivery'}
+                                <span className="font-semibold text-emerald-700">
+                                  {freeShipActive ? 'Free Ship' : 'Cash on Delivery'}
                                 </span>
                               </div>
                             </div>
@@ -1579,11 +1590,11 @@ function ZenovaMartApp() {
         </button>
       </div>
 
-      {/* Professional Mobile App Bottom Navigation Bar with Center Branded WhatsApp CTA */}
+      {/* Professional Mobile App Bottom Navigation Bar — Spacious, Larger & Clear */}
       {!selectedProduct && (
         <nav
           aria-label="Mobile navigation"
-          className="sm:hidden fixed bottom-0 inset-x-0 z-30 h-14 bg-white/95 backdrop-blur-md border-t border-neutral-200 grid grid-cols-5 items-center px-1 shadow-[0_-4px_18px_rgba(0,0,0,0.07)]"
+          className="sm:hidden fixed bottom-0 inset-x-0 z-40 h-[66px] bg-white/98 backdrop-blur-md border-t border-neutral-200 grid grid-cols-5 items-center px-1.5 shadow-[0_-6px_22px_rgba(0,0,0,0.09)]"
         >
           <button
             type="button"
@@ -1595,25 +1606,23 @@ function ZenovaMartApp() {
               setSearchQuery('');
               window.scrollTo({ top: 0, behavior: 'smooth' });
             }}
-            className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold cursor-pointer ${
+            className={`min-h-[52px] flex flex-col items-center justify-center gap-1 text-[11px] font-bold cursor-pointer ${
               viewMode === 'store' && activeTab === 'Recommended'
                 ? 'text-[#FB7701]'
-                : 'text-neutral-700'
+                : 'text-neutral-800'
             }`}
           >
-            <Home className="w-4 h-4" />
+            <Home className="w-5 h-5" />
             <span>Home</span>
           </button>
 
           <button
             type="button"
-            onClick={() => setMobileCategoriesOpen(true)}
-            className={`min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold cursor-pointer ${
-              mobileCategoriesOpen ? 'text-[#FB7701]' : 'text-neutral-700'
-            }`}
+            onClick={() => setAccountOpen(true)}
+            className="min-h-[52px] flex flex-col items-center justify-center gap-1 text-[11px] font-bold text-neutral-800 hover:text-[#FB7701] cursor-pointer"
           >
-            <LayoutGrid className="w-4 h-4" />
-            <span>Categories</span>
+            <UserIcon className="w-5 h-5" />
+            <span>Orders</span>
           </button>
 
           <div className="flex items-center justify-center px-0.5">
@@ -1622,10 +1631,10 @@ function ZenovaMartApp() {
               target="_blank"
               rel="noopener noreferrer"
               aria-label="Order or Chat on WhatsApp"
-              className="w-full max-w-[76px] py-1.5 px-1.5 rounded-full bg-[#25D366] hover:bg-[#1EBE5D] active:scale-95 text-white shadow-sm flex flex-col items-center justify-center gap-0.5 transition-all"
+              className="w-full max-w-[84px] py-2 px-2 rounded-full bg-[#25D366] hover:bg-[#1EBE5D] active:scale-95 text-white shadow-md flex flex-col items-center justify-center gap-0.5 transition-all"
             >
-              <WhatsAppIcon className="w-4 h-4 shrink-0 text-white" />
-              <span className="text-[9.5px] font-bold leading-none tracking-tight">
+              <WhatsAppIcon className="w-5 h-5 shrink-0 text-white" />
+              <span className="text-[10.5px] font-extrabold leading-none tracking-tight">
                 WhatsApp
               </span>
             </a>
@@ -1633,33 +1642,35 @@ function ZenovaMartApp() {
 
           <button
             type="button"
+            onClick={() => setMobileCategoriesOpen(true)}
+            className={`min-h-[52px] flex flex-col items-center justify-center gap-1 text-[11px] font-bold cursor-pointer ${
+              mobileCategoriesOpen ? 'text-[#FB7701]' : 'text-neutral-800'
+            }`}
+          >
+            <LayoutGrid className="w-5 h-5" />
+            <span>Categories</span>
+          </button>
+
+          <button
+            type="button"
             onClick={() => setCartOpen(true)}
-            className="relative min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold text-neutral-700 cursor-pointer"
+            className="relative min-h-[52px] flex flex-col items-center justify-center gap-1 text-[11px] font-bold text-neutral-800 cursor-pointer"
           >
             <span className="relative">
-              <ShoppingCart className="w-4 h-4" />
+              <ShoppingCart className="w-5 h-5" />
               {totalCartCount > 0 && (
-                <span className="absolute -top-1.5 -right-2.5 min-w-[16px] h-[16px] px-1 rounded-full bg-[#FB7701] text-white text-[9px] font-bold font-mono-num flex items-center justify-center">
+                <span className="absolute -top-1.5 -right-2.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#FB7701] text-white text-[10px] font-bold font-mono-num flex items-center justify-center">
                   {totalCartCount}
                 </span>
               )}
             </span>
             <span>Cart</span>
           </button>
-
-          <button
-            type="button"
-            onClick={() => setAccountOpen(true)}
-            className="min-h-[44px] flex flex-col items-center justify-center gap-0.5 text-[10px] font-semibold text-neutral-700 cursor-pointer"
-          >
-            <UserIcon className="w-4 h-4" />
-            <span>Orders</span>
-          </button>
         </nav>
       )}
 
       {/* Dark Storefront Footer matching Temu.com */}
-      <footer className="bg-[#111111] text-neutral-300 mt-8 pb-16 sm:pb-0">
+      <footer className="bg-[#111111] text-neutral-300 mt-8 pb-24 sm:pb-0">
         <div className="max-w-[1440px] mx-auto px-4 py-8 sm:py-10 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 sm:gap-8 text-xs">
           <div className="space-y-3">
             {safeLogoSrc(storeConfig.logoUrl) && (
@@ -1810,7 +1821,7 @@ function ZenovaMartApp() {
         </div>
 
         <div className="border-t border-neutral-800">
-          <div className="max-w-[1440px] mx-auto px-4 py-4 pb-6 sm:pr-44 flex flex-col sm:flex-row items-center justify-between gap-3 text-[11px] text-neutral-500">
+          <div className="max-w-[1440px] mx-auto px-4 py-4 flex flex-col sm:flex-row items-center justify-between gap-3 text-[11px] text-neutral-500">
             <span>© {new Date().getFullYear()} {storeConfig.brandName} Pakistan. All rights reserved.</span>
             <div className="flex flex-wrap items-center justify-center gap-4">
               <span className="font-mono-num text-neutral-400">

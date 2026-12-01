@@ -102,6 +102,12 @@ export const Header: React.FC<HeaderProps> = ({
     storeConfig.shippingBarTitle.toLowerCase().includes('free shipping')
       ? 'Cash on Delivery Nationwide'
       : storeConfig.shippingBarTitle;
+  const effectiveShippingSubtitle =
+    !storeConfig.freeShippingEnabled &&
+    (storeConfig.shippingBarSubtitle.toLowerCase().includes('limited-time offer') ||
+      storeConfig.shippingBarSubtitle.toLowerCase().includes('delivery rs.'))
+      ? 'Standard Delivery · PostEx, Speedaf & TCS'
+      : storeConfig.shippingBarSubtitle;
 
   const megaRef = useRef<HTMLDivElement>(null);
   const supportRef = useRef<HTMLDivElement>(null);
@@ -170,9 +176,9 @@ export const Header: React.FC<HeaderProps> = ({
                   <p className="text-[11px] font-bold text-[#A3E635] whitespace-nowrap">
                     {effectiveShippingBarTitle}
                   </p>
-                  {storeConfig.shippingBarSubtitle && (
+                  {effectiveShippingSubtitle && (
                     <p className="text-[10px] text-neutral-300 hidden sm:block whitespace-nowrap">
-                      {storeConfig.shippingBarSubtitle}
+                      {effectiveShippingSubtitle}
                     </p>
                   )}
                 </div>
@@ -653,7 +659,7 @@ export const Header: React.FC<HeaderProps> = ({
                 <div>
                   <p className="text-sm font-bold leading-tight">Categories & Menu</p>
                   <p className="text-[10px] text-neutral-300">
-                    {storeConfig.shippingBarTitle} · PKR COD
+                    {effectiveShippingBarTitle} · PKR COD
                   </p>
                 </div>
               </div>

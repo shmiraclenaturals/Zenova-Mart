@@ -20,7 +20,9 @@ import {
   Layers,
   Lock,
   LogOut,
+  MapPin,
   Package,
+  Phone,
   Plus,
   RotateCcw,
   Search,
@@ -108,6 +110,7 @@ import {
   findExplicitColorGalleryIndex,
   getColorHex,
   parseColorsCsv,
+  resolveColorGalleryIndex,
   sanitizeColorImageIndexes,
 } from '../utils/colorMapping';
 import {
@@ -274,9 +277,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [editNewSubName, setEditNewSubName] = useState('');
   const [editNewSubImage, setEditNewSubImage] = useState('');
 
-  // Order filters
+  // Order filters & photo preview lightbox
   const [orderStatusFilter, setOrderStatusFilter] = useState<string>('All');
   const [orderSearch, setOrderSearch] = useState('');
+  const [previewOrderPhoto, setPreviewOrderPhoto] = useState<{
+    url: string;
+    title: string;
+  } | null>(null);
 
   // Add Product Form State (5 Multi-Angle Photo Slots: Index 0 = Main Cover, 1..4 = Angles 2..5)
   const defaultCat = categories[1] || categories[0] || MEGA_CATEGORIES[1];
@@ -532,10 +539,24 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         o.orderCode.toLowerCase().includes(q) ||
         o.customerName.toLowerCase().includes(q) ||
         o.phone.toLowerCase().includes(q) ||
-        o.city.toLowerCase().includes(q);
+        o.city.toLowerCase().includes(q) ||
+        o.address.toLowerCase().includes(q) ||
+        o.items.some((it) => it.title.toLowerCase().includes(q));
       return matchStatus && matchSearch;
     });
   }, [orders, orderStatusFilter, orderSearch]);
+
+  const resolveOrderItemPhoto = (it: Order['items'][number]): string => {
+    if (it.imageUrl && it.imageUrl.trim().length > 0 && !it.imageUrl.includes('/api/product-image/')) {
+      return it.imageUrl;
+    }
+    const prod = products.find((p) => p.id === it.productId);
+    if (prod) {
+      const idx = resolveColorGalleryIndex(prod, it.color || '');
+      return prod.gallery?.[idx] || prod.imageUrl || it.imageUrl || '';
+    }
+    return it.imageUrl || '';
+  };
 
   const clearPendingChallenge = () => {
     setPendingChallenge(null);
@@ -2983,6 +3004,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                               Math.max(0, Math.round(Number(p.deliveryFeePkr ?? 0))) || 250,
                             freeDeliveryThresholdPkr: 0,
                             shippingBarTitle: 'Cash on Delivery Nationwide',
+                            shippingBarSubtitle: 'Standard Delivery · PostEx, Speedaf & TCS',
                           }))
                         }
                         className={`p-2.5 rounded-lg border text-left transition-colors cursor-pointer ${
@@ -3330,150 +3352,420 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   No Cash on Delivery orders match this filter yet.
                 </div>
               ) : (
-                <div className="overflow-x-auto">
-                  <table className="w-full text-left border-collapse text-xs">
-                    <thead>
-                      <tr className="border-b border-neutral-200 bg-neutral-50 text-neutral-600 font-semibold">
-                        <th className="py-3 px-4">Order</th>
-                        <th className="py-3 px-4">Customer & Address</th>
-                        <th className="py-3 px-4">Items</th>
-                        <th className="py-3 px-4 text-right">Total COD</th>
-                        <th className="py-3 px-4">Status</th>
-                        <th className="py-3 px-4 text-right">WhatsApp</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-neutral-100">
-                      {filteredOrders.map((ord) => {
-                        const cleanDigits = ord.phone.replace(/\D/g, '');
-                        const waTarget = cleanDigits.startsWith('0')
-                          ? `92${cleanDigits.slice(1)}`
-                          : cleanDigits.startsWith('92')
-                          ? cleanDigits
-                          : WHATSAPP_NUMBERS.primary.intl;
+                <>
+                  {/* Mobile Professional Order Cards */}
+                  <div className="md:hidden divide-y divide-neutral-200">
+                    {filteredOrders.map((ord) => {
+                      const cleanDigits = ord.phone.replace(/\D/g, '');
+                      const waTarget = cleanDigits.startsWith('0')
+                        ? `92${cleanDigits.slice(1)}`
+                        : cleanDigits.startsWith('92')
+                        ? cleanDigits
+                        : WHATSAPP_NUMBERS.primary.intl;
+                      const channelLabel =
+                        ord.channel === 'whatsapp_03367887262'
+                          ? 'WhatsApp 1'
+                          : ord.channel === 'whatsapp_03214883442'
+                          ? 'WhatsApp 2'
+                          : 'Direct COD';
 
-                        return (
-                          <tr key={ord.id} className="hover:bg-neutral-50/70 align-top">
-                            <td className="py-3 px-4">
-                              <p className="font-mono-num font-bold text-neutral-900">
+                      return (
+                        <div key={ord.id} className="p-4 space-y-3 bg-white">
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2">
+                              <span className="font-mono-num text-sm font-extrabold text-neutral-900">
                                 {ord.orderCode}
-                              </p>
-                              <p className="text-[11px] text-neutral-500">COD · {ord.channel}</p>
-                            </td>
-                            <td className="py-3 px-4 max-w-xs">
-                              <p className="font-semibold text-neutral-900">
-                                {ord.customerName} ·{' '}
-                                <span className="font-mono-num">{ord.phone}</span>
-                              </p>
-                              <p className="text-[11px] text-neutral-600">
-                                {ord.address}, {ord.city}
-                              </p>
-                              {ord.notes && (
-                                <p className="text-[11px] text-amber-700 mt-0.5">
-                                  Note: {ord.notes}
-                                </p>
-                              )}
-                            </td>
-                            <td className="py-3 px-4 max-w-xs space-y-1">
-                              {ord.items.map((it, idx) => (
-                                <p key={idx} className="text-[11px] text-neutral-700 truncate">
-                                  {it.quantity}x {it.title} ({it.color})
-                                </p>
-                              ))}
-                            </td>
-                            <td className="py-3 px-4 text-right font-mono-num">
-                              <p className="font-bold text-neutral-900">{formatPkr(ord.totalPkr)}</p>
-                              {ord.deliveryFeePkr !== undefined && (
-                                <p className="text-[10px] text-neutral-500">
-                                  {ord.subtotalPkr !== undefined
-                                    ? `Items ${formatPkr(ord.subtotalPkr)} + `
-                                    : ''}
-                                  {ord.deliveryFeePkr > 0
-                                    ? `Del ${formatPkr(ord.deliveryFeePkr)}`
-                                    : 'Free Del'}
-                                </p>
-                              )}
-                            </td>
-                            <td className="py-3 px-4 space-y-1.5">
-                              <select
-                                value={ord.status}
-                                onChange={(e) => {
-                                  const nextStatus = e.target.value as OrderStatus;
-                                  void updateOrderStatus(ord.id, nextStatus).then(() =>
-                                    showToast(`Order ${ord.orderCode} updated to ${nextStatus}`)
-                                  );
-                                }}
-                                className="px-2.5 py-1.5 rounded-lg border border-neutral-300 bg-white text-xs font-semibold"
+                              </span>
+                              <span
+                                className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
+                                  ord.channel.startsWith('whatsapp')
+                                    ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                    : 'bg-orange-50 text-[#FB7701] border border-orange-200'
+                                }`}
                               >
-                                {['Pending', 'Confirmed', 'Dispatched', 'Delivered', 'Cancelled'].map(
-                                  (s) => (
+                                {channelLabel}
+                              </span>
+                            </div>
+                            <span className="font-mono-num text-sm font-extrabold text-[#FB7701]">
+                              {formatPkr(ord.totalPkr)}
+                            </span>
+                          </div>
+
+                          {/* Customer Name, Phone & Full Address Card */}
+                          <div className="p-3 rounded-xl bg-neutral-50 border border-neutral-200 space-y-1.5 text-xs">
+                            <div className="flex items-center justify-between gap-2">
+                              <p className="font-extrabold text-sm text-neutral-900">
+                                {ord.customerName}
+                              </p>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  void navigator.clipboard?.writeText(ord.phone);
+                                  showToast(`Copied ${ord.phone}`);
+                                }}
+                                className="inline-flex items-center gap-1 px-2 py-1 rounded bg-white border border-neutral-300 text-[11px] font-mono-num font-bold text-emerald-700 cursor-pointer"
+                              >
+                                <Phone className="w-3 h-3" />
+                                {ord.phone}
+                                <Copy className="w-3 h-3 text-neutral-400" />
+                              </button>
+                            </div>
+                            <p className="text-neutral-700 flex items-start gap-1.5 leading-snug">
+                              <MapPin className="w-3.5 h-3.5 text-[#FB7701] shrink-0 mt-0.5" />
+                              <span>
+                                <strong className="text-neutral-900">{ord.city}:</strong>{' '}
+                                {ord.address}
+                              </span>
+                            </p>
+                            {ord.notes && (
+                              <p className="text-[11px] text-amber-800 bg-amber-50 px-2 py-1 rounded border border-amber-200">
+                                Note: {ord.notes}
+                              </p>
+                            )}
+                          </div>
+
+                          {/* Ordered Products with Photos */}
+                          <div className="space-y-2">
+                            {ord.items.map((it, idx) => {
+                              const thumb = resolveOrderItemPhoto(it);
+                              return (
+                                <div
+                                  key={idx}
+                                  className="flex items-center gap-2.5 p-2 rounded-xl border border-neutral-200 bg-white"
+                                >
+                                  {thumb ? (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        setPreviewOrderPhoto({ url: thumb, title: it.title })
+                                      }
+                                      className="w-14 h-14 rounded-lg overflow-hidden border border-neutral-200 bg-neutral-100 shrink-0 cursor-pointer"
+                                    >
+                                      <img
+                                        src={thumb}
+                                        alt={it.title}
+                                        referrerPolicy="no-referrer"
+                                        draggable={false}
+                                        className="w-full h-full object-cover"
+                                      />
+                                    </button>
+                                  ) : (
+                                    <div className="w-14 h-14 rounded-lg border border-neutral-200 bg-neutral-100 flex items-center justify-center shrink-0">
+                                      <Package className="w-5 h-5 text-neutral-400" />
+                                    </div>
+                                  )}
+                                  <div className="min-w-0 flex-1 text-xs">
+                                    <p className="font-bold text-neutral-900 line-clamp-2 leading-snug">
+                                      {it.title}
+                                    </p>
+                                    <p className="text-[11px] text-neutral-600 mt-0.5">
+                                      Option: <strong>{it.color || 'Standard'}</strong> · Qty:{' '}
+                                      <strong className="font-mono-num">{it.quantity}</strong> ·{' '}
+                                      <span className="font-mono-num font-bold text-neutral-900">
+                                        {formatPkr(it.pricePkr * it.quantity)}
+                                      </span>
+                                    </p>
+                                  </div>
+                                </div>
+                              );
+                            })}
+                          </div>
+
+                          {/* Status & WhatsApp Actions */}
+                          <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                            <select
+                              value={ord.status}
+                              onChange={(e) => {
+                                const nextStatus = e.target.value as OrderStatus;
+                                void updateOrderStatus(ord.id, nextStatus).then(() =>
+                                  showToast(`Order ${ord.orderCode} updated to ${nextStatus}`)
+                                );
+                              }}
+                              className="px-3 py-2 rounded-lg border border-neutral-300 bg-white text-xs font-bold"
+                            >
+                              {['Pending', 'Confirmed', 'Dispatched', 'Delivered', 'Cancelled'].map(
+                                (s) => (
+                                  <option key={s} value={s}>
+                                    {s}
+                                  </option>
+                                )
+                              )}
+                            </select>
+
+                            <a
+                              href={`https://wa.me/${waTarget}?text=${encodeURIComponent(
+                                `Assalam-o-Alaikum ${ord.customerName}, your Zenova Mart COD Order #${ord.orderCode} (${formatPkr(
+                                  ord.totalPkr
+                                )}) is currently: ${ord.status}.`
+                              )}`}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#25D366] hover:bg-[#1EBE5D] text-white text-xs font-bold"
+                            >
+                              <WhatsAppIcon className="w-4 h-4 text-white" />
+                              WhatsApp Customer
+                            </a>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {/* Desktop Structured Table with Product Photos & Full Customer Details */}
+                  <div className="hidden md:block overflow-x-auto">
+                    <table className="w-full text-left border-collapse text-xs">
+                      <thead>
+                        <tr className="border-b border-neutral-200 bg-neutral-50 text-neutral-600 font-semibold">
+                          <th className="py-3 px-4">Order</th>
+                          <th className="py-3 px-4">Ordered Product &amp; Photo</th>
+                          <th className="py-3 px-4">Customer Name, Phone &amp; Address</th>
+                          <th className="py-3 px-4 text-right">Total COD</th>
+                          <th className="py-3 px-4">Status</th>
+                          <th className="py-3 px-4 text-right">WhatsApp</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-neutral-100">
+                        {filteredOrders.map((ord) => {
+                          const cleanDigits = ord.phone.replace(/\D/g, '');
+                          const waTarget = cleanDigits.startsWith('0')
+                            ? `92${cleanDigits.slice(1)}`
+                            : cleanDigits.startsWith('92')
+                            ? cleanDigits
+                            : WHATSAPP_NUMBERS.primary.intl;
+                          const channelLabel =
+                            ord.channel === 'whatsapp_03367887262'
+                              ? 'WhatsApp 1'
+                              : ord.channel === 'whatsapp_03214883442'
+                              ? 'WhatsApp 2'
+                              : 'Direct COD';
+
+                          return (
+                            <tr key={ord.id} className="hover:bg-neutral-50/70 align-top">
+                              <td className="py-3.5 px-4 whitespace-nowrap">
+                                <p className="font-mono-num font-extrabold text-neutral-900">
+                                  {ord.orderCode}
+                                </p>
+                                <span
+                                  className={`inline-block mt-1 px-2 py-0.5 rounded text-[10px] font-bold ${
+                                    ord.channel.startsWith('whatsapp')
+                                      ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                                      : 'bg-orange-50 text-[#FB7701] border border-orange-200'
+                                  }`}
+                                >
+                                  {channelLabel}
+                                </span>
+                              </td>
+
+                              <td className="py-3.5 px-4 max-w-sm space-y-2">
+                                {ord.items.map((it, idx) => {
+                                  const thumb = resolveOrderItemPhoto(it);
+                                  return (
+                                    <div key={idx} className="flex items-center gap-2.5">
+                                      {thumb ? (
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            setPreviewOrderPhoto({ url: thumb, title: it.title })
+                                          }
+                                          title="Click to enlarge product photo"
+                                          className="w-14 h-14 rounded-lg overflow-hidden border border-neutral-200 bg-neutral-100 shrink-0 hover:border-[#FB7701] transition-colors cursor-pointer"
+                                        >
+                                          <img
+                                            src={thumb}
+                                            alt={it.title}
+                                            referrerPolicy="no-referrer"
+                                            draggable={false}
+                                            className="w-full h-full object-cover"
+                                          />
+                                        </button>
+                                      ) : (
+                                        <div className="w-14 h-14 rounded-lg border border-neutral-200 bg-neutral-100 flex items-center justify-center shrink-0">
+                                          <Package className="w-5 h-5 text-neutral-400" />
+                                        </div>
+                                      )}
+                                      <div className="min-w-0">
+                                        <p className="font-semibold text-neutral-900 line-clamp-2 leading-snug">
+                                          {it.title}
+                                        </p>
+                                        <p className="text-[11px] text-neutral-600 mt-0.5">
+                                          Color: <strong>{it.color || 'Standard'}</strong> · Qty:{' '}
+                                          <strong className="font-mono-num">{it.quantity}</strong> ·{' '}
+                                          <span className="font-mono-num font-bold text-neutral-900">
+                                            {formatPkr(it.pricePkr * it.quantity)}
+                                          </span>
+                                        </p>
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </td>
+
+                              <td className="py-3.5 px-4 max-w-xs space-y-1.5">
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <span className="text-[13px] font-extrabold text-neutral-900">
+                                    {ord.customerName}
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      void navigator.clipboard?.writeText(ord.phone);
+                                      showToast(`Copied ${ord.phone}`);
+                                    }}
+                                    title="Copy customer phone"
+                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-emerald-50 border border-emerald-200 text-[11px] font-mono-num font-bold text-emerald-800 hover:bg-emerald-100 cursor-pointer"
+                                  >
+                                    <Phone className="w-3 h-3" />
+                                    {ord.phone}
+                                  </button>
+                                </div>
+                                <p className="text-[11.5px] text-neutral-800 bg-neutral-50 border border-neutral-200 rounded-lg px-2.5 py-1.5 leading-snug">
+                                  <span className="font-bold text-neutral-900">{ord.city}:</span>{' '}
+                                  {ord.address}
+                                </p>
+                                {ord.notes && (
+                                  <p className="text-[11px] text-amber-800">
+                                    Note: {ord.notes}
+                                  </p>
+                                )}
+                              </td>
+
+                              <td className="py-3.5 px-4 text-right font-mono-num whitespace-nowrap">
+                                <p className="font-extrabold text-neutral-900">
+                                  {formatPkr(ord.totalPkr)}
+                                </p>
+                                {ord.deliveryFeePkr !== undefined && (
+                                  <p className="text-[10px] text-neutral-500">
+                                    {ord.subtotalPkr !== undefined
+                                      ? `Items ${formatPkr(ord.subtotalPkr)}`
+                                      : ''}
+                                    {ord.deliveryFeePkr > 0
+                                      ? ` + ${formatPkr(ord.deliveryFeePkr)}`
+                                      : ' · Cash on Delivery'}
+                                  </p>
+                                )}
+                              </td>
+
+                              <td className="py-3.5 px-4 space-y-1.5">
+                                <select
+                                  value={ord.status}
+                                  onChange={(e) => {
+                                    const nextStatus = e.target.value as OrderStatus;
+                                    void updateOrderStatus(ord.id, nextStatus).then(() =>
+                                      showToast(`Order ${ord.orderCode} updated to ${nextStatus}`)
+                                    );
+                                  }}
+                                  className="px-2.5 py-1.5 rounded-lg border border-neutral-300 bg-white text-xs font-semibold"
+                                >
+                                  {[
+                                    'Pending',
+                                    'Confirmed',
+                                    'Dispatched',
+                                    'Delivered',
+                                    'Cancelled',
+                                  ].map((s) => (
                                     <option key={s} value={s}>
                                       {s}
                                     </option>
-                                  )
-                                )}
-                              </select>
-                              <div className="flex flex-wrap gap-1">
-                                {ord.status === 'Pending' && (
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      void updateOrderStatus(ord.id, 'Confirmed').then(() =>
-                                        showToast(`Order ${ord.orderCode} Confirmed`)
-                                      )
-                                    }
-                                    className="px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 text-[10px] font-bold hover:bg-blue-100 cursor-pointer"
-                                  >
-                                    Confirm →
-                                  </button>
-                                )}
-                                {ord.status === 'Confirmed' && (
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      void updateOrderStatus(ord.id, 'Dispatched').then(() =>
-                                        showToast(`Order ${ord.orderCode} Dispatched`)
-                                      )
-                                    }
-                                    className="px-2 py-0.5 rounded bg-orange-50 text-[#FB7701] border border-orange-200 text-[10px] font-bold hover:bg-orange-100 cursor-pointer"
-                                  >
-                                    Dispatch →
-                                  </button>
-                                )}
-                                {ord.status === 'Dispatched' && (
-                                  <button
-                                    type="button"
-                                    onClick={() =>
-                                      void updateOrderStatus(ord.id, 'Delivered').then(() =>
-                                        showToast(`Order ${ord.orderCode} Delivered`)
-                                      )
-                                    }
-                                    className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold hover:bg-emerald-100 cursor-pointer"
-                                  >
-                                    Mark Delivered ✓
-                                  </button>
-                                )}
-                              </div>
-                            </td>
-                            <td className="py-3 px-4 text-right">
-                              <a
-                                href={`https://wa.me/${waTarget}?text=${encodeURIComponent(
-                                  `Assalam-o-Alaikum ${ord.customerName}, your Zenova Mart COD Order #${ord.orderCode} (${formatPkr(
-                                    ord.totalPkr
-                                  )}) is currently: ${ord.status}.`
-                                )}`}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
-                              >
-                                <WhatsAppIcon className="w-3.5 h-3.5" />
-                                Message
-                              </a>
-                            </td>
-                          </tr>
-                        );
-                      })}
-                    </tbody>
-                  </table>
+                                  ))}
+                                </select>
+                                <div className="flex flex-wrap gap-1">
+                                  {ord.status === 'Pending' && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        void updateOrderStatus(ord.id, 'Confirmed').then(() =>
+                                          showToast(`Order ${ord.orderCode} Confirmed`)
+                                        )
+                                      }
+                                      className="px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 text-[10px] font-bold hover:bg-blue-100 cursor-pointer"
+                                    >
+                                      Confirm →
+                                    </button>
+                                  )}
+                                  {ord.status === 'Confirmed' && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        void updateOrderStatus(ord.id, 'Dispatched').then(() =>
+                                          showToast(`Order ${ord.orderCode} Dispatched`)
+                                        )
+                                      }
+                                      className="px-2 py-0.5 rounded bg-orange-50 text-[#FB7701] border border-orange-200 text-[10px] font-bold hover:bg-orange-100 cursor-pointer"
+                                    >
+                                      Dispatch →
+                                    </button>
+                                  )}
+                                  {ord.status === 'Dispatched' && (
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        void updateOrderStatus(ord.id, 'Delivered').then(() =>
+                                          showToast(`Order ${ord.orderCode} Delivered`)
+                                        )
+                                      }
+                                      className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold hover:bg-emerald-100 cursor-pointer"
+                                    >
+                                      Mark Delivered ✓
+                                    </button>
+                                  )}
+                                </div>
+                              </td>
+
+                              <td className="py-3.5 px-4 text-right">
+                                <a
+                                  href={`https://wa.me/${waTarget}?text=${encodeURIComponent(
+                                    `Assalam-o-Alaikum ${ord.customerName}, your Zenova Mart COD Order #${ord.orderCode} (${formatPkr(
+                                      ord.totalPkr
+                                    )}) is currently: ${ord.status}.`
+                                  )}`}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#25D366] hover:bg-[#1EBE5D] text-white font-semibold"
+                                >
+                                  <WhatsAppIcon className="w-3.5 h-3.5 text-white" />
+                                  Message
+                                </a>
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                </>
+              )}
+
+              {previewOrderPhoto && (
+                <div
+                  className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xs flex items-center justify-center p-4"
+                  onClick={() => setPreviewOrderPhoto(null)}
+                >
+                  <div
+                    className="bg-white rounded-2xl max-w-md w-full overflow-hidden shadow-2xl border border-neutral-200"
+                    onClick={(e) => e.stopPropagation()}
+                  >
+                    <div className="px-4 py-3 border-b border-neutral-200 flex items-center justify-between gap-2">
+                      <p className="text-xs font-bold text-neutral-900 truncate">
+                        {previewOrderPhoto.title}
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => setPreviewOrderPhoto(null)}
+                        className="w-8 h-8 rounded-full hover:bg-neutral-100 flex items-center justify-center cursor-pointer"
+                      >
+                        <X className="w-4 h-4" />
+                      </button>
+                    </div>
+                    <div className="p-4 bg-neutral-50 flex items-center justify-center">
+                      <img
+                        src={previewOrderPhoto.url}
+                        alt={previewOrderPhoto.title}
+                        referrerPolicy="no-referrer"
+                        draggable={false}
+                        className="max-h-[65vh] w-auto rounded-xl object-contain"
+                      />
+                    </div>
+                  </div>
                 </div>
               )}
             </div>
@@ -4110,6 +4402,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                               shippingBarTitle: noFreeShipping
                                 ? 'Cash on Delivery Nationwide'
                                 : 'Free shipping on all orders',
+                              shippingBarSubtitle: 'Standard Delivery · PostEx, Speedaf & TCS',
                             }));
                           }}
                           className="accent-emerald-600 w-4 h-4"

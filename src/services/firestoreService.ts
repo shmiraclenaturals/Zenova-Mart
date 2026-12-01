@@ -1180,7 +1180,7 @@ export function subscribeStoreConfig(
       const rawTitle = typeof data.shippingBarTitle === 'string' ? data.shippingBarTitle.trim() : '';
       const shippingBarTitle =
         !freeShippingEnabled &&
-        (!rawTitle || rawTitle.toLowerCase() === 'free shipping on all orders')
+        (!rawTitle || rawTitle.toLowerCase().includes('free shipping'))
           ? DEFAULT_STORE_CONFIG.shippingBarTitle
           : rawTitle || DEFAULT_STORE_CONFIG.shippingBarTitle;
 
@@ -1192,16 +1192,29 @@ export function subscribeStoreConfig(
           : DEFAULT_STORE_CONFIG.deliveryFeePkr;
       const deliveryFeePkr =
         !freeShippingEnabled &&
-        typeof data.freeShippingEnabled !== 'boolean' &&
-        parsedFee === 0
+        parsedFee === 0 &&
+        (typeof data.freeShippingEnabled !== 'boolean' ||
+          !rawTitle ||
+          rawTitle.toLowerCase().includes('free shipping'))
           ? DEFAULT_STORE_CONFIG.deliveryFeePkr
           : parsedFee;
+
+      const rawSubtitle =
+        typeof data.shippingBarSubtitle === 'string' ? data.shippingBarSubtitle.trim() : '';
+      const shippingBarSubtitle =
+        !freeShippingEnabled &&
+        (!rawSubtitle ||
+          rawSubtitle.toLowerCase().includes('limited-time offer') ||
+          rawSubtitle.toLowerCase().includes('delivery rs.'))
+          ? DEFAULT_STORE_CONFIG.shippingBarSubtitle
+          : rawSubtitle || DEFAULT_STORE_CONFIG.shippingBarSubtitle;
 
       onData({
         ...DEFAULT_STORE_CONFIG,
         ...data,
         logoUrl: safeLogoSrc(data.logoUrl) || '',
         shippingBarTitle,
+        shippingBarSubtitle,
         heroBannerImage:
           typeof data.heroBannerImage === 'string' && data.heroBannerImage.trim()
             ? data.heroBannerImage.trim()

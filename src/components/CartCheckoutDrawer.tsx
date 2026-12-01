@@ -21,6 +21,7 @@ import {
 import {
   buildWhatsAppCartOrderUrl,
   calculateDeliveryFee,
+  compressOrderItemImage,
   formatPkr,
   formatWhatsAppDisplay,
   isFreeShippingActive,
@@ -69,6 +70,8 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
     phone: string;
     city: string;
     address: string;
+    notes?: string;
+    whatsappUrl?: string;
   } | null>(null);
 
   if (!isOpen) return null;
@@ -81,48 +84,62 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
   const freeShipActive = isFreeShippingActive(storeConfig, deliveryFee);
   const grandTotal = subtotal + deliveryFee;
 
-  const handleSubmitCod = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setErrorMsg('');
+  const buildOrderItemsWithImages = async () => {
+    return Promise.all(
+      items.map(async (item) => {
+        const colorIdx = resolveColorGalleryIndex(item.product, item.selectedColor);
+        const colorImg = item.product.gallery?.[colorIdx] || item.product.imageUrl;
+        const safeImg = await compressOrderItemImage(colorImg);
+        return {
+          productId: item.product.id,
+          title: item.product.title.slice(0, 120),
+          pricePkr: item.product.pricePkr,
+          quantity: item.quantity,
+          color: item.selectedColor,
+          imageUrl: safeImg,
+        };
+      })
+    );
+  };
 
+  const validateCustomerFields = (): boolean => {
     if (items.length === 0) {
       setErrorMsg('Your cart is empty.');
-      return;
+      return false;
     }
     if (customerName.trim().length < 2) {
       setErrorMsg('Please enter your full name.');
-      return;
+      return false;
     }
     if (phone.trim().length < 7) {
-      setErrorMsg('Please enter a valid mobile number (e.g. 03XX-XXXXXXX).');
-      return;
+      setErrorMsg('Please enter a valid mobile / WhatsApp number (e.g. 03XX-XXXXXXX).');
+      return false;
     }
     if (address.trim().length < 5) {
       setErrorMsg('Please enter your complete delivery street address.');
-      return;
+      return false;
     }
+    return true;
+  };
+
+  const submitCartOrder = async (
+    channel: OrderChannel,
+    openWhatsAppIntl?: string
+  ) => {
+    setErrorMsg('');
+    if (!validateCustomerFields()) return;
 
     setSubmitting(true);
     try {
+      const orderItems = await buildOrderItemsWithImages();
       const { orderCode } = await createCodOrder({
         customerName,
         phone,
         city,
         address,
         notes,
-        channel: 'checkout_cod',
-        items: items.map((item) => {
-          const colorIdx = resolveColorGalleryIndex(item.product, item.selectedColor);
-          const colorImg = item.product.gallery?.[colorIdx] || item.product.imageUrl;
-          return {
-            productId: item.product.id,
-            title: item.product.title.slice(0, 120),
-            pricePkr: item.product.pricePkr,
-            quantity: item.quantity,
-            color: item.selectedColor,
-            imageUrl: colorImg.startsWith('data:') ? '' : colorImg.slice(0, 200),
-          };
-        }),
+        channel,
+        items: orderItems,
         subtotalPkr: subtotal,
         deliveryFeePkr: deliveryFee,
         totalPkr: grandTotal,
@@ -130,13 +147,32 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
 
       for (const item of items) {
         void logAnalyticsEvent({
-          eventType: 'cod_checkout',
+          eventType: channel === 'checkout_cod' ? 'cod_checkout' : 'whatsapp_click',
           productId: item.product.id,
           productTitle: item.product.title,
           category: item.product.category,
-          platform: 'cod_checkout',
+          platform: channel,
         });
       }
+
+      const customerPayload = {
+        orderCode,
+        name: customerName.trim(),
+        phone: phone.trim(),
+        city,
+        address: address.trim(),
+        notes: notes.trim() || undefined,
+      };
+      const waUrl = openWhatsAppIntl
+        ? buildWhatsAppCartOrderUrl(
+            openWhatsAppIntl,
+            items,
+            subtotal,
+            customerPayload,
+            deliveryFee,
+            Boolean(storeConfig.freeShippingEnabled)
+          )
+        : undefined;
 
       setConfirmedOrder({
         orderCode,
@@ -144,31 +180,30 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
         deliveryFeePkr: deliveryFee,
         totalPkr: grandTotal,
         items: [...items],
-        name: customerName,
-        phone,
-        city,
-        address,
+        name: customerPayload.name,
+        phone: customerPayload.phone,
+        city: customerPayload.city,
+        address: customerPayload.address,
+        notes: customerPayload.notes,
+        whatsappUrl: waUrl,
       });
       onClearCart();
+
+      if (waUrl) {
+        window.open(waUrl, '_blank', 'noopener,noreferrer');
+      }
     } catch (err) {
       setErrorMsg(
-        err instanceof Error ? err.message : 'Unable to submit order. Please try WhatsApp below.'
+        err instanceof Error ? err.message : 'Unable to submit order. Please try again.'
       );
     } finally {
       setSubmitting(false);
     }
   };
 
-  const handleWhatsAppCartClick = (channel: OrderChannel) => {
-    for (const item of items) {
-      void logAnalyticsEvent({
-        eventType: 'whatsapp_click',
-        productId: item.product.id,
-        productTitle: item.product.title,
-        category: item.product.category,
-        platform: channel,
-      });
-    }
+  const handleSubmitCod = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await submitCartOrder('checkout_cod');
   };
 
   return (
@@ -226,16 +261,31 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
                   {confirmedOrder.address}, {confirmedOrder.city}
                 </p>
                 <div className="border-t border-neutral-200 pt-2 mt-2 space-y-1">
-                  {confirmedOrder.items.map((it) => (
-                    <div key={`${it.product.id}-${it.selectedColor}`} className="flex justify-between">
-                      <span className="truncate pr-2">
-                        {it.quantity}x {it.product.title}
-                      </span>
+                  {confirmedOrder.items.map((it) => {
+                    const colorIdx = resolveColorGalleryIndex(it.product, it.selectedColor);
+                    const imgSrc = it.product.gallery?.[colorIdx] || it.product.imageUrl;
+                    return (
+                    <div key={`${it.product.id}-${it.selectedColor}`} className="flex items-center justify-between gap-2.5 py-1">
+                      <div className="flex items-center gap-2 min-w-0">
+                        {imgSrc && (
+                          <img
+                            src={imgSrc}
+                            alt={it.product.title}
+                            referrerPolicy="no-referrer"
+                            draggable={false}
+                            className="w-9 h-9 rounded-md object-cover border border-neutral-200 bg-white shrink-0"
+                          />
+                        )}
+                        <span className="truncate">
+                          {it.quantity}x {it.product.title} ({it.selectedColor})
+                        </span>
+                      </div>
                       <span className="font-mono-num font-semibold shrink-0">
                         {formatPkr(it.product.pricePkr * it.quantity)}
                       </span>
                     </div>
-                  ))}
+                    );
+                  })}
                   <div className="border-t border-neutral-200 pt-1.5 mt-1.5 space-y-1 text-neutral-600">
                     <div className="flex justify-between">
                       <span>Items Subtotal</span>
@@ -434,55 +484,11 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
                 })}
               </div>
 
-              {/* Dual WhatsApp Instant Order Buttons */}
-              <div className="p-4 rounded-xl border border-emerald-200 bg-emerald-50/70 space-y-2.5">
-                <p className="text-xs font-bold text-emerald-950">
-                  Option 1: Quick Order via WhatsApp (Both Numbers Active)
-                </p>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    <a
-                    href={buildWhatsAppCartOrderUrl(
-                      primaryWaIntl,
-                      items,
-                      subtotal,
-                      undefined,
-                      deliveryFee,
-                      Boolean(storeConfig.freeShippingEnabled)
-                    )}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    onClick={() => handleWhatsAppCartClick('whatsapp_03367887262')}
-                    className="px-3 py-2.5 rounded-lg bg-[#25D366] hover:bg-[#1EBE5D] text-white text-xs font-bold flex items-center justify-center gap-1.5"
-                  >
-                    <WhatsAppIcon className="w-4 h-4" />
-                    <span className="font-mono-num">WA: {primaryWaDisplay}</span>
-                  </a>
-                  <a
-                    href={buildWhatsAppCartOrderUrl(
-                      secondaryWaIntl,
-                      items,
-                      subtotal,
-                      undefined,
-                      deliveryFee,
-                      Boolean(storeConfig.freeShippingEnabled)
-                    )}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    onClick={() => handleWhatsAppCartClick('whatsapp_03214883442')}
-                    className="px-3 py-2.5 rounded-lg bg-[#111111] hover:bg-neutral-800 text-white text-xs font-bold flex items-center justify-center gap-1.5"
-                  >
-                    <WhatsAppIcon className="w-4 h-4 text-[#25D366]" />
-                    <span className="font-mono-num">WA: {secondaryWaDisplay}</span>
-                  </a>
-                </div>
-              </div>
-
-              {/* Option 2: Direct Cash on Delivery Form (controlled by storeConfig.codEnabled) */}
-              {storeConfig.codEnabled ? (
+              {/* Customer Delivery Details Form (shared for COD & WhatsApp Orders so Admin Panel + WhatsApp receive Photo, Name, Phone & Address) */}
               <form onSubmit={handleSubmitCod} className="space-y-3 border-t border-neutral-200 pt-4">
                 <div className="flex items-center justify-between">
                   <h3 className="text-sm font-bold text-neutral-900">
-                    Option 2: Cash on Delivery (COD) Checkout
+                    Delivery Details (Name, Phone &amp; Address)
                   </h3>
                   <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700">
                     <Banknote className="w-4 h-4" />
@@ -601,21 +607,48 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
                   </div>
                 </div>
 
-                <button
-                  type="submit"
-                  disabled={submitting}
-                  className="w-full py-3.5 rounded-full bg-[#FB7701] hover:bg-[#e56a00] disabled:opacity-60 text-white text-sm font-bold transition-colors cursor-pointer"
-                >
-                  {submitting
-                    ? 'Confirming COD Order...'
-                    : `Place Cash on Delivery Order · ${formatPkr(grandTotal)}`}
-                </button>
-              </form>
-              ) : (
-                <div className="p-4 rounded-xl border border-amber-200 bg-amber-50 text-xs text-amber-900">
-                  Online COD checkout form is currently paused by the store admin. Please use either WhatsApp Order button above to place your order immediately.
+                {storeConfig.codEnabled && (
+                  <button
+                    type="submit"
+                    disabled={submitting}
+                    className="w-full py-3.5 rounded-full bg-[#FB7701] hover:bg-[#e56a00] disabled:opacity-60 text-white text-sm font-bold transition-colors cursor-pointer"
+                  >
+                    {submitting
+                      ? 'Confirming COD Order...'
+                      : `Place Cash on Delivery Order · ${formatPkr(grandTotal)}`}
+                  </button>
+                )}
+
+                <div className="p-3.5 rounded-xl border border-emerald-200 bg-emerald-50/70 space-y-2">
+                  <p className="text-xs font-bold text-emerald-950">
+                    Or Confirm &amp; Send Order on WhatsApp (Includes Photo, Name &amp; Address)
+                  </p>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      disabled={submitting}
+                      onClick={() =>
+                        void submitCartOrder('whatsapp_03367887262', primaryWaIntl)
+                      }
+                      className="px-3 py-2.5 rounded-xl bg-[#25D366] hover:bg-[#1EBE5D] disabled:opacity-60 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
+                    >
+                      <WhatsAppIcon className="w-4 h-4 text-white shrink-0" />
+                      <span className="font-mono-num">WA 1 · {primaryWaDisplay}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={submitting}
+                      onClick={() =>
+                        void submitCartOrder('whatsapp_03214883442', secondaryWaIntl)
+                      }
+                      className="px-3 py-2.5 rounded-xl bg-[#111111] hover:bg-neutral-800 disabled:opacity-60 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                    >
+                      <WhatsAppIcon className="w-4 h-4 text-[#25D366] shrink-0" />
+                      <span className="font-mono-num">WA 2 · {secondaryWaDisplay}</span>
+                    </button>
+                  </div>
                 </div>
-              )}
+              </form>
             </>
           )}
         </div>

@@ -1,4 +1,5 @@
 import { CartItem, Product, StoreConfig } from '../types';
+import { resolveColorGalleryIndex } from './colorMapping';
 
 export function formatPkr(amount: number): string {
   return `Rs.${Math.round(amount).toLocaleString('en-PK')}`;
@@ -77,27 +78,115 @@ export function getProductImageApiUrl(productId: string): string {
   return `${window.location.origin}/api/product-image/${encodeURIComponent(productId)}`;
 }
 
+export function getProductAbsoluteImageUrl(
+  product: Pick<Product, 'id' | 'imageUrl' | 'gallery' | 'colors' | 'colorImageIndexes'>,
+  color?: string
+): string {
+  if (typeof window === 'undefined') return '';
+  const colorIdx = color ? resolveColorGalleryIndex(product, color) : 0;
+  const raw = (product.gallery?.[colorIdx] || product.imageUrl || '').trim();
+  if (!raw) return getProductImageApiUrl(product.id);
+  if (/^https?:\/\//i.test(raw)) return raw;
+  if (raw.startsWith('/')) {
+    return `${window.location.origin}${raw}`;
+  }
+  if (raw.startsWith('./')) {
+    return `${window.location.origin}/${raw.slice(2)}`;
+  }
+  return getProductImageApiUrl(product.id);
+}
+
+export async function compressOrderItemImage(rawUrl: string): Promise<string> {
+  const trimmed = (rawUrl || '').trim();
+  if (!trimmed) return '';
+  if (!trimmed.startsWith('data:')) {
+    return trimmed.slice(0, 300);
+  }
+  if (trimmed.length <= 28000) {
+    return trimmed;
+  }
+  if (typeof document === 'undefined') {
+    return '';
+  }
+  return new Promise<string>((resolve) => {
+    const img = new Image();
+    img.onload = () => {
+      try {
+        const size = 180;
+        const scale = Math.min(size / img.width, size / img.height, 1);
+        const w = Math.max(40, Math.round(img.width * scale));
+        const h = Math.max(40, Math.round(img.height * scale));
+        const canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        const ctx = canvas.getContext('2d');
+        if (!ctx) {
+          resolve('');
+          return;
+        }
+        ctx.fillStyle = '#FFFFFF';
+        ctx.fillRect(0, 0, w, h);
+        ctx.drawImage(img, 0, 0, w, h);
+        const compressed = canvas.toDataURL('image/jpeg', 0.72);
+        resolve(compressed.length <= 45000 ? compressed : '');
+      } catch {
+        resolve('');
+      }
+    };
+    img.onerror = () => resolve('');
+    img.src = trimmed;
+  });
+}
+
+export interface WhatsAppCustomerInfo {
+  orderCode?: string;
+  name?: string;
+  phone?: string;
+  city?: string;
+  address?: string;
+  notes?: string;
+}
+
 export function buildWhatsAppProductOrderUrl(
   intlPhone: string,
   product: Product,
   quantity: number,
   color: string,
   deliveryFeePkr = 0,
-  freeShippingEnabled = false
+  freeShippingEnabled = false,
+  customer?: WhatsAppCustomerInfo
 ): string {
   const subtotal = product.pricePkr * quantity;
   const cleanDelivery = Math.max(0, Math.round(deliveryFeePkr));
   const total = subtotal + cleanDelivery;
   const displayPid = getDisplayProductId(product);
   const link = getProductShareUrl(product.id, displayPid);
+  const photoUrl = getProductAbsoluteImageUrl(product, color);
   const shippingLine =
     cleanDelivery > 0
       ? `Delivery Charges (COD): ${formatPkr(cleanDelivery)}`
       : freeShippingEnabled
       ? `Shipping: FREE`
-      : `Payment: Cash on Delivery (Standard Delivery Applies)`;
+      : `Payment: Cash on Delivery`;
+
+  const header = customer?.orderCode
+    ? `*Zenova Mart — New COD Order #${customer.orderCode}*`
+    : `*Zenova Mart — New Cash on Delivery Order*`;
+
+  const customerBlock = customer?.name
+    ? [
+        ``,
+        `*Customer Delivery Details:*`,
+        `Name: ${customer.name}`,
+        `Phone / WhatsApp: ${customer.phone || ''}`,
+        `City: ${customer.city || ''}`,
+        `Address: ${customer.address || ''}`,
+        ...(customer.notes ? [`Notes: ${customer.notes}`] : []),
+      ]
+    : [``, `Please share your Name, Phone & Address:`];
+
   const message = [
-    `*Zenova Mart — New Cash on Delivery Order*`,
+    header,
     `Product ID: ${displayPid}`,
     `Product: ${product.title}`,
     `Color/Option: ${color || 'Standard'}`,
@@ -106,9 +195,9 @@ export function buildWhatsAppProductOrderUrl(
     `Items Subtotal: ${formatPkr(subtotal)}`,
     shippingLine,
     `*Total Payable (COD): ${formatPkr(total)}*`,
+    `Product Photo: ${photoUrl}`,
     `Product Link: ${link}`,
-    ``,
-    `Please confirm my Cash on Delivery order. Name / Address:`,
+    ...customerBlock,
   ].join('\n');
 
   return `https://wa.me/${intlPhone}?text=${encodeURIComponent(message)}`;
@@ -118,22 +207,22 @@ export function buildWhatsAppCartOrderUrl(
   intlPhone: string,
   items: CartItem[],
   subtotalPkr: number,
-  customer?: {
-    orderCode?: string;
-    name?: string;
-    phone?: string;
-    city?: string;
-    address?: string;
-  },
+  customer?: WhatsAppCustomerInfo,
   deliveryFeePkr = 0,
   freeShippingEnabled = false
 ): string {
-  const lines = items.map(
-    (item, idx) =>
-      `${idx + 1}. [${getDisplayProductId(item.product)}] ${item.product.title} (${item.selectedColor || 'Default'}) x${item.quantity} — ${formatPkr(
+  const lines = items.map((item, idx) => {
+    const pid = getDisplayProductId(item.product);
+    const photoUrl = getProductAbsoluteImageUrl(item.product, item.selectedColor);
+    const productUrl = getProductShareUrl(item.product.id, pid);
+    return [
+      `${idx + 1}. [${pid}] ${item.product.title} (${item.selectedColor || 'Default'}) x${item.quantity} — ${formatPkr(
         item.product.pricePkr * item.quantity
-      )}`
-  );
+      )}`,
+      `   Photo: ${photoUrl}`,
+      `   Link: ${productUrl}`,
+    ].join('\n');
+  });
 
   const cleanDelivery = items.length > 0 ? Math.max(0, Math.round(deliveryFeePkr)) : 0;
   const grandTotal = subtotalPkr + cleanDelivery;
@@ -145,10 +234,12 @@ export function buildWhatsAppCartOrderUrl(
   const customerBlock = customer?.name
     ? [
         ``,
-        `Customer: ${customer.name}`,
-        `Phone: ${customer.phone || ''}`,
+        `*Customer Delivery Details:*`,
+        `Name: ${customer.name}`,
+        `Phone / WhatsApp: ${customer.phone || ''}`,
         `City: ${customer.city || ''}`,
         `Address: ${customer.address || ''}`,
+        ...(customer.notes ? [`Notes: ${customer.notes}`] : []),
       ]
     : [``, `Please share your Name, Phone & Delivery Address below:`];
 
@@ -157,7 +248,7 @@ export function buildWhatsAppCartOrderUrl(
       ? `Delivery Charges (COD): ${formatPkr(cleanDelivery)}`
       : freeShippingEnabled
       ? `Shipping: FREE`
-      : `Payment: Cash on Delivery (Standard Delivery Applies)`;
+      : `Payment: Cash on Delivery`;
 
   const message = [
     header,

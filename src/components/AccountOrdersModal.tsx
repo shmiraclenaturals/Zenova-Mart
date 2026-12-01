@@ -135,7 +135,7 @@ export const AccountOrdersModal: React.FC<AccountOrdersModalProps> = ({
                   orders.map((ord) => (
                     <div
                       key={ord.id}
-                      className="p-3.5 rounded-xl border border-neutral-200 space-y-1.5 text-xs"
+                      className="p-3.5 rounded-xl border border-neutral-200 space-y-2.5 text-xs"
                     >
                       <div className="flex items-center justify-between">
                         <span className="font-mono-num font-bold text-neutral-900">
@@ -143,20 +143,39 @@ export const AccountOrdersModal: React.FC<AccountOrdersModalProps> = ({
                         </span>
                         <span className="font-semibold text-[#FB7701]">{ord.status}</span>
                       </div>
-                      <p className="text-neutral-600">
-                        {ord.items.length} item(s) · {ord.city} · Cash on Delivery
+                      <div className="space-y-1.5">
+                        {ord.items.slice(0, 3).map((it, idx) => (
+                          <div key={idx} className="flex items-center gap-2">
+                            {it.imageUrl ? (
+                              <img
+                                src={it.imageUrl}
+                                alt={it.title}
+                                referrerPolicy="no-referrer"
+                                draggable={false}
+                                className="w-10 h-10 rounded-lg object-cover border border-neutral-200 bg-neutral-50 shrink-0"
+                              />
+                            ) : (
+                              <div className="w-10 h-10 rounded-lg border border-neutral-200 bg-neutral-100 flex items-center justify-center shrink-0">
+                                <Package className="w-4 h-4 text-neutral-400" />
+                              </div>
+                            )}
+                            <div className="min-w-0 flex-1">
+                              <p className="font-semibold text-neutral-900 truncate">{it.title}</p>
+                              <p className="text-[11px] text-neutral-500">
+                                {it.color || 'Standard'} · x{it.quantity}
+                              </p>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                      <p className="text-neutral-600 text-[11px]">
+                        {ord.customerName} · {ord.phone} · {ord.address}, {ord.city}
                       </p>
-                      <div className="flex items-center justify-between">
+                      <div className="flex items-center justify-between pt-1 border-t border-neutral-100">
                         <span className="font-mono-num font-bold text-neutral-900">
                           {formatPkr(ord.totalPkr)}
                         </span>
-                        {ord.deliveryFeePkr !== undefined && (
-                          <span className="text-[11px] text-neutral-500 font-mono-num">
-                            {ord.deliveryFeePkr > 0
-                              ? `Includes ${formatPkr(ord.deliveryFeePkr)} delivery`
-                              : 'Standard COD'}
-                          </span>
-                        )}
+                        <span className="text-[11px] text-neutral-500">Cash on Delivery</span>
                       </div>
                     </div>
                   ))
