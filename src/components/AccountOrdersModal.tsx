@@ -144,11 +144,18 @@ export const AccountOrdersModal: React.FC<AccountOrdersModalProps> = ({
                         <span className="font-semibold text-[#FB7701]">{ord.status}</span>
                       </div>
                       <div className="space-y-1.5">
-                        {ord.items.slice(0, 3).map((it, idx) => (
+                        {ord.items.slice(0, 3).map((it, idx) => {
+                          const rawImg = (it.imageUrl || '').trim();
+                          const safeImg = rawImg.startsWith('./src/assets/')
+                            ? `/${rawImg.slice(2)}`
+                            : rawImg.includes('/api/product-image/')
+                            ? ''
+                            : rawImg;
+                          return (
                           <div key={idx} className="flex items-center gap-2">
-                            {it.imageUrl ? (
+                            {safeImg ? (
                               <img
-                                src={it.imageUrl}
+                                src={safeImg}
                                 alt={it.title}
                                 referrerPolicy="no-referrer"
                                 draggable={false}
@@ -166,7 +173,8 @@ export const AccountOrdersModal: React.FC<AccountOrdersModalProps> = ({
                               </p>
                             </div>
                           </div>
-                        ))}
+                          );
+                        })}
                       </div>
                       <p className="text-neutral-600 text-[11px]">
                         {ord.customerName} · {ord.phone} · {ord.address}, {ord.city}

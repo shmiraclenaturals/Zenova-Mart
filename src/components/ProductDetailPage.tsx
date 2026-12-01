@@ -240,8 +240,17 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
 
     setWaSubmitting(true);
     try {
-      const selectedImg = gallery[activeIndex] || product.imageUrl;
-      const savedImg = await compressOrderItemImage(selectedImg);
+      const rawSelectedImg = gallery[safeActiveIndex] || product.imageUrl;
+      const preferredImg =
+        rawSelectedImg.startsWith('data:image/svg+xml') &&
+        product.imageUrl &&
+        !product.imageUrl.startsWith('data:image/svg+xml')
+          ? product.imageUrl
+          : rawSelectedImg;
+      let savedImg = await compressOrderItemImage(preferredImg);
+      if (!savedImg && product.imageUrl && preferredImg !== product.imageUrl) {
+        savedImg = await compressOrderItemImage(product.imageUrl);
+      }
       const subtotal = product.pricePkr * quantity;
       const total = subtotal + deliveryFee;
 

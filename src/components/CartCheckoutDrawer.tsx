@@ -88,8 +88,17 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
     return Promise.all(
       items.map(async (item) => {
         const colorIdx = resolveColorGalleryIndex(item.product, item.selectedColor);
-        const colorImg = item.product.gallery?.[colorIdx] || item.product.imageUrl;
-        const safeImg = await compressOrderItemImage(colorImg);
+        const rawColorImg = item.product.gallery?.[colorIdx] || item.product.imageUrl;
+        const preferredImg =
+          rawColorImg.startsWith('data:image/svg+xml') &&
+          item.product.imageUrl &&
+          !item.product.imageUrl.startsWith('data:image/svg+xml')
+            ? item.product.imageUrl
+            : rawColorImg;
+        let safeImg = await compressOrderItemImage(preferredImg);
+        if (!safeImg && item.product.imageUrl && preferredImg !== item.product.imageUrl) {
+          safeImg = await compressOrderItemImage(item.product.imageUrl);
+        }
         return {
           productId: item.product.id,
           title: item.product.title.slice(0, 120),

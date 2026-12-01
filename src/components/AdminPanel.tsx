@@ -148,6 +148,90 @@ const STOCK_STATUS_OPTIONS: Array<{ value: StockStatus; label: string }> = [
   { value: 'pre_order', label: 'Pre-Order' },
 ];
 
+function normalizeAdminImgSrc(raw?: string): string {
+  const clean = (raw || '').trim();
+  if (!clean) return '';
+  if (clean.startsWith('./src/assets/')) return `/${clean.slice(2)}`;
+  if (clean.startsWith('src/assets/')) return `/${clean}`;
+  return clean;
+}
+
+const OrderItemThumb: React.FC<{
+  primaryUrl: string;
+  fallbackUrl?: string;
+  title: string;
+  sizeClass?: string;
+  onZoom?: (url: string, title: string) => void;
+}> = ({ primaryUrl, fallbackUrl = '', title, sizeClass = 'w-14 h-14', onZoom }) => {
+  const [stage, setStage] = useState<'primary' | 'fallback' | 'empty'>('primary');
+  const normPrimary = normalizeAdminImgSrc(primaryUrl);
+  const normFallback = normalizeAdminImgSrc(fallbackUrl);
+
+  useEffect(() => {
+    setStage('primary');
+  }, [normPrimary, normFallback]);
+
+  const activeUrl =
+    stage === 'primary'
+      ? normPrimary || normFallback
+      : stage === 'fallback'
+      ? normFallback
+      : '';
+
+  if (!activeUrl || stage === 'empty') {
+    return (
+      <div
+        className={`${sizeClass} rounded-lg border border-neutral-200 bg-neutral-100 flex items-center justify-center shrink-0`}
+      >
+        <Package className="w-5 h-5 text-neutral-400" />
+      </div>
+    );
+  }
+
+  const handleImgError = () => {
+    if (stage === 'primary' && normFallback && normFallback !== activeUrl) {
+      setStage('fallback');
+    } else {
+      setStage('empty');
+    }
+  };
+
+  if (onZoom) {
+    return (
+      <button
+        type="button"
+        onClick={() => onZoom(activeUrl, title)}
+        title="Click to enlarge product photo"
+        className={`${sizeClass} rounded-lg overflow-hidden border border-neutral-200 bg-neutral-100 shrink-0 hover:border-[#FB7701] transition-colors cursor-pointer`}
+      >
+        <img
+          src={activeUrl}
+          alt={title}
+          referrerPolicy="no-referrer"
+          draggable={false}
+          onError={handleImgError}
+          className="w-full h-full object-cover"
+        />
+      </button>
+    );
+  }
+
+  return (
+    <div
+      className={`${sizeClass} rounded-lg overflow-hidden border border-neutral-200 bg-neutral-100 shrink-0`}
+    >
+      <img
+        src={activeUrl}
+        alt={title}
+        referrerPolicy="no-referrer"
+        draggable={false}
+        onError={handleImgError}
+        className="w-full h-full object-cover"
+      />
+    </div>
+  );
+};
+
 export const AdminPanel: React.FC<AdminPanelProps> = ({
   user,
   isAdminUser,
@@ -159,6 +243,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<AdminTab>('analytics');
   const [orders, setOrders] = useState<Order[]>([]);
+  const [ordersLoadError, setOrdersLoadError] = useState('');
   const [events, setEvents] = useState<AnalyticsEvent[]>([]);
   const [tickets, setTickets] = useState<SupportTicket[]>([]);
   const [teamInvites, setTeamInvites] = useState<TeamMemberInvite[]>([]);
@@ -390,7 +475,15 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       );
       return;
     }
-    const unsubOrders = subscribeAllOrdersAdmin(setOrders);
+    const unsubOrders = subscribeAllOrdersAdmin(
+      (list) => {
+        setOrders(list);
+        setOrdersLoadError('');
+      },
+      (err) => {
+        setOrdersLoadError(err.message || 'Unable to load orders from database.');
+      }
+    );
     const unsubEvents = subscribeAnalyticsEventsAdmin(setEvents);
     const unsubTickets = subscribeSupportTicketsAdmin(setTickets);
     const unsubTeam = subscribeTeamInvitesAdmin(setTeamInvites);
@@ -546,16 +639,65 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     });
   }, [orders, orderStatusFilter, orderSearch]);
 
-  const resolveOrderItemPhoto = (it: Order['items'][number]): string => {
-    if (it.imageUrl && it.imageUrl.trim().length > 0 && !it.imageUrl.includes('/api/product-image/')) {
-      return it.imageUrl;
+  const findMatchingCatalogProduct = (
+    productId?: string,
+    title?: string
+  ): Product | undefined => {
+    const pool = [...products, ...INITIAL_SEED_PRODUCTS];
+    if (productId) {
+      const byId = pool.find((p) => p.id === productId);
+      if (byId) return byId;
+      const bySku = pool.find(
+        (p) =>
+          (p.sku || '').toLowerCase() === productId.toLowerCase() ||
+          getDisplayProductId(p).toLowerCase() === productId.toLowerCase()
+      );
+      if (bySku) return bySku;
     }
-    const prod = products.find((p) => p.id === it.productId);
-    if (prod) {
-      const idx = resolveColorGalleryIndex(prod, it.color || '');
-      return prod.gallery?.[idx] || prod.imageUrl || it.imageUrl || '';
+    const cleanTitle = (title || '').trim().toLowerCase();
+    if (cleanTitle.length >= 3) {
+      const exactTitle = pool.find((p) => p.title.trim().toLowerCase() === cleanTitle);
+      if (exactTitle) return exactTitle;
+      const prefix = cleanTitle.slice(0, 22);
+      const partialTitle = pool.find(
+        (p) =>
+          p.title.toLowerCase().includes(prefix) ||
+          cleanTitle.includes(p.title.trim().toLowerCase().slice(0, 22))
+      );
+      if (partialTitle) return partialTitle;
     }
-    return it.imageUrl || '';
+    return undefined;
+  };
+
+  const resolveOrderItemPhoto = (it: Order['items'][number]): { primary: string; fallback: string } => {
+    const prod = findMatchingCatalogProduct(it.productId, it.title);
+    const catalogImg = prod
+      ? (() => {
+          const idx = resolveColorGalleryIndex(prod, it.color || '');
+          const rawSlot = prod.gallery?.[idx] || prod.imageUrl || '';
+          if (
+            rawSlot.startsWith('data:image/svg+xml') &&
+            prod.imageUrl &&
+            !prod.imageUrl.startsWith('data:image/svg+xml')
+          ) {
+            return normalizeAdminImgSrc(prod.imageUrl);
+          }
+          return normalizeAdminImgSrc(rawSlot || prod.imageUrl);
+        })()
+      : '';
+    const savedRaw = normalizeAdminImgSrc(it.imageUrl);
+    const hasUsableSaved =
+      savedRaw.length > 0 && !savedRaw.includes('/api/product-image/');
+    if (hasUsableSaved) {
+      return {
+        primary: savedRaw,
+        fallback: catalogImg || normalizeAdminImgSrc(prod?.imageUrl),
+      };
+    }
+    return {
+      primary: catalogImg,
+      fallback: normalizeAdminImgSrc(prod?.imageUrl),
+    };
   };
 
   const clearPendingChallenge = () => {
@@ -2446,37 +2588,137 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     </div>
                   ) : (
                     <div className="divide-y divide-neutral-100 max-h-72 overflow-y-auto">
-                      {events.slice(0, 15).map((ev) => (
-                        <div
-                          key={ev.id}
-                          className="py-2.5 flex items-center justify-between gap-3 text-xs"
-                        >
-                          <div className="min-w-0">
-                            <p className="font-semibold text-neutral-900 truncate">
-                              {ev.productTitle}
-                            </p>
-                            <p className="text-[11px] text-neutral-500">
-                              {ev.eventType.replace('_', ' ')} · {ev.category}
-                              {ev.platform ? ` · ${ev.platform}` : ''}
-                            </p>
+                      {events.slice(0, 15).map((ev) => {
+                        const matchedProd = findMatchingCatalogProduct(ev.productId, ev.productTitle);
+                        const evImg = normalizeAdminImgSrc(matchedProd?.imageUrl);
+                        return (
+                          <div
+                            key={ev.id}
+                            className="py-2.5 flex items-center justify-between gap-3 text-xs"
+                          >
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <OrderItemThumb
+                                primaryUrl={evImg}
+                                title={ev.productTitle}
+                                sizeClass="w-9 h-9"
+                                onZoom={(url, title) => setPreviewOrderPhoto({ url, title })}
+                              />
+                              <div className="min-w-0">
+                                <p className="font-semibold text-neutral-900 truncate">
+                                  {ev.productTitle}
+                                </p>
+                                <p className="text-[11px] text-neutral-500">
+                                  {ev.eventType.replace('_', ' ')} · {ev.category}
+                                  {ev.platform ? ` · ${ev.platform}` : ''}
+                                </p>
+                              </div>
+                            </div>
+                            <span className="shrink-0 text-[11px] font-mono-num text-neutral-500">
+                              {ev.eventType === 'view' && <Eye className="w-3.5 h-3.5 inline" />}
+                              {ev.eventType === 'share_click' && (
+                                <Share2 className="w-3.5 h-3.5 inline text-indigo-600" />
+                              )}
+                              {ev.eventType === 'whatsapp_click' && (
+                                <WhatsAppIcon className="w-3.5 h-3.5 inline text-emerald-600" />
+                              )}
+                              {ev.eventType === 'cod_checkout' && (
+                                <ShoppingBag className="w-3.5 h-3.5 inline text-[#FB7701]" />
+                              )}
+                            </span>
                           </div>
-                          <span className="shrink-0 text-[11px] font-mono-num text-neutral-500">
-                            {ev.eventType === 'view' && <Eye className="w-3.5 h-3.5 inline" />}
-                            {ev.eventType === 'share_click' && (
-                              <Share2 className="w-3.5 h-3.5 inline text-indigo-600" />
-                            )}
-                            {ev.eventType === 'whatsapp_click' && (
-                              <WhatsAppIcon className="w-3.5 h-3.5 inline text-emerald-600" />
-                            )}
-                            {ev.eventType === 'cod_checkout' && (
-                              <ShoppingBag className="w-3.5 h-3.5 inline text-[#FB7701]" />
-                            )}
-                          </span>
-                        </div>
-                      ))}
+                        );
+                      })}
                     </div>
                   )}
                 </div>
+              </div>
+
+              {/* Recent Online Customer Orders Preview (With Product Photo, Name, Phone & Address) */}
+              <div className="bg-white border border-neutral-200 rounded-xl overflow-hidden">
+                <div className="px-5 py-4 border-b border-neutral-200 flex items-center justify-between gap-3">
+                  <div className="flex items-center gap-2">
+                    <ShoppingBag className="w-4 h-4 text-[#FB7701]" />
+                    <h2 className="text-sm font-bold text-neutral-900">
+                      Recent Customer Orders ({orders.length})
+                    </h2>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab('orders')}
+                    className="text-xs font-bold text-[#FB7701] hover:underline cursor-pointer"
+                  >
+                    Manage All Orders →
+                  </button>
+                </div>
+
+                {ordersLoadError ? (
+                  <div className="p-4 text-xs text-red-700 bg-red-50">{ordersLoadError}</div>
+                ) : orders.length === 0 ? (
+                  <div className="p-8 text-center text-xs text-neutral-500">
+                    New online COD &amp; WhatsApp customer orders with product photos appear here automatically.
+                  </div>
+                ) : (
+                  <div className="divide-y divide-neutral-100">
+                    {orders.slice(0, 5).map((ord) => {
+                      const firstItem = ord.items[0];
+                      const photos = firstItem
+                        ? resolveOrderItemPhoto(firstItem)
+                        : { primary: '', fallback: '' };
+                      return (
+                        <div
+                          key={ord.id}
+                          className="p-4 flex flex-wrap items-center justify-between gap-3 hover:bg-neutral-50/70"
+                        >
+                          <div className="flex items-center gap-3 min-w-0 flex-1">
+                            <OrderItemThumb
+                              primaryUrl={photos.primary}
+                              fallbackUrl={photos.fallback}
+                              title={firstItem?.title || ord.orderCode}
+                              sizeClass="w-14 h-14"
+                              onZoom={(url, title) => setPreviewOrderPhoto({ url, title })}
+                            />
+                            <div className="min-w-0 space-y-0.5 text-xs">
+                              <div className="flex items-center gap-2 flex-wrap">
+                                <span className="font-mono-num font-extrabold text-neutral-900">
+                                  {ord.orderCode}
+                                </span>
+                                <span className="font-bold text-neutral-800">{ord.customerName}</span>
+                                <span className="font-mono-num text-emerald-700 font-semibold">
+                                  {ord.phone}
+                                </span>
+                              </div>
+                              <p className="font-medium text-neutral-900 truncate">
+                                {firstItem ? `${firstItem.quantity}x ${firstItem.title}` : 'Order items'}
+                                {ord.items.length > 1 ? ` (+${ord.items.length - 1} more)` : ''}
+                              </p>
+                              <p className="text-[11px] text-neutral-600 truncate">
+                                {ord.city}: {ord.address}
+                              </p>
+                            </div>
+                          </div>
+
+                          <div className="flex items-center gap-3 shrink-0">
+                            <div className="text-right">
+                              <p className="font-mono-num text-sm font-extrabold text-[#FB7701]">
+                                {formatPkr(ord.totalPkr)}
+                              </p>
+                              <p className="text-[11px] font-semibold text-neutral-600">
+                                {ord.status}
+                              </p>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => setActiveTab('orders')}
+                              className="px-3 py-1.5 rounded-lg border border-neutral-300 hover:border-[#FB7701] text-xs font-semibold cursor-pointer"
+                            >
+                              View
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             </>
           )}
@@ -3346,7 +3588,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 </div>
               </div>
 
-              {filteredOrders.length === 0 ? (
+              {ordersLoadError ? (
+                <div className="p-6 text-center text-xs text-red-700 bg-red-50">
+                  {ordersLoadError}
+                </div>
+              ) : filteredOrders.length === 0 ? (
                 <div className="p-12 text-center text-xs text-neutral-500">
                   <ShoppingBag className="w-10 h-10 text-neutral-300 mx-auto mb-2" />
                   No Cash on Delivery orders match this filter yet.
@@ -3427,33 +3673,21 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                           {/* Ordered Products with Photos */}
                           <div className="space-y-2">
                             {ord.items.map((it, idx) => {
-                              const thumb = resolveOrderItemPhoto(it);
+                              const photos = resolveOrderItemPhoto(it);
                               return (
                                 <div
                                   key={idx}
                                   className="flex items-center gap-2.5 p-2 rounded-xl border border-neutral-200 bg-white"
                                 >
-                                  {thumb ? (
-                                    <button
-                                      type="button"
-                                      onClick={() =>
-                                        setPreviewOrderPhoto({ url: thumb, title: it.title })
-                                      }
-                                      className="w-14 h-14 rounded-lg overflow-hidden border border-neutral-200 bg-neutral-100 shrink-0 cursor-pointer"
-                                    >
-                                      <img
-                                        src={thumb}
-                                        alt={it.title}
-                                        referrerPolicy="no-referrer"
-                                        draggable={false}
-                                        className="w-full h-full object-cover"
-                                      />
-                                    </button>
-                                  ) : (
-                                    <div className="w-14 h-14 rounded-lg border border-neutral-200 bg-neutral-100 flex items-center justify-center shrink-0">
-                                      <Package className="w-5 h-5 text-neutral-400" />
-                                    </div>
-                                  )}
+                                  <OrderItemThumb
+                                    primaryUrl={photos.primary}
+                                    fallbackUrl={photos.fallback}
+                                    title={it.title}
+                                    sizeClass="w-16 h-16"
+                                    onZoom={(url, title) =>
+                                      setPreviewOrderPhoto({ url, title })
+                                    }
+                                  />
                                   <div className="min-w-0 flex-1 text-xs">
                                     <p className="font-bold text-neutral-900 line-clamp-2 leading-snug">
                                       {it.title}
@@ -3558,31 +3792,18 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
                               <td className="py-3.5 px-4 max-w-sm space-y-2">
                                 {ord.items.map((it, idx) => {
-                                  const thumb = resolveOrderItemPhoto(it);
+                                  const photos = resolveOrderItemPhoto(it);
                                   return (
                                     <div key={idx} className="flex items-center gap-2.5">
-                                      {thumb ? (
-                                        <button
-                                          type="button"
-                                          onClick={() =>
-                                            setPreviewOrderPhoto({ url: thumb, title: it.title })
-                                          }
-                                          title="Click to enlarge product photo"
-                                          className="w-14 h-14 rounded-lg overflow-hidden border border-neutral-200 bg-neutral-100 shrink-0 hover:border-[#FB7701] transition-colors cursor-pointer"
-                                        >
-                                          <img
-                                            src={thumb}
-                                            alt={it.title}
-                                            referrerPolicy="no-referrer"
-                                            draggable={false}
-                                            className="w-full h-full object-cover"
-                                          />
-                                        </button>
-                                      ) : (
-                                        <div className="w-14 h-14 rounded-lg border border-neutral-200 bg-neutral-100 flex items-center justify-center shrink-0">
-                                          <Package className="w-5 h-5 text-neutral-400" />
-                                        </div>
-                                      )}
+                                      <OrderItemThumb
+                                        primaryUrl={photos.primary}
+                                        fallbackUrl={photos.fallback}
+                                        title={it.title}
+                                        sizeClass="w-16 h-16"
+                                        onZoom={(url, title) =>
+                                          setPreviewOrderPhoto({ url, title })
+                                        }
+                                      />
                                       <div className="min-w-0">
                                         <p className="font-semibold text-neutral-900 line-clamp-2 leading-snug">
                                           {it.title}

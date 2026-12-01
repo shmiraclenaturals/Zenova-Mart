@@ -97,43 +97,54 @@ export function getProductAbsoluteImageUrl(
 }
 
 export async function compressOrderItemImage(rawUrl: string): Promise<string> {
-  const trimmed = (rawUrl || '').trim();
+  let trimmed = (rawUrl || '').trim();
   if (!trimmed) return '';
-  if (!trimmed.startsWith('data:')) {
-    return trimmed.slice(0, 300);
+  if (trimmed.startsWith('./src/assets/')) {
+    trimmed = `/${trimmed.slice(2)}`;
   }
-  if (trimmed.length <= 28000) {
+  if (!trimmed.startsWith('data:')) {
+    return trimmed.slice(0, 500);
+  }
+  if (trimmed.length <= 45000) {
     return trimmed;
   }
   if (typeof document === 'undefined') {
-    return '';
+    return trimmed.length <= 90000 ? trimmed : '';
   }
   return new Promise<string>((resolve) => {
     const img = new Image();
     img.onload = () => {
       try {
-        const size = 180;
-        const scale = Math.min(size / img.width, size / img.height, 1);
-        const w = Math.max(40, Math.round(img.width * scale));
-        const h = Math.max(40, Math.round(img.height * scale));
-        const canvas = document.createElement('canvas');
-        canvas.width = w;
-        canvas.height = h;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) {
-          resolve('');
-          return;
+        const passes = [
+          { size: 200, quality: 0.72 },
+          { size: 160, quality: 0.6 },
+          { size: 120, quality: 0.5 },
+          { size: 96, quality: 0.42 },
+        ];
+        for (const pass of passes) {
+          const scale = Math.min(pass.size / img.width, pass.size / img.height, 1);
+          const w = Math.max(40, Math.round(img.width * scale));
+          const h = Math.max(40, Math.round(img.height * scale));
+          const canvas = document.createElement('canvas');
+          canvas.width = w;
+          canvas.height = h;
+          const ctx = canvas.getContext('2d');
+          if (!ctx) continue;
+          ctx.fillStyle = '#FFFFFF';
+          ctx.fillRect(0, 0, w, h);
+          ctx.drawImage(img, 0, 0, w, h);
+          const compressed = canvas.toDataURL('image/jpeg', pass.quality);
+          if (compressed.length <= 90000) {
+            resolve(compressed);
+            return;
+          }
         }
-        ctx.fillStyle = '#FFFFFF';
-        ctx.fillRect(0, 0, w, h);
-        ctx.drawImage(img, 0, 0, w, h);
-        const compressed = canvas.toDataURL('image/jpeg', 0.72);
-        resolve(compressed.length <= 45000 ? compressed : '');
+        resolve(trimmed.length <= 95000 ? trimmed : '');
       } catch {
-        resolve('');
+        resolve(trimmed.length <= 95000 ? trimmed : '');
       }
     };
-    img.onerror = () => resolve('');
+    img.onerror = () => resolve(trimmed.length <= 95000 ? trimmed : '');
     img.src = trimmed;
   });
 }
