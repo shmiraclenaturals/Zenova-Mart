@@ -226,9 +226,11 @@ export interface StoreConfig {
   instagramUrl?: string;
   supportHours: string;
   codEnabled: boolean;
+  freeShippingEnabled?: boolean;
   deliveryFeePkr: number;
   freeDeliveryThresholdPkr: number;
   defaultPageSize: number;
+  quickTabImages?: Record<string, string>;
   updatedBy?: string;
   updatedAt?: unknown;
 }
@@ -237,8 +239,8 @@ export const DEFAULT_STORE_CONFIG: StoreConfig = {
   brandName: 'Zenova Mart',
   logoUrl: '',
   showTopBar: true,
-  shippingBarTitle: 'Free shipping on all orders',
-  shippingBarSubtitle: 'Cash on Delivery · PostEx, Speedaf & TCS',
+  shippingBarTitle: 'Cash on Delivery Nationwide',
+  shippingBarSubtitle: 'Standard Delivery · PostEx, Speedaf & TCS',
   returnsBarTitle: '90-day returns',
   priceAdjustLabel: 'Price adjustment',
   showHeroBanner: true,
@@ -262,7 +264,9 @@ export const DEFAULT_STORE_CONFIG: StoreConfig = {
   instagramUrl: '',
   supportHours: 'Mon – Sun: 9:00 AM – 11:00 PM PKT',
   codEnabled: true,
-  deliveryFeePkr: 0,
+  freeShippingEnabled: false,
+  deliveryFeePkr: 250,
   freeDeliveryThresholdPkr: 0,
   defaultPageSize: 25,
+  quickTabImages: {},
 };

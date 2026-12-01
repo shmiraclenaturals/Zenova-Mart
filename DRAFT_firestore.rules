@@ -37,7 +37,14 @@ service cloud.firestore {
     }
 
     function isAdmin() {
-      return isBootstrappedAdmin() || (isVerifiedUser() && exists(/databases/$(database)/documents/admins/$(request.auth.uid)));
+      return isBootstrappedAdmin() || (
+        isVerifiedUser()
+        && exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+        && (
+          !('status' in get(/databases/$(database)/documents/admins/$(request.auth.uid)).data)
+          || get(/databases/$(database)/documents/admins/$(request.auth.uid)).data.status == 'Active'
+        )
+      );
     }
 
     // --- Validation Helpers ---
@@ -52,8 +59,8 @@ service cloud.firestore {
         'title', 'brand', 'category', 'subcategory', 'description',
         'pricePkr', 'originalPricePkr', 'discountPercent', 'stock',
         'soldCount', 'rating', 'reviewCount', 'imageUrl', 'gallery',
-        'colors', 'specs', 'badgeText', 'isActive', 'imageLocked',
-        'createdBy', 'createdAt', 'updatedAt'
+        'colors', 'colorImageIndexes', 'specs', 'badgeText', 'sku', 'stockStatus', 'isAvailable',
+        'isActive', 'imageLocked', 'createdBy', 'createdAt', 'updatedAt'
       ])
       && data.title is string && data.title.size() >= 2 && data.title.size() <= 180
       && data.brand is string && data.brand.size() >= 1 && data.brand.size() <= 60
@@ -71,13 +78,43 @@ service cloud.firestore {
       && data.gallery is list && data.gallery.size() >= 1 && data.gallery.size() <= 6 && data.gallery[0] is string && data.gallery[0].size() <= 250000
       && data.colors is list && data.colors.size() <= 12
       && (data.colors.size() == 0 || data.colors[0] is string)
+      && (!('colorImageIndexes' in data) || (data.colorImageIndexes is map && data.colorImageIndexes.keys().size() <= 12))
       && (!('specs' in data) || (data.specs is map && data.specs.keys().size() <= 15))
       && (!('badgeText' in data) || (data.badgeText is string && data.badgeText.size() <= 40))
+      && (!('sku' in data) || (data.sku is string && data.sku.size() <= 40))
+      && (!('stockStatus' in data) || data.stockStatus in ['in_stock', 'low_stock', 'out_of_stock', 'pre_order'])
+      && (!('isAvailable' in data) || data.isAvailable is bool)
       && data.isActive is bool
       && data.imageLocked is bool && data.imageLocked == true
       && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
       && data.createdAt is timestamp
       && data.updatedAt is timestamp;
+    }
+
+    function isValidProductReview(data) {
+      return data.keys().hasAll([
+        'productId', 'userId', 'authorName', 'rating', 'tag', 'comment', 'createdAt'
+      ])
+      && data.keys().hasOnly([
+        'productId', 'userId', 'authorName', 'city', 'rating', 'headline', 'tag', 'color', 'comment', 'images', 'recommend', 'isVerifiedBuyer', 'createdAt'
+      ])
+      && isValidId(data.productId)
+      && data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128
+      && data.authorName is string && data.authorName.size() >= 2 && data.authorName.size() <= 80
+      && (!('city' in data) || (data.city is string && data.city.size() <= 60))
+      && data.rating is number && data.rating >= 1 && data.rating <= 5
+      && (!('headline' in data) || (data.headline is string && data.headline.size() <= 120))
+      && data.tag in ['Practical', 'Quality', 'Value', 'General']
+      && (!('color' in data) || (data.color is string && data.color.size() <= 40))
+      && data.comment is string && data.comment.size() >= 5 && data.comment.size() <= 1000
+      && (!('images' in data) || (
+        data.images is list
+        && data.images.size() <= 3
+        && (data.images.size() == 0 || (data.images[0] is string && data.images[0].size() <= 140000))
+      ))
+      && (!('recommend' in data) || data.recommend is bool)
+      && (!('isVerifiedBuyer' in data) || data.isVerifiedBuyer is bool)
+      && data.createdAt is timestamp;
     }
 
     function isValidOrder(data) {
@@ -89,7 +126,7 @@ service cloud.firestore {
       && data.keys().hasOnly([
         'orderCode', 'userId', 'customerName', 'phone', 'city',
         'address', 'notes', 'paymentMethod', 'channel', 'status',
-        'items', 'totalPkr', 'createdAt', 'updatedAt'
+        'items', 'subtotalPkr', 'deliveryFeePkr', 'totalPkr', 'createdAt', 'updatedAt'
       ])
       && data.orderCode is string && data.orderCode.size() >= 4 && data.orderCode.size() <= 24 && data.orderCode.matches('^ZM-[A-Z0-9]+$')
       && data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128
@@ -103,7 +140,10 @@ service cloud.firestore {
       && data.status in ['Pending', 'Confirmed', 'Dispatched', 'Delivered', 'Cancelled']
       && data.items is list && data.items.size() >= 1 && data.items.size() <= 30
       && data.items[0] is map
-      && data.totalPkr is number && data.totalPkr > 0 && data.totalPkr <= 50000000
+      && (!('subtotalPkr' in data) || (data.subtotalPkr is number && data.subtotalPkr > 0 && data.subtotalPkr <= 50000000))
+      && (!('deliveryFeePkr' in data) || (data.deliveryFeePkr is number && data.deliveryFeePkr >= 0 && data.deliveryFeePkr <= 100000))
+      && data.totalPkr is number && data.totalPkr > 0 && data.totalPkr <= 50100000
+      && (!('subtotalPkr' in data) || !('deliveryFeePkr' in data) || data.totalPkr == data.subtotalPkr + data.deliveryFeePkr)
       && data.createdAt is timestamp
       && data.updatedAt is timestamp;
     }
@@ -153,10 +193,116 @@ service cloud.firestore {
 
     function isValidAdminUser(data) {
       return data.keys().hasAll(['email', 'grantedBy', 'createdAt'])
-      && data.keys().hasOnly(['email', 'grantedBy', 'createdAt'])
+      && data.keys().hasOnly(['email', 'name', 'role', 'status', 'inviteId', 'grantedBy', 'createdAt'])
       && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+      && (!('name' in data) || (data.name is string && data.name.size() <= 100))
+      && (!('role' in data) || data.role in ['CEO', 'Manager', 'Admin', 'Staff'])
+      && (!('status' in data) || data.status in ['Active', 'Suspended'])
+      && (!('inviteId' in data) || (data.inviteId is string && data.inviteId.size() <= 128))
       && data.grantedBy is string && data.grantedBy.size() >= 1 && data.grantedBy.size() <= 128
       && data.createdAt is timestamp;
+    }
+
+    function isValidTeamInvite(data) {
+      return data.keys().hasAll([
+        'name', 'email', 'role', 'status', 'grantedBy', 'grantedByEmail', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'name', 'email', 'role', 'status', 'passwordHash', 'claimedUid', 'grantedBy', 'grantedByEmail', 'createdAt', 'updatedAt'
+      ])
+      && data.name is string && data.name.size() >= 2 && data.name.size() <= 100
+      && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+      && data.role in ['CEO', 'Manager', 'Admin', 'Staff']
+      && data.status in ['Active', 'Suspended']
+      && (!('passwordHash' in data) || (data.passwordHash is string && data.passwordHash.size() >= 20 && data.passwordHash.size() <= 300))
+      && (!('claimedUid' in data) || (data.claimedUid is string && data.claimedUid.size() <= 128))
+      && data.grantedBy is string && data.grantedBy.size() >= 1 && data.grantedBy.size() <= 128
+      && data.grantedByEmail is string && data.grantedByEmail.size() >= 3 && data.grantedByEmail.size() <= 160
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidSecuritySetting(data) {
+      return data.keys().hasAll(['email', 'passwordHash', 'lockEnabled', 'updatedBy', 'updatedAt'])
+      && data.keys().hasOnly(['email', 'passwordHash', 'lockEnabled', 'updatedBy', 'updatedAt'])
+      && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
+      && data.passwordHash is string && data.passwordHash.size() >= 20 && data.passwordHash.size() <= 300
+      && data.lockEnabled is bool
+      && data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidCategory(data) {
+      return data.keys().hasAll([
+        'name', 'imageLocked', 'subcategories', 'sortOrder', 'createdBy', 'createdAt', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'name', 'imageUrl', 'imageLocked', 'subcategories', 'sortOrder', 'createdBy', 'createdAt', 'updatedAt'
+      ])
+      && data.name is string && data.name.size() >= 2 && data.name.size() <= 80
+      && (!('imageUrl' in data) || (data.imageUrl is string && data.imageUrl.size() <= 250000))
+      && data.imageLocked is bool
+      && data.subcategories is list && data.subcategories.size() <= 30
+      && (data.subcategories.size() == 0 || data.subcategories[0] is map)
+      && data.sortOrder is number && data.sortOrder >= 0 && data.sortOrder <= 1000
+      && data.createdBy is string && data.createdBy.size() >= 1 && data.createdBy.size() <= 128
+      && data.createdAt is timestamp
+      && data.updatedAt is timestamp;
+    }
+
+    function isValidStoreConfig(data) {
+      return data.keys().hasAll([
+        'brandName', 'showTopBar', 'shippingBarTitle', 'returnsBarTitle',
+        'priceAdjustLabel', 'showHeroBanner', 'heroKicker', 'heroHeadline',
+        'heroSubheadline', 'heroCtaText', 'heroTheme', 'primaryWhatsapp',
+        'secondaryWhatsapp', 'supportHours', 'codEnabled', 'defaultPageSize',
+        'updatedBy', 'updatedAt'
+      ])
+      && data.keys().hasOnly([
+        'brandName', 'logoUrl', 'showTopBar', 'shippingBarTitle', 'shippingBarSubtitle',
+        'returnsBarTitle', 'priceAdjustLabel', 'showHeroBanner', 'heroKicker',
+        'heroHeadline', 'heroSubheadline', 'heroCtaText', 'heroTheme',
+        'heroBannerImage', 'heroProductIds', 'flashDealEnabled', 'flashDealTitle',
+        'flashDealEndsAt', 'flashDealProductIds', 'announcementBar', 'primaryWhatsapp',
+        'secondaryWhatsapp', 'facebookUrl', 'tiktokUrl', 'instagramUrl',
+        'supportHours', 'codEnabled', 'freeShippingEnabled', 'deliveryFeePkr',
+        'freeDeliveryThresholdPkr', 'defaultPageSize', 'quickTabImages',
+        'updatedBy', 'updatedAt'
+      ])
+      && data.brandName is string && data.brandName.size() >= 2 && data.brandName.size() <= 60
+      && (!('logoUrl' in data) || (data.logoUrl is string && data.logoUrl.size() <= 250000 && (data.logoUrl == '' || data.logoUrl.matches('^(data:image/(png|jpeg|jpg|webp|gif);base64,|https?://).*'))))
+      && data.showTopBar is bool
+      && data.shippingBarTitle is string && data.shippingBarTitle.size() >= 2 && data.shippingBarTitle.size() <= 80
+      && (!('shippingBarSubtitle' in data) || (data.shippingBarSubtitle is string && data.shippingBarSubtitle.size() <= 100))
+      && data.returnsBarTitle is string && data.returnsBarTitle.size() >= 2 && data.returnsBarTitle.size() <= 80
+      && data.priceAdjustLabel is string && data.priceAdjustLabel.size() >= 2 && data.priceAdjustLabel.size() <= 80
+      && data.showHeroBanner is bool
+      && data.heroKicker is string && data.heroKicker.size() >= 2 && data.heroKicker.size() <= 100
+      && data.heroHeadline is string && data.heroHeadline.size() >= 5 && data.heroHeadline.size() <= 160
+      && data.heroSubheadline is string && data.heroSubheadline.size() >= 5 && data.heroSubheadline.size() <= 300
+      && data.heroCtaText is string && data.heroCtaText.size() >= 2 && data.heroCtaText.size() <= 40
+      && data.heroTheme in ['orange', 'dark', 'crimson']
+      && (!('heroBannerImage' in data) || (data.heroBannerImage is string && data.heroBannerImage.size() <= 250000))
+      && (!('heroProductIds' in data) || (data.heroProductIds is list && data.heroProductIds.size() <= 4 && (data.heroProductIds.size() == 0 || (data.heroProductIds[0] is string && data.heroProductIds[0].size() <= 128))))
+      && (!('flashDealEnabled' in data) || data.flashDealEnabled is bool)
+      && (!('flashDealTitle' in data) || (data.flashDealTitle is string && data.flashDealTitle.size() <= 100))
+      && (!('flashDealEndsAt' in data) || (data.flashDealEndsAt is string && data.flashDealEndsAt.size() <= 40))
+      && (!('flashDealProductIds' in data) || (data.flashDealProductIds is list && data.flashDealProductIds.size() <= 12 && (data.flashDealProductIds.size() == 0 || (data.flashDealProductIds[0] is string && data.flashDealProductIds[0].size() <= 128))))
+      && (!('announcementBar' in data) || (data.announcementBar is string && data.announcementBar.size() <= 180))
+      && data.primaryWhatsapp is string && data.primaryWhatsapp.size() >= 7 && data.primaryWhatsapp.size() <= 20
+      && data.secondaryWhatsapp is string && data.secondaryWhatsapp.size() >= 7 && data.secondaryWhatsapp.size() <= 20
+      && (!('facebookUrl' in data) || (data.facebookUrl is string && data.facebookUrl.size() <= 300 && (data.facebookUrl == '' || data.facebookUrl.matches('^https?://.*'))))
+      && (!('tiktokUrl' in data) || (data.tiktokUrl is string && data.tiktokUrl.size() <= 300 && (data.tiktokUrl == '' || data.tiktokUrl.matches('^https?://.*'))))
+      && (!('instagramUrl' in data) || (data.instagramUrl is string && data.instagramUrl.size() <= 300 && (data.instagramUrl == '' || data.instagramUrl.matches('^https?://.*'))))
+      && data.supportHours is string && data.supportHours.size() >= 2 && data.supportHours.size() <= 80
+      && data.codEnabled is bool
+      && (!('freeShippingEnabled' in data) || data.freeShippingEnabled is bool)
+      && (!('deliveryFeePkr' in data) || (data.deliveryFeePkr is number && data.deliveryFeePkr >= 0 && data.deliveryFeePkr <= 50000))
+      && (!('freeDeliveryThresholdPkr' in data) || (data.freeDeliveryThresholdPkr is number && data.freeDeliveryThresholdPkr >= 0 && data.freeDeliveryThresholdPkr <= 1000000))
+      && data.defaultPageSize is number && data.defaultPageSize >= 10 && data.defaultPageSize <= 100
+      && (!('quickTabImages' in data) || (data.quickTabImages is map && data.quickTabImages.keys().size() <= 8))
+      && data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128
+      && data.updatedAt is timestamp;
     }
 
     // --- Collection Rules ---
@@ -166,7 +312,7 @@ service cloud.firestore {
       allow get: if docId == 'connection';
     }
 
-    // Products: Public catalog read; Admin-only write with strict Image Immutability
+    // Products: Public catalog read; Admin-only write including editable gallery & color-image links
     match /products/{productId} {
       allow list: if true;
       allow get: if isValidId(productId);
@@ -179,8 +325,6 @@ service cloud.firestore {
       allow update: if isAdmin()
         && isValidId(productId)
         && isValidProduct(incoming())
-        && incoming().imageUrl == existing().imageUrl
-        && incoming().gallery == existing().gallery
         && incoming().imageLocked == existing().imageLocked
         && incoming().createdBy == existing().createdBy
         && incoming().createdAt == existing().createdAt
@@ -188,10 +332,46 @@ service cloud.firestore {
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'title', 'brand', 'category', 'subcategory', 'description',
           'pricePkr', 'originalPricePkr', 'discountPercent', 'stock',
-          'soldCount', 'rating', 'reviewCount', 'colors', 'specs',
-          'badgeText', 'isActive', 'updatedAt'
+          'soldCount', 'rating', 'reviewCount', 'imageUrl', 'gallery',
+          'colors', 'colorImageIndexes', 'specs',
+          'badgeText', 'sku', 'stockStatus', 'isAvailable', 'isActive', 'updatedAt'
         ]);
       allow delete: if isAdmin() && isValidId(productId);
+    }
+
+    // Product Reviews: Publicly readable reviews per product; guest or signed-in create; admin delete moderation
+    match /product_reviews/{reviewId} {
+      allow list: if true;
+      allow get: if isValidId(reviewId);
+      allow create: if isValidId(reviewId)
+        && isValidProductReview(incoming())
+        && (!('isVerifiedBuyer' in incoming()) || incoming().isVerifiedBuyer == isVerifiedUser())
+        && incoming().createdAt == request.time
+        && ((isSignedIn() && incoming().userId == request.auth.uid) || (!isSignedIn() && incoming().userId == 'guest'));
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(reviewId);
+    }
+
+    // Categories: Public catalog read; Admin-only write with immutable image once locked
+    match /categories/{categoryId} {
+      allow list: if true;
+      allow get: if isValidId(categoryId);
+      allow create: if isAdmin()
+        && isValidId(categoryId)
+        && isValidCategory(incoming())
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isAdmin()
+        && isValidId(categoryId)
+        && isValidCategory(incoming())
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'imageUrl', 'imageLocked', 'subcategories', 'sortOrder', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(categoryId);
     }
 
     // Orders: PII-protected; guest or signed-in create (Pending COD only); owner or admin read; admin update
@@ -269,15 +449,89 @@ service cloud.firestore {
       allow delete: if isBootstrappedAdmin() && isValidId(userId);
     }
 
-    // Admins registry
+    // Admins registry (Owner-managed + verified Team Invite claims)
     match /admins/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || isBootstrappedAdmin());
       allow list: if isBootstrappedAdmin();
-      allow create, update: if isBootstrappedAdmin()
+      allow create: if isValidId(userId)
+        && isValidAdminUser(incoming())
+        && incoming().createdAt == request.time
+        && (
+          isBootstrappedAdmin()
+          || (
+            isOwner(userId)
+            && isVerifiedUser()
+            && 'inviteId' in incoming()
+            && incoming().inviteId is string
+            && isValidId(incoming().inviteId)
+            && exists(/databases/$(database)/documents/team_invites/$(incoming().inviteId))
+            && get(/databases/$(database)/documents/team_invites/$(incoming().inviteId)).data.email == request.auth.token.email.lower()
+            && get(/databases/$(database)/documents/team_invites/$(incoming().inviteId)).data.status == 'Active'
+            && (!('role' in incoming()) || incoming().role == get(/databases/$(database)/documents/team_invites/$(incoming().inviteId)).data.role)
+            && incoming().grantedBy == get(/databases/$(database)/documents/team_invites/$(incoming().inviteId)).data.grantedBy
+          )
+        );
+      allow update: if isBootstrappedAdmin()
         && isValidId(userId)
         && isValidAdminUser(incoming())
-        && incoming().createdAt == request.time;
+        && incoming().createdAt == existing().createdAt;
       allow delete: if isBootstrappedAdmin() && isValidId(userId);
+    }
+
+    // Team Invites (CEO / Manager / Admin / Staff assignments by Gmail)
+    match /team_invites/{inviteId} {
+      allow get: if isValidId(inviteId) && (
+        isBootstrappedAdmin()
+        || (isVerifiedUser() && existing().email == request.auth.token.email.lower())
+      );
+      allow list: if isBootstrappedAdmin()
+        || (isVerifiedUser() && resource.data.email == request.auth.token.email.lower());
+      allow create: if isBootstrappedAdmin()
+        && isValidId(inviteId)
+        && isValidTeamInvite(incoming())
+        && incoming().grantedBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isValidId(inviteId)
+        && isValidTeamInvite(incoming())
+        && incoming().createdAt == existing().createdAt
+        && incoming().grantedBy == existing().grantedBy
+        && incoming().grantedByEmail == existing().grantedByEmail
+        && incoming().updatedAt == request.time
+        && (
+          isBootstrappedAdmin()
+          || (
+            isVerifiedUser()
+            && existing().email == request.auth.token.email.lower()
+            && incoming().diff(existing()).affectedKeys().hasOnly(['claimedUid', 'updatedAt'])
+            && incoming().claimedUid == request.auth.uid
+          )
+        );
+      allow delete: if isBootstrappedAdmin() && isValidId(inviteId);
+    }
+
+    // Security Settings (Hashed Admin Vault Lock stored strictly for verified owner/admin)
+    match /security_settings/{settingId} {
+      allow get: if settingId == 'admin_lock' && isAdmin();
+      allow list: if false;
+      allow create, update: if settingId == 'admin_lock'
+        && isBootstrappedAdmin()
+        && isValidSecuritySetting(incoming())
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
+    }
+
+    // Storefront Live Config (Public read; Admin-only write for full site control)
+    match /store_config/{configId} {
+      allow get: if isValidId(configId);
+      allow list: if false;
+      allow create, update: if configId == 'main'
+        && isAdmin()
+        && isValidStoreConfig(incoming())
+        && incoming().updatedBy == request.auth.uid
+        && incoming().updatedAt == request.time;
+      allow delete: if false;
     }
   }
 }

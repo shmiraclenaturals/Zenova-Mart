@@ -154,7 +154,7 @@ export const AccountOrdersModal: React.FC<AccountOrdersModalProps> = ({
                           <span className="text-[11px] text-neutral-500 font-mono-num">
                             {ord.deliveryFeePkr > 0
                               ? `Includes ${formatPkr(ord.deliveryFeePkr)} delivery`
-                              : 'Free Delivery'}
+                              : 'Standard COD'}
                           </span>
                         )}
                       </div>

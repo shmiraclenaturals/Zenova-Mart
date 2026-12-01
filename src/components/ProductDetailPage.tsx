@@ -7,7 +7,6 @@ import {
   ChevronLeft,
   ChevronRight,
   Copy,
-  MessageCircle,
   Share2,
   ShieldCheck,
   Star,
@@ -27,10 +26,12 @@ import {
   formatPkr,
   formatWhatsAppDisplay,
   getDisplayProductId,
+  isFreeShippingActive,
   toIntlWhatsApp,
 } from '../utils/whatsapp';
 import { ProductCard } from './ProductCard';
 import { ReviewSection } from './ReviewSection';
+import { WhatsAppIcon } from './WhatsAppIcon';
 
 interface ProductDetailPageProps {
   product: Product;
@@ -84,6 +85,12 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
 
   const displayPid = getDisplayProductId(product);
   const deliveryFee = calculateDeliveryFee(product.pricePkr * quantity, storeConfig);
+  const freeShipActive = isFreeShippingActive(storeConfig, deliveryFee);
+  const effectiveShippingBarTitle =
+    !storeConfig.freeShippingEnabled &&
+    storeConfig.shippingBarTitle.toLowerCase().includes('free shipping')
+      ? 'Cash on Delivery Nationwide'
+      : storeConfig.shippingBarTitle;
 
   useEffect(() => {
     const nextColor = product.colors?.[0] || 'Standard';
@@ -369,10 +376,14 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                   <div className="flex-1 bg-emerald-50 text-emerald-800 px-3 py-1.5 flex items-center justify-between font-medium">
                     <span className="inline-flex items-center gap-1">
                       <Check className="w-3.5 h-3.5" />
-                      {storeConfig.shippingBarTitle}
+                      {effectiveShippingBarTitle}
                     </span>
                     <span className="hidden sm:inline font-mono-num text-emerald-700">
-                      {deliveryFee > 0 ? `COD · +${formatPkr(deliveryFee)} Delivery` : 'Free Shipping · COD'}
+                      {deliveryFee > 0
+                        ? `COD · +${formatPkr(deliveryFee)} Delivery`
+                        : freeShipActive
+                        ? 'Free Shipping · COD'
+                        : 'Cash on Delivery'}
                     </span>
                   </div>
                 </div>
@@ -629,14 +640,15 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                       product,
                       quantity,
                       selectedColor,
-                      deliveryFee
+                      deliveryFee,
+                      Boolean(storeConfig.freeShippingEnabled)
                     )}
                     target="_blank"
                     rel="noopener noreferrer"
                     onClick={() => onWhatsAppClick(product, storeConfig.primaryWhatsapp)}
-                    className="px-3 py-2.5 rounded-lg bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors"
+                    className="px-3 py-2.5 rounded-lg bg-[#25D366] hover:bg-[#1EBE5D] text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors shadow-2xs"
                   >
-                    <MessageCircle className="w-4 h-4 shrink-0" />
+                    <WhatsAppIcon className="w-4 h-4 shrink-0" />
                     <span className="font-mono-num">{primaryWaDisplay}</span>
                   </a>
                   <a
@@ -645,14 +657,15 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                       product,
                       quantity,
                       selectedColor,
-                      deliveryFee
+                      deliveryFee,
+                      Boolean(storeConfig.freeShippingEnabled)
                     )}
                     target="_blank"
                     rel="noopener noreferrer"
                     onClick={() => onWhatsAppClick(product, storeConfig.secondaryWhatsapp)}
                     className="px-3 py-2.5 rounded-lg bg-[#111111] hover:bg-neutral-800 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors"
                   >
-                    <MessageCircle className="w-4 h-4 shrink-0 text-emerald-400" />
+                    <WhatsAppIcon className="w-4 h-4 shrink-0 text-[#25D366]" />
                     <span className="font-mono-num">{secondaryWaDisplay}</span>
                   </a>
                 </div>
@@ -675,8 +688,12 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                   <span>
                     {deliveryFee > 0
                       ? `Cash on Delivery · Delivery Charges: ${formatPkr(deliveryFee)}`
-                      : 'Free shipping on all orders >'}
-                    {deliveryFee > 0 && storeConfig.freeDeliveryThresholdPkr > 0
+                      : freeShipActive
+                      ? 'Free shipping on all orders >'
+                      : 'Cash on Delivery · Nationwide Standard Delivery'}
+                    {storeConfig.freeShippingEnabled &&
+                    deliveryFee > 0 &&
+                    storeConfig.freeDeliveryThresholdPkr > 0
                       ? ` (Free on Rs.${Math.round(storeConfig.freeDeliveryThresholdPkr).toLocaleString('en-PK')}+)`
                       : ''}
                   </span>
@@ -712,14 +729,18 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
         )}
       </div>
 
-      {/* Mobile Sticky Bottom Purchase Bar */}
-      <div className="lg:hidden fixed bottom-0 inset-x-0 z-30 h-14 bg-white/95 backdrop-blur-xs border-t border-neutral-200 px-3 flex items-center gap-2 shadow-[0_-2px_10px_rgba(0,0,0,0.08)]">
+      {/* Mobile Sticky Bottom Purchase Bar with Crisp WhatsApp Button */}
+      <div className="lg:hidden fixed bottom-0 inset-x-0 z-30 h-14 bg-white/95 backdrop-blur-md border-t border-neutral-200 px-3 flex items-center gap-2 shadow-[0_-4px_16px_rgba(0,0,0,0.08)]">
         <div className="min-w-0 pr-1">
           <p className="font-mono-num text-sm font-extrabold text-[#111111] leading-none truncate">
             {formatPkr(product.pricePkr)}
           </p>
           <p className="text-[10px] text-emerald-700 font-semibold mt-0.5 truncate font-mono-num">
-            {deliveryFee > 0 ? `COD · +${formatPkr(deliveryFee)} Delivery` : 'Free Shipping · COD'}
+            {deliveryFee > 0
+              ? `COD · +${formatPkr(deliveryFee)} Del`
+              : freeShipActive
+              ? 'Free Shipping · COD'
+              : 'Cash on Delivery'}
           </p>
         </div>
 
@@ -729,16 +750,17 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
             product,
             quantity,
             selectedColor,
-            deliveryFee
+            deliveryFee,
+            Boolean(storeConfig.freeShippingEnabled)
           )}
           target="_blank"
           rel="noopener noreferrer"
           onClick={() => onWhatsAppClick(product, storeConfig.primaryWhatsapp)}
           aria-label="Order via WhatsApp"
-          className="min-w-[44px] h-11 px-3 rounded-full bg-[#16A34A] text-white text-xs font-bold inline-flex items-center justify-center gap-1 shrink-0"
+          className="h-10 px-3.5 rounded-full bg-[#25D366] hover:bg-[#1EBE5D] active:scale-95 text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 shrink-0 shadow-xs transition-all"
         >
-          <MessageCircle className="w-4 h-4" />
-          <span className="hidden xs:inline">WA</span>
+          <WhatsAppIcon className="w-4 h-4 shrink-0 text-white" />
+          <span>WhatsApp</span>
         </a>
 
         <button

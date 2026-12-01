@@ -20,7 +20,6 @@ import {
   Layers,
   Lock,
   LogOut,
-  MessageCircle,
   Package,
   Plus,
   RotateCcw,
@@ -34,6 +33,7 @@ import {
   Star,
   Trash2,
   TrendingUp,
+  Truck,
   Upload,
   UserPlus,
   Users,
@@ -117,6 +117,7 @@ import {
 import { formatPkr, getDisplayProductId, safeLogoSrc } from '../utils/whatsapp';
 import { FirebaseAuthErrorBanner } from './FirebaseAuthErrorBanner';
 import { FacebookSvg, InstagramSvg, TikTokSvg } from './SocialLinksRow';
+import { WhatsAppIcon } from './WhatsAppIcon';
 
 interface AdminPanelProps {
   user: User | null;
@@ -257,6 +258,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [newCatFirstSub, setNewCatFirstSub] = useState('');
   const [newCatFirstSubImage, setNewCatFirstSubImage] = useState('');
   const [uploadingCatId, setUploadingCatId] = useState<string | null>(null);
+  const [uploadingQuickTab, setUploadingQuickTab] = useState<string | null>(null);
+  const [savingCodPolicy, setSavingCodPolicy] = useState(false);
   const [subInputs, setSubInputs] = useState<Record<string, string>>({});
   const [catError, setCatError] = useState('');
   const [savingCat, setSavingCat] = useState(false);
@@ -1523,11 +1526,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     try {
       const compressed = await compressCategoryImage(file);
       await uploadCategoryCoverImageAndLock(cat, compressed, idx);
-      showToast(`Uploaded & locked cover image for "${cat.name}".`);
+      showToast(`Updated photo for "${cat.name}".`);
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to upload category image.');
     } finally {
       setUploadingCatId(null);
+      e.target.value = '';
     }
   };
 
@@ -1550,15 +1554,97 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           name: subName,
           accent,
           imageUrl: compressed,
-          imageLocked: true,
+          imageLocked: false,
         },
         catIdx
       );
-      showToast(`Uploaded & locked image for "${subName}".`);
+      showToast(`Updated photo for "${subName}".`);
     } catch (err) {
       showToast(err instanceof Error ? err.message : 'Failed to upload subcategory image.');
     } finally {
       setUploadingCatId(null);
+      e.target.value = '';
+    }
+  };
+
+  const handleQuickTabImageUpload = async (
+    tabLabel: string,
+    e: React.ChangeEvent<HTMLInputElement>
+  ) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingQuickTab(tabLabel);
+    try {
+      const compressed = await compressSubcategoryImage(file);
+      const nextConfig: StoreConfig = {
+        ...cmsDraft,
+        quickTabImages: {
+          ...(cmsDraft.quickTabImages || {}),
+          [tabLabel]: compressed,
+        },
+      };
+      setCmsDraft(nextConfig);
+      await saveStoreConfig(nextConfig);
+      showToast(`Updated homepage photo for "${tabLabel}".`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to upload homepage filter photo.');
+    } finally {
+      setUploadingQuickTab(null);
+      e.target.value = '';
+    }
+  };
+
+  const handleResetQuickTabImage = async (tabLabel: string) => {
+    setUploadingQuickTab(tabLabel);
+    try {
+      const nextImages = { ...(cmsDraft.quickTabImages || {}) };
+      delete nextImages[tabLabel];
+      const nextConfig: StoreConfig = {
+        ...cmsDraft,
+        quickTabImages: nextImages,
+      };
+      setCmsDraft(nextConfig);
+      await saveStoreConfig(nextConfig);
+      showToast(`Reset photo for "${tabLabel}" to default.`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to reset filter photo.');
+    } finally {
+      setUploadingQuickTab(null);
+    }
+  };
+
+  const handleSaveCodShippingPolicy = async (override?: Partial<StoreConfig>) => {
+    setSavingCodPolicy(true);
+    try {
+      const mergedDraft: StoreConfig = {
+        ...cmsDraft,
+        ...override,
+      };
+      const freeEnabled = Boolean(mergedDraft.freeShippingEnabled);
+      const cleanFee = Math.max(0, Math.round(Number(mergedDraft.deliveryFeePkr ?? 0)));
+      const normalizedConfig: StoreConfig = {
+        ...mergedDraft,
+        codEnabled: true,
+        freeShippingEnabled: freeEnabled,
+        deliveryFeePkr: !freeEnabled && cleanFee === 0 ? 250 : cleanFee,
+        freeDeliveryThresholdPkr: freeEnabled
+          ? Math.max(0, Math.round(Number(mergedDraft.freeDeliveryThresholdPkr ?? 0)))
+          : 0,
+        shippingBarTitle: !freeEnabled
+          ? 'Cash on Delivery Nationwide'
+          : mergedDraft.shippingBarTitle || 'Free shipping on all orders',
+      };
+      setCmsDraft(normalizedConfig);
+      await saveStoreConfig(normalizedConfig);
+      showToast(
+        normalizedConfig.freeShippingEnabled
+          ? 'Updated delivery policy to Free Shipping.'
+          : `Saved: Cash on Delivery Only (Rs.${normalizedConfig.deliveryFeePkr} delivery — No Free Shipping).`
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to save COD delivery policy.');
+    } finally {
+      setSavingCodPolicy(false);
     }
   };
 
@@ -1694,9 +1780,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           name: editCatName.trim(),
           sortOrder: Number(editCatSortOrder) || 0,
           subcategories: editCatSubs,
-          ...(editCatNewImage && !editingCategory.imageLocked
-            ? { newImageUrl: editCatNewImage }
-            : {}),
+          ...(editCatNewImage ? { newImageUrl: editCatNewImage } : {}),
         },
         editingCatIdx
       );
@@ -2361,7 +2445,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                               <Share2 className="w-3.5 h-3.5 inline text-indigo-600" />
                             )}
                             {ev.eventType === 'whatsapp_click' && (
-                              <MessageCircle className="w-3.5 h-3.5 inline text-emerald-600" />
+                              <WhatsAppIcon className="w-3.5 h-3.5 inline text-emerald-600" />
                             )}
                             {ev.eventType === 'cod_checkout' && (
                               <ShoppingBag className="w-3.5 h-3.5 inline text-[#FB7701]" />
@@ -2787,9 +2871,189 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             </div>
           )}
 
-          {/* TAB 3: CATEGORIES & CATEGORY IMAGES */}
+          {/* TAB 3: CATEGORIES, QUICK STRIP PHOTOS & COD POLICY */}
           {activeTab === 'categories' && (
             <div className="space-y-4">
+              {/* Homepage Quick Strip Photos (Recommended, Best-Selling, 5-Star Rated, New In) + COD Policy */}
+              <div className="grid grid-cols-1 xl:grid-cols-12 gap-4">
+                <div className="xl:col-span-7 bg-white border border-neutral-200 rounded-xl p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                      <h3 className="text-sm font-bold text-neutral-900 flex items-center gap-1.5">
+                        <ImagePlus className="w-4 h-4 text-[#FB7701]" />
+                        Homepage Quick Filter Photos
+                      </h3>
+                      <p className="text-[11px] text-neutral-500">
+                        Upload or change circular photos for Recommended, Best-Selling, 5-Star Rated &amp; New In shown right under the hero banner.
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+                    {[
+                      {
+                        label: 'Recommended',
+                        fallback: '/assets/categories/home-essentials/cover.jpg',
+                      },
+                      {
+                        label: 'Best-Selling',
+                        fallback: '/assets/categories/electronic-accessories/cover.jpg',
+                      },
+                      {
+                        label: '5-Star Rated',
+                        fallback: '/assets/categories/jewellery/cover.jpg',
+                      },
+                      {
+                        label: 'New In',
+                        fallback: '/assets/categories/cosmetics/cover.jpg',
+                      },
+                    ].map((tabItem) => {
+                      const customSrc = cmsDraft.quickTabImages?.[tabItem.label];
+                      const previewSrc = customSrc || tabItem.fallback;
+                      const isBusy = uploadingQuickTab === tabItem.label;
+                      return (
+                        <div
+                          key={tabItem.label}
+                          className="p-2.5 rounded-xl border border-neutral-200 bg-neutral-50 flex flex-col items-center text-center gap-2"
+                        >
+                          <img
+                            src={previewSrc}
+                            alt={tabItem.label}
+                            draggable={false}
+                            className="w-14 h-14 rounded-full object-cover border border-neutral-300 bg-white"
+                          />
+                          <span className="text-xs font-bold text-neutral-900 leading-tight">
+                            {tabItem.label}
+                          </span>
+                          <div className="flex items-center gap-1.5 w-full justify-center">
+                            <label className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#111111] hover:bg-[#FB7701] text-white text-[10px] font-semibold cursor-pointer transition-colors">
+                              <Upload className="w-2.5 h-2.5" />
+                              {isBusy ? 'Saving...' : 'Change'}
+                              <input
+                                type="file"
+                                accept="image/*"
+                                onChange={(e) => void handleQuickTabImageUpload(tabItem.label, e)}
+                                className="hidden"
+                              />
+                            </label>
+                            {customSrc && (
+                              <button
+                                type="button"
+                                disabled={isBusy}
+                                onClick={() => void handleResetQuickTabImage(tabItem.label)}
+                                className="px-2 py-1 rounded-md border border-neutral-300 bg-white hover:text-red-600 text-[10px] font-semibold cursor-pointer"
+                              >
+                                Reset
+                              </button>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                {/* Cash on Delivery / No Free Shipping Policy Box */}
+                <div className="xl:col-span-5 bg-white border border-neutral-200 rounded-xl p-4 flex flex-col justify-between gap-3">
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <h3 className="text-sm font-bold text-neutral-900 flex items-center gap-1.5">
+                        <Truck className="w-4 h-4 text-emerald-600" />
+                        Shipping &amp; Cash on Delivery Policy
+                      </h3>
+                      <span
+                        className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
+                          !cmsDraft.freeShippingEnabled
+                            ? 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                            : 'bg-orange-50 text-[#FB7701] border border-orange-200'
+                        }`}
+                      >
+                        {!cmsDraft.freeShippingEnabled ? 'COD Only · No Free Ship' : 'Free Shipping Active'}
+                      </span>
+                    </div>
+
+                    <div className="grid grid-cols-2 gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setCmsDraft((p) => ({
+                            ...p,
+                            freeShippingEnabled: false,
+                            deliveryFeePkr:
+                              Math.max(0, Math.round(Number(p.deliveryFeePkr ?? 0))) || 250,
+                            freeDeliveryThresholdPkr: 0,
+                            shippingBarTitle: 'Cash on Delivery Nationwide',
+                          }))
+                        }
+                        className={`p-2.5 rounded-lg border text-left transition-colors cursor-pointer ${
+                          !cmsDraft.freeShippingEnabled
+                            ? 'border-emerald-600 bg-emerald-50/70 text-emerald-950'
+                            : 'border-neutral-200 bg-white text-neutral-700 hover:border-neutral-400'
+                        }`}
+                      >
+                        <p className="text-xs font-bold">Cash on Delivery</p>
+                        <p className="text-[10px] opacity-80">No Free Shipping</p>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setCmsDraft((p) => ({
+                            ...p,
+                            freeShippingEnabled: true,
+                            deliveryFeePkr: 0,
+                            shippingBarTitle: 'Free shipping on all orders',
+                          }))
+                        }
+                        className={`p-2.5 rounded-lg border text-left transition-colors cursor-pointer ${
+                          cmsDraft.freeShippingEnabled
+                            ? 'border-[#FB7701] bg-orange-50/70 text-orange-950'
+                            : 'border-neutral-200 bg-white text-neutral-700 hover:border-neutral-400'
+                        }`}
+                      >
+                        <p className="text-xs font-bold">Free Shipping</p>
+                        <p className="text-[10px] opacity-80">Zero delivery fee</p>
+                      </button>
+                    </div>
+
+                    <div className="flex items-end gap-2.5">
+                      <div className="flex-1">
+                        <label className="block text-[11px] font-semibold text-neutral-700 mb-1">
+                          COD Delivery Charge (PKR)
+                        </label>
+                        <input
+                          type="number"
+                          min={0}
+                          max={50000}
+                          value={cmsDraft.deliveryFeePkr ?? 250}
+                          onChange={(e) => {
+                            const nextVal = Math.max(0, Number(e.target.value) || 0);
+                            setCmsDraft((p) => ({
+                              ...p,
+                              deliveryFeePkr: nextVal,
+                              ...(nextVal > 0 ? { freeShippingEnabled: false } : {}),
+                            }));
+                          }}
+                          className="w-full px-3 py-2 rounded-lg border border-neutral-300 text-xs font-mono-num"
+                        />
+                      </div>
+                      <button
+                        type="button"
+                        disabled={savingCodPolicy}
+                        onClick={() => void handleSaveCodShippingPolicy()}
+                        className="px-4 py-2 rounded-lg bg-[#111111] hover:bg-[#FB7701] text-white text-xs font-bold cursor-pointer transition-colors shrink-0"
+                      >
+                        {savingCodPolicy ? 'Saving...' : 'Save Policy'}
+                      </button>
+                    </div>
+                  </div>
+
+                  <p className="text-[11px] text-neutral-500">
+                    All categories show <strong className="text-neutral-800">{!cmsDraft.freeShippingEnabled ? 'Cash on Delivery (No Free Shipping)' : 'Free Shipping Eligible'}</strong> across mobile &amp; desktop.
+                  </p>
+                </div>
+              </div>
+
               <div className="bg-white border border-neutral-200 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
                 <div className="flex flex-wrap items-center gap-2.5 flex-1 min-w-[260px]">
                   <div className="relative flex-1 min-w-[180px] max-w-xs">
@@ -2864,7 +3128,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                       key={catKey}
                       className="bg-white border border-neutral-200 rounded-xl p-4 space-y-4"
                     >
-                      {/* Category Header + Cover Image Upload / Lock / Edit */}
+                      {/* Category Header + Cover Image Upload / Change Anytime */}
                       <div className="flex items-start justify-between gap-3">
                         <div className="flex items-center gap-3 min-w-0">
                           <img
@@ -2879,31 +3143,31 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                             className="w-14 h-14 rounded-full object-cover border border-neutral-200 bg-neutral-50 shrink-0"
                           />
                           <div className="min-w-0 space-y-1">
-                            <h3 className="text-sm font-bold text-neutral-900 truncate">
-                              {cat.name}
-                            </h3>
-                            <div className="flex items-center gap-2">
-                              {cat.imageLocked ? (
-                                <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700">
-                                  <Lock className="w-3 h-3" />
-                                  Image Locked
+                            <div className="flex flex-wrap items-center gap-1.5">
+                              <h3 className="text-sm font-bold text-neutral-900 truncate">
+                                {cat.name}
+                              </h3>
+                              {!cmsDraft.freeShippingEnabled && (
+                                <span className="text-[10px] font-semibold text-emerald-700 bg-emerald-50 border border-emerald-200 px-1.5 py-0.5 rounded">
+                                  COD · No Free Ship
                                 </span>
-                              ) : (
-                                <label className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#111111] hover:bg-[#FB7701] text-white text-[11px] font-semibold cursor-pointer transition-colors">
-                                  <Upload className="w-3 h-3" />
-                                  {uploadingCatId === catKey
-                                    ? 'Uploading...'
-                                    : 'Upload Category Image'}
-                                  <input
-                                    type="file"
-                                    accept="image/*"
-                                    onChange={(e) =>
-                                      void handleExistingCategoryImageUpload(cat, idx, e)
-                                    }
-                                    className="hidden"
-                                  />
-                                </label>
                               )}
+                            </div>
+                            <div className="flex items-center gap-2">
+                              <label className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md bg-[#111111] hover:bg-[#FB7701] text-white text-[11px] font-semibold cursor-pointer transition-colors">
+                                <Upload className="w-3 h-3" />
+                                {uploadingCatId === catKey
+                                  ? 'Uploading...'
+                                  : 'Change Category Photo'}
+                                <input
+                                  type="file"
+                                  accept="image/*"
+                                  onChange={(e) =>
+                                    void handleExistingCategoryImageUpload(cat, idx, e)
+                                  }
+                                  className="hidden"
+                                />
+                              </label>
                             </div>
                           </div>
                         </div>
@@ -2962,30 +3226,23 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                                 <span className="text-[11px] font-medium text-neutral-800 line-clamp-2 leading-tight">
                                   {sub.name}
                                 </span>
-                                {sub.imageLocked ? (
-                                  <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-700">
-                                    <Lock className="w-2.5 h-2.5" />
-                                    Locked
-                                  </span>
-                                ) : (
-                                  <label className="text-[10px] font-semibold text-[#FB7701] hover:underline cursor-pointer">
-                                    {uploadingCatId === subKey ? 'Saving...' : 'Upload Photo'}
-                                    <input
-                                      type="file"
-                                      accept="image/*"
-                                      onChange={(e) =>
-                                        void handleExistingSubcategoryImageUpload(
-                                          cat,
-                                          idx,
-                                          sub.name,
-                                          sub.accent,
-                                          e
-                                        )
-                                      }
-                                      className="hidden"
-                                    />
-                                  </label>
-                                )}
+                                <label className="text-[10px] font-semibold text-[#FB7701] hover:underline cursor-pointer">
+                                  {uploadingCatId === subKey ? 'Saving...' : 'Change Photo'}
+                                  <input
+                                    type="file"
+                                    accept="image/*"
+                                    onChange={(e) =>
+                                      void handleExistingSubcategoryImageUpload(
+                                        cat,
+                                        idx,
+                                        sub.name,
+                                        sub.accent,
+                                        e
+                                      )
+                                    }
+                                    className="hidden"
+                                  />
+                                </label>
                               </div>
                             );
                           })}
@@ -3208,7 +3465,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                                 rel="noopener noreferrer"
                                 className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-semibold"
                               >
-                                <MessageCircle className="w-3.5 h-3.5" />
+                                <WhatsAppIcon className="w-3.5 h-3.5" />
                                 Message
                               </a>
                             </td>
@@ -3649,7 +3906,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                           onChange={(e) =>
                             setCmsDraft((p) => ({ ...p, announcementBar: e.target.value }))
                           }
-                          placeholder="e.g. Mega Flash Sale · Free COD Nationwide!"
+                          placeholder="e.g. Mega Flash Sale · Cash on Delivery Nationwide!"
                           className="w-full px-3 py-2 rounded-lg border border-neutral-300 text-xs"
                         />
                       </div>
@@ -3782,13 +4039,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                       </div>
                       <div>
                         <label className="block text-xs font-semibold text-neutral-700 mb-1">
-                          Delivery Charges (PKR · 0 = Free Shipping)
+                          COD Delivery Charges (PKR)
                         </label>
                         <input
                           type="number"
                           min={0}
                           max={50000}
-                          value={cmsDraft.deliveryFeePkr ?? 0}
+                          value={cmsDraft.deliveryFeePkr ?? 250}
                           onChange={(e) =>
                             setCmsDraft((p) => ({
                               ...p,
@@ -3798,17 +4055,18 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                           className="w-full px-3 py-2 rounded-lg border border-neutral-300 text-xs font-mono-num"
                         />
                         <p className="text-[10px] text-neutral-500 mt-1">
-                          0 = Free Shipping on all orders (or enter PKR fee if needed later).
+                          Standard Cash on Delivery charge per order across Pakistan (e.g. Rs.250).
                         </p>
                       </div>
                       <div>
                         <label className="block text-xs font-semibold text-neutral-700 mb-1">
-                          Free Shipping Threshold (PKR)
+                          Free Shipping Threshold (PKR · Optional)
                         </label>
                         <input
                           type="number"
                           min={0}
                           max={1000000}
+                          disabled={!cmsDraft.freeShippingEnabled}
                           value={cmsDraft.freeDeliveryThresholdPkr ?? 0}
                           onChange={(e) =>
                             setCmsDraft((p) => ({
@@ -3816,32 +4074,67 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                               freeDeliveryThresholdPkr: Math.max(0, Number(e.target.value) || 0),
                             }))
                           }
-                          className="w-full px-3 py-2 rounded-lg border border-neutral-300 text-xs font-mono-num"
+                          className="w-full px-3 py-2 rounded-lg border border-neutral-300 text-xs font-mono-num disabled:bg-neutral-100 disabled:text-neutral-400"
                         />
                         <p className="text-[10px] text-neutral-500 mt-1">
-                          Optional minimum subtotal for free shipping when delivery fee &gt; 0.
+                          Active only when Free Shipping mode is enabled below.
                         </p>
                       </div>
                     </div>
 
-                    <label className="flex items-center justify-between p-3 rounded-lg bg-neutral-50 border border-neutral-200 cursor-pointer">
-                      <div>
-                        <p className="text-xs font-bold text-neutral-900">
-                          Enable Direct Cash on Delivery (COD) Checkout Form
-                        </p>
-                        <p className="text-[11px] text-neutral-500">
-                          Turn off to route checkout strictly through both WhatsApp numbers
-                        </p>
-                      </div>
-                      <input
-                        type="checkbox"
-                        checked={cmsDraft.codEnabled}
-                        onChange={(e) =>
-                          setCmsDraft((p) => ({ ...p, codEnabled: e.target.checked }))
-                        }
-                        className="accent-[#FB7701] w-4 h-4"
-                      />
-                    </label>
+                    <div className="space-y-2.5">
+                      <label className="flex items-center justify-between p-3 rounded-lg bg-neutral-50 border border-neutral-200 cursor-pointer">
+                        <div>
+                          <p className="text-xs font-bold text-neutral-900">
+                            Cash on Delivery Only (Turn OFF Free Shipping)
+                          </p>
+                          <p className="text-[11px] text-neutral-500">
+                            Recommended: Keeps shipping as Cash on Delivery with delivery fee (no Free Shipping badges).
+                          </p>
+                        </div>
+                        <input
+                          type="checkbox"
+                          checked={!cmsDraft.freeShippingEnabled}
+                          onChange={(e) => {
+                            const noFreeShipping = e.target.checked;
+                            setCmsDraft((p) => ({
+                              ...p,
+                              freeShippingEnabled: !noFreeShipping,
+                              deliveryFeePkr:
+                                noFreeShipping && (!p.deliveryFeePkr || p.deliveryFeePkr === 0)
+                                  ? 250
+                                  : p.deliveryFeePkr,
+                              freeDeliveryThresholdPkr: noFreeShipping
+                                ? 0
+                                : p.freeDeliveryThresholdPkr,
+                              shippingBarTitle: noFreeShipping
+                                ? 'Cash on Delivery Nationwide'
+                                : 'Free shipping on all orders',
+                            }));
+                          }}
+                          className="accent-emerald-600 w-4 h-4"
+                        />
+                      </label>
+
+                      <label className="flex items-center justify-between p-3 rounded-lg bg-neutral-50 border border-neutral-200 cursor-pointer">
+                        <div>
+                          <p className="text-xs font-bold text-neutral-900">
+                            Enable Direct Cash on Delivery (COD) Checkout Form
+                          </p>
+                          <p className="text-[11px] text-neutral-500">
+                            Turn off to route checkout strictly through both WhatsApp numbers
+                          </p>
+                        </div>
+                        <input
+                          type="checkbox"
+                          checked={cmsDraft.codEnabled}
+                          onChange={(e) =>
+                            setCmsDraft((p) => ({ ...p, codEnabled: e.target.checked }))
+                          }
+                          className="accent-[#FB7701] w-4 h-4"
+                        />
+                      </label>
+                    </div>
                   </div>
 
                   {/* Section 4: Social Media Accounts */}
@@ -4727,7 +5020,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 </select>
               </div>
 
-              {/* Cover Image Preview / Upload if Unlocked */}
+              {/* Cover Image Preview / Change Anytime */}
               <div className="p-3.5 rounded-xl bg-neutral-50 border border-neutral-200 flex items-center justify-between gap-3 flex-wrap">
                 <div className="flex items-center gap-3">
                   <img
@@ -4742,38 +5035,25 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   />
                   <div className="space-y-0.5 text-xs">
                     <p className="font-bold text-neutral-900 flex items-center gap-1.5">
-                      {editingCategory.imageLocked ? (
-                        <>
-                          <Lock className="w-3.5 h-3.5 text-emerald-700" />
-                          Category Cover Image Locked
-                        </>
-                      ) : (
-                        <>
-                          <ImagePlus className="w-3.5 h-3.5 text-[#FB7701]" />
-                          Category Cover Image
-                        </>
-                      )}
+                      <ImagePlus className="w-3.5 h-3.5 text-[#FB7701]" />
+                      Category Cover Image
                     </p>
                     <p className="text-[11px] text-neutral-500">
-                      {editingCategory.imageLocked
-                        ? 'Locked images cannot be swapped after upload.'
-                        : 'Upload a photo to set and lock this category cover.'}
+                      Upload a new photo anytime to replace this category cover.
                     </p>
                   </div>
                 </div>
 
-                {!editingCategory.imageLocked && (
-                  <label className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#111111] hover:bg-[#FB7701] text-white text-xs font-semibold cursor-pointer transition-colors">
-                    <Upload className="w-3.5 h-3.5" />
-                    {editCatNewImage ? 'Change Selected Preview' : 'Upload & Lock Cover'}
-                    <input
-                      type="file"
-                      accept="image/*"
-                      onChange={handleEditCatCoverUpload}
-                      className="hidden"
-                    />
-                  </label>
-                )}
+                <label className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#111111] hover:bg-[#FB7701] text-white text-xs font-semibold cursor-pointer transition-colors">
+                  <Upload className="w-3.5 h-3.5" />
+                  {editCatNewImage ? 'Change Selected Preview' : 'Change Cover Photo'}
+                  <input
+                    type="file"
+                    accept="image/*"
+                    onChange={handleEditCatCoverUpload}
+                    className="hidden"
+                  />
+                </label>
               </div>
 
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
@@ -4847,23 +5127,16 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                         className="flex-1 min-w-[120px] px-2.5 py-1.5 rounded-md border border-neutral-300 bg-white text-xs"
                       />
 
-                      {sub.imageLocked ? (
-                        <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-700 shrink-0 px-2">
-                          <Lock className="w-3 h-3" />
-                          Locked
-                        </span>
-                      ) : (
-                        <label className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-neutral-300 hover:border-[#FB7701] bg-white text-[11px] font-semibold text-neutral-700 cursor-pointer shrink-0">
-                          <Upload className="w-3 h-3" />
-                          Photo
-                          <input
-                            type="file"
-                            accept="image/*"
-                            onChange={(e) => void handleEditSubRowImageUpload(subIdx, e)}
-                            className="hidden"
-                          />
-                        </label>
-                      )}
+                      <label className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-md border border-neutral-300 hover:border-[#FB7701] bg-white text-[11px] font-semibold text-neutral-700 cursor-pointer shrink-0">
+                        <Upload className="w-3 h-3" />
+                        Photo
+                        <input
+                          type="file"
+                          accept="image/*"
+                          onChange={(e) => void handleEditSubRowImageUpload(subIdx, e)}
+                          className="hidden"
+                        />
+                      </label>
 
                       <button
                         type="button"

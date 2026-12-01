@@ -6,15 +6,33 @@ export function formatPkr(amount: number): string {
 
 export function calculateDeliveryFee(
   subtotalPkr: number,
-  storeConfig?: Pick<StoreConfig, 'deliveryFeePkr' | 'freeDeliveryThresholdPkr'>
+  storeConfig?: Pick<
+    StoreConfig,
+    'deliveryFeePkr' | 'freeDeliveryThresholdPkr' | 'freeShippingEnabled'
+  >
 ): number {
   if (subtotalPkr <= 0) return 0;
   const baseFee = Math.max(0, Math.round(Number(storeConfig?.deliveryFeePkr ?? 0)));
+  if (!storeConfig?.freeShippingEnabled) {
+    return baseFee;
+  }
   const threshold = Math.max(0, Math.round(Number(storeConfig?.freeDeliveryThresholdPkr ?? 0)));
   if (threshold > 0 && subtotalPkr >= threshold) {
     return 0;
   }
   return baseFee;
+}
+
+export function isFreeShippingActive(
+  storeConfig?: Pick<StoreConfig, 'deliveryFeePkr' | 'freeShippingEnabled'>,
+  computedDeliveryFee?: number
+): boolean {
+  if (!storeConfig?.freeShippingEnabled) return false;
+  const fee =
+    typeof computedDeliveryFee === 'number'
+      ? computedDeliveryFee
+      : Math.max(0, Math.round(Number(storeConfig?.deliveryFeePkr ?? 0)));
+  return fee === 0;
 }
 
 export function formatWhatsAppDisplay(rawOrFormatted: string): string {
@@ -64,13 +82,20 @@ export function buildWhatsAppProductOrderUrl(
   product: Product,
   quantity: number,
   color: string,
-  deliveryFeePkr = 0
+  deliveryFeePkr = 0,
+  freeShippingEnabled = false
 ): string {
   const subtotal = product.pricePkr * quantity;
   const cleanDelivery = Math.max(0, Math.round(deliveryFeePkr));
   const total = subtotal + cleanDelivery;
   const displayPid = getDisplayProductId(product);
   const link = getProductShareUrl(product.id, displayPid);
+  const shippingLine =
+    cleanDelivery > 0
+      ? `Delivery Charges (COD): ${formatPkr(cleanDelivery)}`
+      : freeShippingEnabled
+      ? `Shipping: FREE`
+      : `Payment: Cash on Delivery (Standard Delivery Applies)`;
   const message = [
     `*Zenova Mart — New Cash on Delivery Order*`,
     `Product ID: ${displayPid}`,
@@ -79,7 +104,7 @@ export function buildWhatsAppProductOrderUrl(
     `Quantity: ${quantity}`,
     `Unit Price: ${formatPkr(product.pricePkr)}`,
     `Items Subtotal: ${formatPkr(subtotal)}`,
-    cleanDelivery > 0 ? `Delivery Charges: ${formatPkr(cleanDelivery)}` : `Shipping: FREE`,
+    shippingLine,
     `*Total Payable (COD): ${formatPkr(total)}*`,
     `Product Link: ${link}`,
     ``,
@@ -100,7 +125,8 @@ export function buildWhatsAppCartOrderUrl(
     city?: string;
     address?: string;
   },
-  deliveryFeePkr = 0
+  deliveryFeePkr = 0,
+  freeShippingEnabled = false
 ): string {
   const lines = items.map(
     (item, idx) =>
@@ -126,12 +152,19 @@ export function buildWhatsAppCartOrderUrl(
       ]
     : [``, `Please share your Name, Phone & Delivery Address below:`];
 
+  const shippingLine =
+    cleanDelivery > 0
+      ? `Delivery Charges (COD): ${formatPkr(cleanDelivery)}`
+      : freeShippingEnabled
+      ? `Shipping: FREE`
+      : `Payment: Cash on Delivery (Standard Delivery Applies)`;
+
   const message = [
     header,
     ...lines,
     ``,
     `Items Subtotal: ${formatPkr(subtotalPkr)}`,
-    cleanDelivery > 0 ? `Delivery Charges: ${formatPkr(cleanDelivery)}` : `Shipping: FREE`,
+    shippingLine,
     `*Total Payable (COD): ${formatPkr(grandTotal)}*`,
     ...customerBlock,
   ].join('\n');

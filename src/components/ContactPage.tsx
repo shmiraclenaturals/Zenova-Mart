@@ -9,7 +9,6 @@ import {
   Copy,
   Headphones,
   MapPin,
-  MessageCircle,
   Package,
   Phone,
   RotateCcw,
@@ -27,6 +26,7 @@ import {
   toIntlWhatsApp,
 } from '../utils/whatsapp';
 import { SocialLinksRow } from './SocialLinksRow';
+import { WhatsAppIcon } from './WhatsAppIcon';
 
 interface ContactPageProps {
   initialSection?: 'contact' | 'shipping' | 'returns' | 'about';
@@ -37,21 +37,24 @@ interface ContactPageProps {
 
 const buildHelpFaqs = (storeConfig: StoreConfig) => {
   const deliveryFee = Math.max(0, Math.round(storeConfig.deliveryFeePkr ?? 0));
-  const threshold = Math.max(0, Math.round(storeConfig.freeDeliveryThresholdPkr ?? 0));
-  const feeSentence =
-    deliveryFee > 0
-      ? `Standard nationwide delivery charges are ${formatPkr(deliveryFee)} per order${
-          threshold > 0 ? ` (free on orders of ${formatPkr(threshold)} or more)` : ''
-        }.`
-      : 'All Zenova Mart orders qualify for Free Standard Shipping across Pakistan.';
+  const freeShipActive = Boolean(storeConfig.freeShippingEnabled && deliveryFee === 0);
+  const threshold = storeConfig.freeShippingEnabled
+    ? Math.max(0, Math.round(storeConfig.freeDeliveryThresholdPkr ?? 0))
+    : 0;
+  const feeSentence = freeShipActive
+    ? 'All Zenova Mart orders qualify for Free Standard Shipping across Pakistan.'
+    : deliveryFee > 0
+    ? `Standard nationwide delivery charges are ${formatPkr(deliveryFee)} per order${
+        threshold > 0 ? ` (free on orders of ${formatPkr(threshold)} or more)` : ''
+      }.`
+    : 'Cash on Delivery (COD) is available nationwide with standard courier delivery charges.';
 
   return [
     {
       id: 'shipping',
-      q:
-        deliveryFee > 0
-          ? 'How do Cash on Delivery (COD) & Delivery Charges work in Pakistan?'
-          : 'How does Free Shipping & Cash on Delivery (COD) work in Pakistan?',
+      q: freeShipActive
+        ? 'How does Free Shipping & Cash on Delivery (COD) work in Pakistan?'
+        : 'How do Cash on Delivery (COD) & Delivery Charges work in Pakistan?',
       a: `${feeSentence} Parcels are delivered via PostEx, Speedaf, and TCS. You pay the exact PKR total in cash at your doorstep upon delivery—no advance card payment is required. Typical delivery takes 2–5 working days nationwide.`,
     },
     {
@@ -235,10 +238,14 @@ export const ContactPage: React.FC<ContactPageProps> = ({
             >
               <Truck className="w-5 h-5 mb-2 text-white" />
               <p className="text-xs font-bold text-white">
-                {deliveryFee > 0 ? 'Cash on Delivery' : 'Free Shipping'}
+                {storeConfig.freeShippingEnabled && deliveryFee === 0
+                  ? 'Free Shipping'
+                  : 'Cash on Delivery'}
               </p>
               <p className="text-[11px] text-orange-100 mt-0.5 font-mono-num">
-                {deliveryFee > 0 ? `Delivery ${formatPkr(deliveryFee)} · PostEx / TCS` : 'PostEx · Speedaf · TCS'}
+                {deliveryFee > 0
+                  ? `Delivery ${formatPkr(deliveryFee)} · PostEx / TCS`
+                  : 'PostEx · Speedaf · TCS'}
               </p>
             </button>
             <button
@@ -270,8 +277,8 @@ export const ContactPage: React.FC<ContactPageProps> = ({
                   Instant WhatsApp order booking, Cash on Delivery confirmation, and parcel updates.
                 </p>
               </div>
-              <div className="w-10 h-10 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center shrink-0">
-                <MessageCircle className="w-5 h-5" />
+              <div className="w-10 h-10 rounded-full bg-[#25D366]/15 text-[#25D366] flex items-center justify-center shrink-0">
+                <WhatsAppIcon className="w-5 h-5" />
               </div>
             </div>
 
@@ -283,9 +290,9 @@ export const ContactPage: React.FC<ContactPageProps> = ({
                 )}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="flex-1 min-w-[180px] py-2.5 px-4 rounded-full bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors"
+                className="flex-1 min-w-[180px] py-2.5 px-4 rounded-full bg-[#25D366] hover:bg-[#1EBE5D] text-white text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors"
               >
-                <MessageCircle className="w-4 h-4" />
+                <WhatsAppIcon className="w-4 h-4" />
                 Chat on WhatsApp 1
               </a>
               <button
@@ -336,7 +343,7 @@ export const ContactPage: React.FC<ContactPageProps> = ({
                 rel="noopener noreferrer"
                 className="flex-1 min-w-[180px] py-2.5 px-4 rounded-full bg-[#111111] hover:bg-[#FB7701] text-white text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors"
               >
-                <MessageCircle className="w-4 h-4 text-emerald-400" />
+                <WhatsAppIcon className="w-4 h-4 text-[#25D366]" />
                 Chat on WhatsApp 2
               </a>
               <button
@@ -566,12 +573,16 @@ export const ContactPage: React.FC<ContactPageProps> = ({
               <div className="space-y-1">
                 <Truck className="w-4 h-4 text-[#FB7701]" />
                 <p className="font-bold text-neutral-900">
-                  {deliveryFee > 0 ? 'COD Delivery' : 'Free Shipping'}
+                  {storeConfig.freeShippingEnabled && deliveryFee === 0
+                    ? 'Free Shipping'
+                    : 'COD Delivery'}
                 </p>
                 <p className="text-neutral-600">
                   {deliveryFee > 0
                     ? `Cash on Delivery nationwide · ${formatPkr(deliveryFee)} standard delivery.`
-                    : 'Free nationwide COD delivery on all orders.'}
+                    : storeConfig.freeShippingEnabled
+                    ? 'Free nationwide COD delivery on all orders.'
+                    : 'Cash on Delivery nationwide via PostEx, Speedaf & TCS.'}
                 </p>
               </div>
               <div className="space-y-1">

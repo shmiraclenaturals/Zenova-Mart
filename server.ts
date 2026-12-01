@@ -571,8 +571,23 @@ function sendImageFromSource(res: express.Response, imageUrl: string): boolean {
     return true;
   }
 
-  if (imageUrl.startsWith('/src/assets/')) {
+  if (imageUrl.startsWith('/assets/') || imageUrl.startsWith('assets/')) {
     const relPath = imageUrl.replace(/^\/+/, '');
+    const candidates = [
+      path.resolve(__dirname, 'public', relPath),
+      path.resolve(__dirname, 'dist', relPath),
+    ];
+    for (const filePath of candidates) {
+      if (fs.existsSync(filePath)) {
+        res.setHeader('Cache-Control', 'public, max-age=86400');
+        res.sendFile(filePath);
+        return true;
+      }
+    }
+  }
+
+  if (imageUrl.startsWith('/src/assets/') || imageUrl.startsWith('./src/assets/')) {
+    const relPath = imageUrl.replace(/^\.?\//, '');
     const candidates = [
       path.resolve(__dirname, relPath),
       path.resolve(__dirname, 'dist', relPath),

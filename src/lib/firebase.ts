@@ -40,8 +40,9 @@ export function handleFirestoreError(
   operationType: OperationType,
   path: string | null
 ): never {
+  const rawMessage = error instanceof Error ? error.message : String(error || 'Database request failed');
   const errInfo: FirestoreErrorInfo = {
-    error: error instanceof Error ? error.message : String(error),
+    error: rawMessage,
     authInfo: {
       userId: auth.currentUser?.uid ?? null,
       email: auth.currentUser?.email ?? null,
@@ -58,7 +59,20 @@ export function handleFirestoreError(
     path,
   };
   console.error('Firestore Error:', JSON.stringify(errInfo));
-  throw new Error(JSON.stringify(errInfo));
+
+  const lower = rawMessage.toLowerCase();
+  let friendly = rawMessage;
+  if (lower.includes('permission-denied') || lower.includes('insufficient permissions')) {
+    friendly = 'Permission denied. Please sign in with an authorized account or refresh the page.';
+  } else if (lower.includes('resource-exhausted') || lower.includes('maximum') || lower.includes('exceeds the maximum')) {
+    friendly = 'Upload size is too large for one item. Please use smaller compressed photos.';
+  } else if (lower.includes('quota exceeded')) {
+    friendly = 'Daily database quota limit reached. Please try again tomorrow.';
+  } else if (lower.includes('unavailable') || lower.includes('client is offline') || lower.includes('network')) {
+    friendly = 'Connection interrupted. Please check your internet connection and try again.';
+  }
+
+  throw new Error(friendly);
 }
 
 export async function testFirestoreConnection(): Promise<boolean> {

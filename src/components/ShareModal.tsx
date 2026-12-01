@@ -5,7 +5,6 @@ import {
   Download,
   Facebook,
   Linkedin,
-  MessageCircle,
   Send,
   Share2,
   X,
@@ -14,6 +13,7 @@ import { logAnalyticsEvent } from '../services/firestoreService';
 import { Product } from '../types';
 import { imageSrcToPngBlob } from '../utils/imageProcessor';
 import { buildSocialShareLinks, formatPkr } from '../utils/whatsapp';
+import { WhatsAppIcon } from './WhatsAppIcon';
 
 interface ShareModalProps {
   product: Product | null;
@@ -177,7 +177,7 @@ export const ShareModal: React.FC<ShareModalProps> = ({ product, onClose }) => {
               onClick={() => trackShare('whatsapp')}
               className="flex flex-col items-center justify-center gap-1.5 p-3 rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-900 text-xs font-semibold transition-colors"
             >
-              <MessageCircle className="w-5 h-5 text-emerald-600" />
+              <WhatsAppIcon className="w-5 h-5 text-[#25D366]" />
               WhatsApp
             </a>
 

@@ -2,6 +2,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  getDoc,
   getDocs,
   limit,
   onSnapshot,
@@ -598,16 +599,12 @@ export async function uploadCategoryCoverImageAndLock(
   const catId = category.id || slugifyId('cat', category.name);
   const path = `categories/${catId}`;
 
-  if (category.imageLocked) {
-    throw new Error('Category image is already locked and cannot be changed.');
-  }
-
   try {
     if (category.isSeedFallback) {
       await setDoc(doc(db, 'categories', catId), {
         name: category.name.slice(0, 80),
         imageUrl,
-        imageLocked: true,
+        imageLocked: false,
         subcategories: category.subcategories.slice(0, 30),
         sortOrder: category.sortOrder ?? fallbackIndex,
         createdBy: user.uid,
@@ -617,7 +614,7 @@ export async function uploadCategoryCoverImageAndLock(
     } else {
       await updateDoc(doc(db, 'categories', catId), {
         imageUrl,
-        imageLocked: true,
+        imageLocked: false,
         updatedAt: serverTimestamp(),
       });
     }
@@ -641,17 +638,18 @@ export async function addOrUpdateSubcategoryImage(
     (s) => s.name.toLowerCase() === subcategory.name.toLowerCase()
   );
 
+  const sanitizedSub: SubCategoryItem = {
+    ...subcategory,
+    imageLocked: false,
+  };
+
   let nextSubs: SubCategoryItem[];
   if (existingIdx >= 0) {
-    const existingSub = category.subcategories[existingIdx];
-    if (existingSub.imageLocked && subcategory.imageUrl !== existingSub.imageUrl) {
-      throw new Error('This subcategory image is locked and cannot be changed.');
-    }
     nextSubs = category.subcategories.map((s, idx) =>
-      idx === existingIdx ? subcategory : s
+      idx === existingIdx ? sanitizedSub : s
     );
   } else {
-    nextSubs = [...category.subcategories, subcategory].slice(0, 30);
+    nextSubs = [...category.subcategories, sanitizedSub].slice(0, 30);
   }
 
   try {
@@ -659,7 +657,7 @@ export async function addOrUpdateSubcategoryImage(
       await setDoc(doc(db, 'categories', catId), {
         name: category.name.slice(0, 80),
         ...(category.imageUrl ? { imageUrl: category.imageUrl } : {}),
-        imageLocked: Boolean(category.imageLocked),
+        imageLocked: false,
         subcategories: nextSubs,
         sortOrder: category.sortOrder ?? fallbackIndex,
         createdBy: user.uid,
@@ -706,12 +704,8 @@ export async function updateCategoryDetails(
       name: s.name.trim().slice(0, 80),
       accent: (s.accent || '#FB7701').slice(0, 24),
       ...(s.imageUrl ? { imageUrl: s.imageUrl } : {}),
-      imageLocked: Boolean(s.imageLocked),
+      imageLocked: false,
     }));
-
-  if (updates.newImageUrl && category.imageLocked) {
-    throw new Error('Category image is already locked and cannot be changed.');
-  }
 
   try {
     if (category.isSeedFallback) {
@@ -719,7 +713,7 @@ export async function updateCategoryDetails(
       await setDoc(doc(db, 'categories', catId), {
         name: cleanName,
         ...(finalImage ? { imageUrl: finalImage } : {}),
-        imageLocked: Boolean(updates.newImageUrl || category.imageLocked),
+        imageLocked: false,
         subcategories: cleanSubcategories,
         sortOrder: cleanSortOrder || fallbackIndex,
         createdBy: user.uid,
@@ -731,9 +725,9 @@ export async function updateCategoryDetails(
         name: cleanName,
         sortOrder: cleanSortOrder,
         subcategories: cleanSubcategories,
-        ...(updates.newImageUrl && !category.imageLocked
-          ? { imageUrl: updates.newImageUrl, imageLocked: true }
-          : {}),
+        ...(updates.newImageUrl
+          ? { imageUrl: updates.newImageUrl, imageLocked: false }
+          : { imageLocked: false }),
         updatedAt: serverTimestamp(),
       });
     }
@@ -1036,15 +1030,19 @@ export async function claimInvitedAdminAccess(
   const user = auth.currentUser;
   if (!user) throw new Error('Authentication required');
 
-  await setDoc(doc(db, 'admins', user.uid), {
-    email: (user.email || invite.email).toLowerCase(),
-    name: invite.name,
-    role: invite.role,
-    status: invite.status,
-    inviteId: invite.id,
-    grantedBy: invite.grantedBy,
-    createdAt: serverTimestamp(),
-  });
+  const adminRef = doc(db, 'admins', user.uid);
+  const existingAdmin = await getDoc(adminRef);
+  if (!existingAdmin.exists()) {
+    await setDoc(adminRef, {
+      email: (user.email || invite.email).toLowerCase(),
+      name: invite.name,
+      role: invite.role,
+      status: invite.status,
+      inviteId: invite.id,
+      grantedBy: invite.grantedBy,
+      createdAt: serverTimestamp(),
+    });
+  }
 
   if (invite.claimedUid !== user.uid) {
     await updateDoc(doc(db, 'team_invites', invite.id), {
@@ -1141,6 +1139,31 @@ function sanitizeProductIdList(raw: unknown, maxItems: number): string[] {
   return result;
 }
 
+const QUICK_TAB_ALLOWED_KEYS = new Set([
+  'Recommended',
+  'Best-Selling',
+  '5-Star Rated',
+  'New In',
+]);
+
+function sanitizeQuickTabImages(raw: unknown): Record<string, string> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const result: Record<string, string> = {};
+  for (const [key, val] of Object.entries(raw as Record<string, unknown>)) {
+    if (!QUICK_TAB_ALLOWED_KEYS.has(key) || typeof val !== 'string') continue;
+    const trimmed = val.trim();
+    if (!trimmed || trimmed.length > 60000) continue;
+    if (
+      /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(trimmed) ||
+      /^\/assets\/[a-zA-Z0-9_./-]+$/.test(trimmed) ||
+      /^https?:\/\/.+/.test(trimmed)
+    ) {
+      result[key] = trimmed;
+    }
+  }
+  return result;
+}
+
 export function subscribeStoreConfig(
   onData: (config: StoreConfig) => void
 ): () => void {
@@ -1152,10 +1175,33 @@ export function subscribeStoreConfig(
         return;
       }
       const data = snap.data() as Partial<StoreConfig>;
+      const freeShippingEnabled =
+        typeof data.freeShippingEnabled === 'boolean' ? data.freeShippingEnabled : false;
+      const rawTitle = typeof data.shippingBarTitle === 'string' ? data.shippingBarTitle.trim() : '';
+      const shippingBarTitle =
+        !freeShippingEnabled &&
+        (!rawTitle || rawTitle.toLowerCase() === 'free shipping on all orders')
+          ? DEFAULT_STORE_CONFIG.shippingBarTitle
+          : rawTitle || DEFAULT_STORE_CONFIG.shippingBarTitle;
+
+      const parsedFee =
+        typeof data.deliveryFeePkr === 'number' &&
+        data.deliveryFeePkr >= 0 &&
+        data.deliveryFeePkr <= 50000
+          ? Math.round(data.deliveryFeePkr)
+          : DEFAULT_STORE_CONFIG.deliveryFeePkr;
+      const deliveryFeePkr =
+        !freeShippingEnabled &&
+        typeof data.freeShippingEnabled !== 'boolean' &&
+        parsedFee === 0
+          ? DEFAULT_STORE_CONFIG.deliveryFeePkr
+          : parsedFee;
+
       onData({
         ...DEFAULT_STORE_CONFIG,
         ...data,
         logoUrl: safeLogoSrc(data.logoUrl) || '',
+        shippingBarTitle,
         heroBannerImage:
           typeof data.heroBannerImage === 'string' && data.heroBannerImage.trim()
             ? data.heroBannerImage.trim()
@@ -1177,12 +1223,8 @@ export function subscribeStoreConfig(
         facebookUrl: data.facebookUrl || '',
         tiktokUrl: data.tiktokUrl || '',
         instagramUrl: data.instagramUrl || '',
-        deliveryFeePkr:
-          typeof data.deliveryFeePkr === 'number' &&
-          data.deliveryFeePkr >= 0 &&
-          data.deliveryFeePkr <= 50000
-            ? Math.round(data.deliveryFeePkr)
-            : DEFAULT_STORE_CONFIG.deliveryFeePkr,
+        freeShippingEnabled,
+        deliveryFeePkr,
         freeDeliveryThresholdPkr:
           typeof data.freeDeliveryThresholdPkr === 'number' &&
           data.freeDeliveryThresholdPkr >= 0 &&
@@ -1195,6 +1237,7 @@ export function subscribeStoreConfig(
           data.defaultPageSize <= 100
             ? data.defaultPageSize
             : DEFAULT_STORE_CONFIG.defaultPageSize,
+        quickTabImages: sanitizeQuickTabImages(data.quickTabImages),
       });
     },
     () => {
@@ -1236,6 +1279,7 @@ export async function saveStoreConfig(input: StoreConfig): Promise<void> {
   const instagramUrl = normalizeSocialUrl(input.instagramUrl, 'instagram');
   const heroProductIds = sanitizeProductIdList(input.heroProductIds, 4);
   const flashDealProductIds = sanitizeProductIdList(input.flashDealProductIds, 12);
+  const quickTabImages = sanitizeQuickTabImages(input.quickTabImages);
   const rawEndsAt = (input.flashDealEndsAt || '').trim();
   const parsedEndsAt = rawEndsAt ? Date.parse(rawEndsAt) : NaN;
   const flashDealEndsAt = Number.isFinite(parsedEndsAt)
@@ -1308,9 +1352,11 @@ export async function saveStoreConfig(input: StoreConfig): Promise<void> {
     instagramUrl,
     supportHours: clampStr(input.supportHours, DEFAULT_STORE_CONFIG.supportHours, 2, 80),
     codEnabled: Boolean(input.codEnabled),
+    freeShippingEnabled: Boolean(input.freeShippingEnabled),
     deliveryFeePkr,
     freeDeliveryThresholdPkr,
     defaultPageSize: pageSize,
+    quickTabImages,
     updatedBy: user.uid,
     updatedAt: serverTimestamp(),
   };

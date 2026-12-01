@@ -265,8 +265,8 @@ service cloud.firestore {
         'heroBannerImage', 'heroProductIds', 'flashDealEnabled', 'flashDealTitle',
         'flashDealEndsAt', 'flashDealProductIds', 'announcementBar', 'primaryWhatsapp',
         'secondaryWhatsapp', 'facebookUrl', 'tiktokUrl', 'instagramUrl',
-        'supportHours', 'codEnabled', 'deliveryFeePkr',
-        'freeDeliveryThresholdPkr', 'defaultPageSize',
+        'supportHours', 'codEnabled', 'freeShippingEnabled', 'deliveryFeePkr',
+        'freeDeliveryThresholdPkr', 'defaultPageSize', 'quickTabImages',
         'updatedBy', 'updatedAt'
       ])
       && data.brandName is string && data.brandName.size() >= 2 && data.brandName.size() <= 60
@@ -296,9 +296,11 @@ service cloud.firestore {
       && (!('instagramUrl' in data) || (data.instagramUrl is string && data.instagramUrl.size() <= 300 && (data.instagramUrl == '' || data.instagramUrl.matches('^https?://.*'))))
       && data.supportHours is string && data.supportHours.size() >= 2 && data.supportHours.size() <= 80
       && data.codEnabled is bool
+      && (!('freeShippingEnabled' in data) || data.freeShippingEnabled is bool)
       && (!('deliveryFeePkr' in data) || (data.deliveryFeePkr is number && data.deliveryFeePkr >= 0 && data.deliveryFeePkr <= 50000))
       && (!('freeDeliveryThresholdPkr' in data) || (data.freeDeliveryThresholdPkr is number && data.freeDeliveryThresholdPkr >= 0 && data.freeDeliveryThresholdPkr <= 1000000))
       && data.defaultPageSize is number && data.defaultPageSize >= 10 && data.defaultPageSize <= 100
+      && (!('quickTabImages' in data) || (data.quickTabImages is map && data.quickTabImages.keys().size() <= 8))
       && data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128
       && data.updatedAt is timestamp;
     }
@@ -366,10 +368,6 @@ service cloud.firestore {
         && incoming().createdBy == existing().createdBy
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
-        && (!existing().imageLocked || (
-          incoming().imageUrl == existing().imageUrl
-          && incoming().imageLocked == existing().imageLocked
-        ))
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'name', 'imageUrl', 'imageLocked', 'subcategories', 'sortOrder', 'updatedAt'
         ]);

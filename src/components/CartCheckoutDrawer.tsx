@@ -3,7 +3,6 @@ import {
   Banknote,
   CheckCircle2,
   MapPin,
-  MessageCircle,
   Minus,
   Plus,
   ShoppingBag,
@@ -24,9 +23,11 @@ import {
   calculateDeliveryFee,
   formatPkr,
   formatWhatsAppDisplay,
+  isFreeShippingActive,
   toIntlWhatsApp,
 } from '../utils/whatsapp';
 import { resolveColorGalleryIndex } from '../utils/colorMapping';
+import { WhatsAppIcon } from './WhatsAppIcon';
 
 interface CartCheckoutDrawerProps {
   isOpen: boolean;
@@ -77,6 +78,7 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
     0
   );
   const deliveryFee = calculateDeliveryFee(subtotal, storeConfig);
+  const freeShipActive = isFreeShippingActive(storeConfig, deliveryFee);
   const grandTotal = subtotal + deliveryFee;
 
   const handleSubmitCod = async (e: React.FormEvent) => {
@@ -118,7 +120,7 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
             pricePkr: item.product.pricePkr,
             quantity: item.quantity,
             color: item.selectedColor,
-            imageUrl: colorImg.slice(0, 200),
+            imageUrl: colorImg.startsWith('data:') ? '' : colorImg.slice(0, 200),
           };
         }),
         subtotalPkr: subtotal,
@@ -242,11 +244,13 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
                       </span>
                     </div>
                     <div className="flex justify-between">
-                      <span>{confirmedOrder.deliveryFeePkr > 0 ? 'Delivery Charges (COD)' : 'Shipping'}</span>
+                      <span>{confirmedOrder.deliveryFeePkr > 0 ? 'Delivery Charges (COD)' : 'Payment Method'}</span>
                       <span className="font-mono-num font-semibold text-neutral-900">
                         {confirmedOrder.deliveryFeePkr > 0
                           ? formatPkr(confirmedOrder.deliveryFeePkr)
-                          : 'FREE'}
+                          : storeConfig.freeShippingEnabled
+                          ? 'FREE'
+                          : 'Cash on Delivery'}
                       </span>
                     </div>
                     <div className="flex justify-between font-bold text-neutral-900 pt-0.5">
@@ -270,13 +274,14 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
                       confirmedOrder.items,
                       confirmedOrder.subtotalPkr,
                       confirmedOrder,
-                      confirmedOrder.deliveryFeePkr
+                      confirmedOrder.deliveryFeePkr,
+                      Boolean(storeConfig.freeShippingEnabled)
                     )}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="px-3 py-2.5 rounded-lg bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-bold flex items-center justify-center gap-1.5"
+                    className="px-3 py-2.5 rounded-lg bg-[#25D366] hover:bg-[#1EBE5D] text-white text-xs font-bold flex items-center justify-center gap-1.5"
                   >
-                    <MessageCircle className="w-4 h-4" />
+                    <WhatsAppIcon className="w-4 h-4" />
                     <span className="font-mono-num">{primaryWaDisplay}</span>
                   </a>
                   <a
@@ -285,13 +290,14 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
                       confirmedOrder.items,
                       confirmedOrder.subtotalPkr,
                       confirmedOrder,
-                      confirmedOrder.deliveryFeePkr
+                      confirmedOrder.deliveryFeePkr,
+                      Boolean(storeConfig.freeShippingEnabled)
                     )}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="px-3 py-2.5 rounded-lg bg-[#111111] hover:bg-neutral-800 text-white text-xs font-bold flex items-center justify-center gap-1.5"
                   >
-                    <MessageCircle className="w-4 h-4 text-emerald-400" />
+                    <WhatsAppIcon className="w-4 h-4 text-[#25D366]" />
                     <span className="font-mono-num">{secondaryWaDisplay}</span>
                   </a>
                 </div>
@@ -346,13 +352,17 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
                   <p className="font-bold">
                     {deliveryFee > 0
                       ? `Cash on Delivery (COD) Nationwide · Delivery Charges: ${formatPkr(deliveryFee)}`
-                      : 'Free Shipping & Cash on Delivery (COD) unlocked for your order!'}
+                      : freeShipActive
+                      ? 'Free Shipping & Cash on Delivery (COD) unlocked for your order!'
+                      : 'Cash on Delivery (COD) Nationwide · Standard Courier Delivery'}
                   </p>
-                  {deliveryFee > 0 && storeConfig.freeDeliveryThresholdPkr > 0 && (
-                    <p className="text-[11px] text-emerald-800">
-                      Add {formatPkr(storeConfig.freeDeliveryThresholdPkr - subtotal)} more for free delivery.
-                    </p>
-                  )}
+                  {storeConfig.freeShippingEnabled &&
+                    deliveryFee > 0 &&
+                    storeConfig.freeDeliveryThresholdPkr > 0 && (
+                      <p className="text-[11px] text-emerald-800">
+                        Add {formatPkr(storeConfig.freeDeliveryThresholdPkr - subtotal)} more for free delivery.
+                      </p>
+                    )}
                 </div>
               </div>
 
@@ -430,20 +440,21 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
                   Option 1: Quick Order via WhatsApp (Both Numbers Active)
                 </p>
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                  <a
+                    <a
                     href={buildWhatsAppCartOrderUrl(
                       primaryWaIntl,
                       items,
                       subtotal,
                       undefined,
-                      deliveryFee
+                      deliveryFee,
+                      Boolean(storeConfig.freeShippingEnabled)
                     )}
                     target="_blank"
                     rel="noopener noreferrer"
                     onClick={() => handleWhatsAppCartClick('whatsapp_03367887262')}
-                    className="px-3 py-2.5 rounded-lg bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-bold flex items-center justify-center gap-1.5"
+                    className="px-3 py-2.5 rounded-lg bg-[#25D366] hover:bg-[#1EBE5D] text-white text-xs font-bold flex items-center justify-center gap-1.5"
                   >
-                    <MessageCircle className="w-4 h-4" />
+                    <WhatsAppIcon className="w-4 h-4" />
                     <span className="font-mono-num">WA: {primaryWaDisplay}</span>
                   </a>
                   <a
@@ -452,14 +463,15 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
                       items,
                       subtotal,
                       undefined,
-                      deliveryFee
+                      deliveryFee,
+                      Boolean(storeConfig.freeShippingEnabled)
                     )}
                     target="_blank"
                     rel="noopener noreferrer"
                     onClick={() => handleWhatsAppCartClick('whatsapp_03214883442')}
                     className="px-3 py-2.5 rounded-lg bg-[#111111] hover:bg-neutral-800 text-white text-xs font-bold flex items-center justify-center gap-1.5"
                   >
-                    <MessageCircle className="w-4 h-4 text-emerald-400" />
+                    <WhatsAppIcon className="w-4 h-4 text-[#25D366]" />
                     <span className="font-mono-num">WA: {secondaryWaDisplay}</span>
                   </a>
                 </div>
@@ -568,13 +580,17 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
                     </span>
                   </div>
                   <div className="flex items-center justify-between text-xs text-neutral-600">
-                    <span>{deliveryFee > 0 ? 'Delivery Charges (COD)' : 'Shipping'}</span>
+                    <span>{deliveryFee > 0 ? 'Delivery Charges (COD)' : 'Payment Mode'}</span>
                     <span
                       className={`font-mono-num font-semibold ${
                         deliveryFee > 0 ? 'text-neutral-900' : 'text-emerald-700'
                       }`}
                     >
-                      {deliveryFee > 0 ? formatPkr(deliveryFee) : 'FREE'}
+                      {deliveryFee > 0
+                        ? formatPkr(deliveryFee)
+                        : freeShipActive
+                        ? 'FREE'
+                        : 'Cash on Delivery'}
                     </span>
                   </div>
                   <div className="flex items-center justify-between text-sm font-bold text-neutral-900 pt-1 border-t border-neutral-100">

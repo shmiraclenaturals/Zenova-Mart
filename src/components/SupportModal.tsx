@@ -1,8 +1,9 @@
 import React, { useState } from 'react';
-import { CheckCircle2, Headphones, MessageCircle, Phone, Send, X } from 'lucide-react';
+import { CheckCircle2, Headphones, Phone, Send, X } from 'lucide-react';
 import { createSupportTicket } from '../services/firestoreService';
 import { WHATSAPP_NUMBERS } from '../types';
 import { buildWhatsAppSupportUrl } from '../utils/whatsapp';
+import { WhatsAppIcon } from './WhatsAppIcon';
 
 interface SupportModalProps {
   isOpen: boolean;
@@ -95,7 +96,7 @@ export const SupportModal: React.FC<SupportModalProps> = ({ isOpen, onClose }) =
                 className="flex items-center justify-between px-3.5 py-2.5 rounded-lg bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-bold transition-colors"
               >
                 <span className="inline-flex items-center gap-1.5 font-mono-num">
-                  <MessageCircle className="w-4 h-4" />
+                  <WhatsAppIcon className="w-4 h-4" />
                   {WHATSAPP_NUMBERS.primary.display}
                 </span>
                 <Phone className="w-3.5 h-3.5 opacity-80" />
@@ -108,10 +109,10 @@ export const SupportModal: React.FC<SupportModalProps> = ({ isOpen, onClose }) =
                 className="flex items-center justify-between px-3.5 py-2.5 rounded-lg bg-[#111111] hover:bg-neutral-800 text-white text-xs font-bold transition-colors"
               >
                 <span className="inline-flex items-center gap-1.5 font-mono-num">
-                  <MessageCircle className="w-4 h-4 text-emerald-400" />
+                  <WhatsAppIcon className="w-4 h-4 text-[#25D366]" />
                   {WHATSAPP_NUMBERS.secondary.display}
                 </span>
-                <Phone className="w-3.5 h-3.5 text-emerald-400 opacity-80" />
+                <Phone className="w-3.5 h-3.5 text-[#25D366] opacity-80" />
               </a>
             </div>
           </div>
