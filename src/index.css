@@ -31,3 +31,24 @@
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
+
+/* Netlify Badge & HUD suppression */
+#nl-badge-frame,
+#nl-hud-frame,
+iframe#nl-badge-frame,
+iframe#nl-hud-frame,
+iframe[id^="nl-"],
+iframe[title*="Netlify"],
+iframe[title="Powered by Netlify"] {
+  display: none !important;
+  visibility: hidden !important;
+  opacity: 0 !important;
+  pointer-events: none !important;
+  position: fixed !important;
+  top: -99999px !important;
+  left: -99999px !important;
+  width: 0px !important;
+  height: 0px !important;
+  clip-path: inset(100%) !important;
+  z-index: -2147483647 !important;
+}
