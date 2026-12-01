@@ -404,7 +404,6 @@ export const Header: React.FC<HeaderProps> = ({
                         <span>All {currentMegaGroup.name}</span>
                         <ChevronRight className="w-4 h-4" />
                       </button>
-                      <span className="text-xs text-neutral-500">Cash on Delivery Eligible</span>
                     </div>
 
                     <div className="grid grid-cols-4 gap-4">

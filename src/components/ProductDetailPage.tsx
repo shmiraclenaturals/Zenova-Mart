@@ -10,7 +10,6 @@ import {
   Copy,
   MapPin,
   Share2,
-  ShieldCheck,
   Star,
   Store,
   Truck,
@@ -191,7 +190,6 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   );
 
   const effectiveRating = reviewStats.rating;
-  const effectiveReviewCount = reviewStats.count;
 
   const soldLabel =
     product.soldCount >= 1000000
