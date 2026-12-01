@@ -90,8 +90,60 @@
       href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Outfit:wght@500;600;700;800&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap"
       rel="stylesheet"
     />
+    <style>
+      /* Suppress Netlify badge and HUD elements */
+      #nl-badge-frame,
+      #nl-hud-frame,
+      iframe#nl-badge-frame,
+      iframe#nl-hud-frame,
+      iframe[id^="nl-"],
+      iframe[title*="Netlify"],
+      iframe[title="Powered by Netlify"] {
+        display: none !important;
+        visibility: hidden !important;
+        opacity: 0 !important;
+        pointer-events: none !important;
+        position: fixed !important;
+        top: -99999px !important;
+        left: -99999px !important;
+        width: 0 !important;
+        height: 0 !important;
+        clip-path: inset(100%) !important;
+        z-index: -2147483647 !important;
+      }
+    </style>
+    <script>
+      (function() {
+        function removeNetlifyBadge() {
+          var frames = document.querySelectorAll('iframe#nl-badge-frame, iframe#nl-hud-frame, iframe[title*="Netlify"]');
+          for (var i = 0; i < frames.length; i++) {
+            frames[i].remove();
+          }
+        }
+        if (typeof MutationObserver !== 'undefined') {
+          new MutationObserver(function(mutations) {
+            for (var i = 0; i < mutations.length; i++) {
+              var added = mutations[i].addedNodes;
+              for (var j = 0; j < added.length; j++) {
+                var node = added[j];
+                if (node && node.nodeType === 1) {
+                  if (node.tagName === 'IFRAME' && (node.id === 'nl-badge-frame' || node.id === 'nl-hud-frame' || (node.title && node.title.indexOf('Netlify') !== -1))) {
+                    node.remove();
+                  }
+                }
+              }
+            }
+          }).observe(document.documentElement, { childList: true, subtree: true });
+        }
+        window.addEventListener('DOMContentLoaded', removeNetlifyBadge);
+        window.addEventListener('load', removeNetlifyBadge);
+      })();
+    </script>
   </head>
   <body class="bg-[#F6F6F6] text-[#111111] antialiased selection:bg-[#FB7701]/20 selection:text-[#111111]">
+    <!-- Netlify Badge Suppression Stubs -->
+    <div id="nl-badge-frame" aria-hidden="true" style="display:none!important;visibility:hidden!important;width:0!important;height:0!important;opacity:0!important;pointer-events:none!important;position:fixed!important;bottom:-9999px!important;right:-9999px!important;"></div>
+    <div id="nl-hud-frame" aria-hidden="true" style="display:none!important;visibility:hidden!important;width:0!important;height:0!important;opacity:0!important;pointer-events:none!important;position:fixed!important;bottom:-9999px!important;right:-9999px!important;"></div>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
