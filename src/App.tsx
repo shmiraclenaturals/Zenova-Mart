@@ -4,7 +4,7 @@
  */
 
 import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
-import { onAuthStateChanged, User } from 'firebase/auth';
+import type { User } from 'firebase/auth';
 import {
   ArrowUp,
   ChevronDown,
@@ -120,17 +120,7 @@ import {
   MEGA_CATEGORIES,
   QUICK_FILTER_TABS,
 } from './data/catalog';
-import { auth, testFirestoreConnection } from './lib/firebase';
-import {
-  claimInvitedAdminAccess,
-  fetchStoreConfigFast,
-  findActiveInviteForEmail,
-  logAnalyticsEvent,
-  readCachedStoreConfig,
-  subscribeCategories,
-  subscribeProducts,
-  subscribeStoreConfig,
-} from './services/firestoreService';
+import { fetchStoreConfigFast, readCachedStoreConfig } from './services/storeConfigCache';
 import {
   ADMIN_EMAIL,
   AdminRole,
@@ -203,67 +193,92 @@ function ZenovaMartApp() {
   }, [cart]);
 
   useEffect(() => {
+    let cancelled = false;
     let liveConfigArrived = false;
+    let unsubAuth: (() => void) | undefined;
+    let unsubProducts: (() => void) | undefined;
+    let unsubCategories: (() => void) | undefined;
+    let unsubConfig: (() => void) | undefined;
+
     void fetchStoreConfigFast().then((fastCfg) => {
-      if (fastCfg && !liveConfigArrived) {
+      if (!cancelled && fastCfg && !liveConfigArrived) {
         setStoreConfig(fastCfg);
       }
     });
 
-    const connTimer = window.setTimeout(() => {
-      void testFirestoreConnection();
-    }, 1200);
+    const loadLiveBackend = () => {
+      void Promise.all([
+        import('firebase/auth'),
+        import('./lib/firebase'),
+        import('./services/firestoreService'),
+      ]).then(([{ onAuthStateChanged }, { auth, testFirestoreConnection }, fsSvc]) => {
+        if (cancelled) return;
 
-    const unsubAuth = onAuthStateChanged(auth, async (currentUser) => {
-      setUser(currentUser);
-      if (!currentUser) {
-        setIsAdminUser(false);
-        return;
-      }
-      if (
-        currentUser.emailVerified &&
-        currentUser.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase()
-      ) {
-        setIsAdminUser(true);
-        setAdminRole('CEO');
-        return;
-      }
-      try {
-        if (currentUser.emailVerified && currentUser.email) {
-          const invite = await findActiveInviteForEmail(currentUser.email);
-          if (invite && invite.status === 'Active' && Boolean(invite.passwordHash)) {
-            const role = await claimInvitedAdminAccess(invite);
-            setIsAdminUser(true);
-            setAdminRole(role);
+        unsubAuth = onAuthStateChanged(auth, async (currentUser) => {
+          if (cancelled) return;
+          setUser(currentUser);
+          if (!currentUser) {
+            setIsAdminUser(false);
             return;
           }
-        }
-        setIsAdminUser(false);
-      } catch {
-        setIsAdminUser(false);
-      }
-    });
+          if (
+            currentUser.emailVerified &&
+            currentUser.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase()
+          ) {
+            setIsAdminUser(true);
+            setAdminRole('CEO');
+            return;
+          }
+          try {
+            if (currentUser.emailVerified && currentUser.email) {
+              const invite = await fsSvc.findActiveInviteForEmail(currentUser.email);
+              if (invite && invite.status === 'Active' && Boolean(invite.passwordHash)) {
+                const role = await fsSvc.claimInvitedAdminAccess(invite);
+                if (!cancelled) {
+                  setIsAdminUser(true);
+                  setAdminRole(role);
+                }
+                return;
+              }
+            }
+            if (!cancelled) setIsAdminUser(false);
+          } catch {
+            if (!cancelled) setIsAdminUser(false);
+          }
+        });
 
-    const unsubProducts = subscribeProducts((items) => {
-      setLiveProducts(items);
-      setProductsLoaded(true);
-    });
+        unsubProducts = fsSvc.subscribeProducts((items) => {
+          if (cancelled) return;
+          setLiveProducts(items);
+          setProductsLoaded(true);
+        });
 
-    const unsubCategories = subscribeCategories((items) => {
-      setLiveCategories(items);
-    });
+        unsubCategories = fsSvc.subscribeCategories((items) => {
+          if (cancelled) return;
+          setLiveCategories(items);
+        });
 
-    const unsubConfig = subscribeStoreConfig((cfg) => {
-      liveConfigArrived = true;
-      setStoreConfig(cfg);
-    });
+        unsubConfig = fsSvc.subscribeStoreConfig((cfg) => {
+          if (cancelled) return;
+          liveConfigArrived = true;
+          setStoreConfig(cfg);
+        });
+
+        window.setTimeout(() => {
+          if (!cancelled) void testFirestoreConnection();
+        }, 1200);
+      });
+    };
+
+    const bootTimer = window.setTimeout(loadLiveBackend, 0);
 
     return () => {
-      window.clearTimeout(connTimer);
-      unsubAuth();
-      unsubProducts();
-      unsubCategories();
-      unsubConfig();
+      cancelled = true;
+      window.clearTimeout(bootTimer);
+      unsubAuth?.();
+      unsubProducts?.();
+      unsubCategories?.();
+      unsubConfig?.();
     };
   }, []);
 
@@ -635,12 +650,14 @@ function ZenovaMartApp() {
       '',
       `?product=${encodeURIComponent(product.id)}&pid=${encodeURIComponent(displayPid)}`
     );
-    void logAnalyticsEvent({
-      eventType: 'view',
-      productId: product.id,
-      productTitle: product.title,
-      category: product.category,
-    });
+    void import('./services/firestoreService').then((m) =>
+      m.logAnalyticsEvent({
+        eventType: 'view',
+        productId: product.id,
+        productTitle: product.title,
+        category: product.category,
+      })
+    );
   };
 
   const handleAddToCart = (
@@ -663,12 +680,14 @@ function ZenovaMartApp() {
       return [...prev, { product, quantity, selectedColor: color }];
     });
 
-    void logAnalyticsEvent({
-      eventType: 'cart_add',
-      productId: product.id,
-      productTitle: product.title,
-      category: product.category,
-    });
+    void import('./services/firestoreService').then((m) =>
+      m.logAnalyticsEvent({
+        eventType: 'cart_add',
+        productId: product.id,
+        productTitle: product.title,
+        category: product.category,
+      })
+    );
     showToast('Added to Cash on Delivery cart');
   };
 
@@ -882,13 +901,15 @@ function ZenovaMartApp() {
               onOpenShare={(p) => setShareProduct(p)}
               onSelectRelated={(p) => handleSelectProduct(p)}
               onWhatsAppClick={(p, phoneRaw) => {
-                void logAnalyticsEvent({
-                  eventType: 'whatsapp_click',
-                  productId: p.id,
-                  productTitle: p.title,
-                  category: p.category,
-                  platform: `whatsapp_${phoneRaw}`,
-                });
+                void import('./services/firestoreService').then((m) =>
+                  m.logAnalyticsEvent({
+                    eventType: 'whatsapp_click',
+                    productId: p.id,
+                    productTitle: p.title,
+                    category: p.category,
+                    platform: `whatsapp_${phoneRaw}`,
+                  })
+                );
               }}
             />
           </Suspense>
@@ -968,24 +989,42 @@ function ZenovaMartApp() {
 
                     <div className="lg:col-span-7">
                       <div className="rounded-2xl overflow-hidden shadow-2xl bg-orange-950/10 border border-white/15">
-                        <img
-                          src={storeConfig.heroBannerImage?.trim() || '/assets/hero-banner-studio.jpg'}
-                          alt={storeConfig.heroHeadline || 'Zenova Mart Studio Deals'}
-                          width={684}
-                          height={334}
-                          loading="eager"
-                          decoding="async"
-                          fetchPriority="high"
-                          draggable={false}
-                          onError={(e) => {
-                            const img = e.currentTarget;
-                            if (!img.dataset.fallbackApplied) {
-                              img.dataset.fallbackApplied = '1';
-                              img.src = '/assets/hero-banner-studio.jpg';
-                            }
-                          }}
-                          className="w-full h-auto max-h-[340px] object-cover aspect-[684/334]"
-                        />
+                        {!storeConfig.heroBannerImage?.trim() ||
+                        storeConfig.heroBannerImage.trim() === '/assets/hero-banner-studio.jpg' ? (
+                          <picture>
+                            <source srcSet="/assets/hero-banner-studio.webp" type="image/webp" />
+                            <img
+                              src="/assets/hero-banner-studio.jpg"
+                              alt={storeConfig.heroHeadline || 'Zenova Mart Studio Deals'}
+                              width={684}
+                              height={334}
+                              loading="eager"
+                              decoding="async"
+                              fetchPriority="high"
+                              draggable={false}
+                              className="w-full h-auto max-h-[340px] object-cover aspect-[684/334]"
+                            />
+                          </picture>
+                        ) : (
+                          <img
+                            src={storeConfig.heroBannerImage.trim()}
+                            alt={storeConfig.heroHeadline || 'Zenova Mart Studio Deals'}
+                            width={684}
+                            height={334}
+                            loading="eager"
+                            decoding="async"
+                            fetchPriority="high"
+                            draggable={false}
+                            onError={(e) => {
+                              const img = e.currentTarget;
+                              if (!img.dataset.fallbackApplied) {
+                                img.dataset.fallbackApplied = '1';
+                                img.src = '/assets/hero-banner-studio.jpg';
+                              }
+                            }}
+                            className="w-full h-auto max-h-[340px] object-cover aspect-[684/334]"
+                          />
+                        )}
                       </div>
                     </div>
                   </div>

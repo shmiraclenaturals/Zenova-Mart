@@ -1,0 +1,203 @@
+import firebaseConfig from '../../firebase-applet-config.json';
+import { DEFAULT_STORE_CONFIG, StoreConfig } from '../types';
+import { safeLogoSrc } from '../utils/whatsapp';
+
+const STORE_CONFIG_CACHE_KEY = 'zenova_store_config_v1';
+
+const QUICK_TAB_ALLOWED_KEYS = new Set([
+  'Recommended',
+  'Best-Selling',
+  '5-Star Rated',
+  'New In',
+]);
+
+function sanitizeProductIdList(raw: unknown, maxItems: number): string[] {
+  if (!Array.isArray(raw)) return [];
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const item of raw) {
+    if (typeof item !== 'string') continue;
+    const clean = item.trim().slice(0, 128);
+    if (!clean || seen.has(clean)) continue;
+    seen.add(clean);
+    result.push(clean);
+    if (result.length >= maxItems) break;
+  }
+  return result;
+}
+
+function sanitizeQuickTabImages(raw: unknown): Record<string, string> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const result: Record<string, string> = {};
+  for (const [key, val] of Object.entries(raw as Record<string, unknown>)) {
+    if (!QUICK_TAB_ALLOWED_KEYS.has(key) || typeof val !== 'string') continue;
+    const trimmed = val.trim();
+    if (!trimmed || trimmed.length > 60000) continue;
+    if (
+      /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(trimmed) ||
+      /^\/assets\/[a-zA-Z0-9_./-]+$/.test(trimmed) ||
+      /^https?:\/\/.+/.test(trimmed)
+    ) {
+      result[key] = trimmed;
+    }
+  }
+  return result;
+}
+
+export function normalizeStoreConfig(data: Partial<StoreConfig>): StoreConfig {
+  const freeShippingEnabled =
+    typeof data.freeShippingEnabled === 'boolean' ? data.freeShippingEnabled : false;
+  const rawTitle = typeof data.shippingBarTitle === 'string' ? data.shippingBarTitle.trim() : '';
+  const shippingBarTitle =
+    !freeShippingEnabled && (!rawTitle || rawTitle.toLowerCase().includes('free shipping'))
+      ? DEFAULT_STORE_CONFIG.shippingBarTitle
+      : rawTitle || DEFAULT_STORE_CONFIG.shippingBarTitle;
+
+  const parsedFee =
+    typeof data.deliveryFeePkr === 'number' &&
+    data.deliveryFeePkr >= 0 &&
+    data.deliveryFeePkr <= 50000
+      ? Math.round(data.deliveryFeePkr)
+      : DEFAULT_STORE_CONFIG.deliveryFeePkr;
+  const deliveryFeePkr =
+    !freeShippingEnabled &&
+    parsedFee === 0 &&
+    (typeof data.freeShippingEnabled !== 'boolean' ||
+      !rawTitle ||
+      rawTitle.toLowerCase().includes('free shipping'))
+      ? DEFAULT_STORE_CONFIG.deliveryFeePkr
+      : parsedFee;
+
+  const rawSubtitle =
+    typeof data.shippingBarSubtitle === 'string' ? data.shippingBarSubtitle.trim() : '';
+  const shippingBarSubtitle =
+    !freeShippingEnabled &&
+    (!rawSubtitle ||
+      rawSubtitle.toLowerCase().includes('limited-time offer') ||
+      rawSubtitle.toLowerCase().includes('delivery rs.'))
+      ? DEFAULT_STORE_CONFIG.shippingBarSubtitle
+      : rawSubtitle || DEFAULT_STORE_CONFIG.shippingBarSubtitle;
+
+  return {
+    ...DEFAULT_STORE_CONFIG,
+    ...data,
+    logoUrl: safeLogoSrc(data.logoUrl) || '',
+    shippingBarTitle,
+    shippingBarSubtitle,
+    heroBannerImage:
+      typeof data.heroBannerImage === 'string' && data.heroBannerImage.trim()
+        ? data.heroBannerImage.trim()
+        : DEFAULT_STORE_CONFIG.heroBannerImage,
+    heroProductIds: sanitizeProductIdList(data.heroProductIds, 4),
+    flashDealEnabled:
+      typeof data.flashDealEnabled === 'boolean'
+        ? data.flashDealEnabled
+        : DEFAULT_STORE_CONFIG.flashDealEnabled,
+    flashDealTitle:
+      typeof data.flashDealTitle === 'string' && data.flashDealTitle.trim()
+        ? data.flashDealTitle.trim().slice(0, 100)
+        : DEFAULT_STORE_CONFIG.flashDealTitle,
+    flashDealEndsAt:
+      typeof data.flashDealEndsAt === 'string'
+        ? data.flashDealEndsAt.trim().slice(0, 40)
+        : '',
+    flashDealProductIds: sanitizeProductIdList(data.flashDealProductIds, 12),
+    facebookUrl: data.facebookUrl || '',
+    tiktokUrl: data.tiktokUrl || '',
+    instagramUrl: data.instagramUrl || '',
+    freeShippingEnabled,
+    deliveryFeePkr,
+    freeDeliveryThresholdPkr:
+      typeof data.freeDeliveryThresholdPkr === 'number' &&
+      data.freeDeliveryThresholdPkr >= 0 &&
+      data.freeDeliveryThresholdPkr <= 1000000
+        ? Math.round(data.freeDeliveryThresholdPkr)
+        : DEFAULT_STORE_CONFIG.freeDeliveryThresholdPkr,
+    defaultPageSize:
+      typeof data.defaultPageSize === 'number' &&
+      data.defaultPageSize >= 10 &&
+      data.defaultPageSize <= 100
+        ? data.defaultPageSize
+        : DEFAULT_STORE_CONFIG.defaultPageSize,
+    quickTabImages: sanitizeQuickTabImages(data.quickTabImages),
+  };
+}
+
+export function readCachedStoreConfig(): StoreConfig {
+  try {
+    const raw = localStorage.getItem(STORE_CONFIG_CACHE_KEY);
+    if (!raw) return DEFAULT_STORE_CONFIG;
+    const parsed = JSON.parse(raw) as Partial<StoreConfig>;
+    return normalizeStoreConfig(parsed);
+  } catch {
+    return DEFAULT_STORE_CONFIG;
+  }
+}
+
+export function writeCachedStoreConfig(config: StoreConfig): void {
+  try {
+    const serialized = JSON.stringify(config);
+    if (serialized.length <= 450000) {
+      localStorage.setItem(STORE_CONFIG_CACHE_KEY, serialized);
+    }
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+type FirestoreRestValue = {
+  stringValue?: string;
+  booleanValue?: boolean;
+  integerValue?: string;
+  doubleValue?: number;
+  nullValue?: null;
+  arrayValue?: { values?: FirestoreRestValue[] };
+  mapValue?: { fields?: Record<string, FirestoreRestValue> };
+};
+
+function decodeFirestoreRestValue(val: FirestoreRestValue | undefined): unknown {
+  if (!val) return undefined;
+  if (typeof val.stringValue === 'string') return val.stringValue;
+  if (typeof val.booleanValue === 'boolean') return val.booleanValue;
+  if (typeof val.integerValue === 'string') return Number(val.integerValue);
+  if (typeof val.doubleValue === 'number') return val.doubleValue;
+  if ('nullValue' in val) return null;
+  if (val.arrayValue) {
+    return (val.arrayValue.values || []).map((item) => decodeFirestoreRestValue(item));
+  }
+  if (val.mapValue) {
+    return decodeFirestoreRestFields(val.mapValue.fields);
+  }
+  return undefined;
+}
+
+function decodeFirestoreRestFields(
+  fields?: Record<string, FirestoreRestValue>
+): Record<string, unknown> {
+  if (!fields) return {};
+  const result: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(fields)) {
+    result[k] = decodeFirestoreRestValue(v);
+  }
+  return result;
+}
+
+export async function fetchStoreConfigFast(): Promise<StoreConfig | null> {
+  try {
+    const endpoint = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+      firebaseConfig.projectId
+    )}/databases/${encodeURIComponent(
+      firebaseConfig.firestoreDatabaseId
+    )}/documents/store_config/main`;
+    const res = await fetch(endpoint, { method: 'GET' });
+    if (!res.ok) return null;
+    const json = (await res.json()) as { fields?: Record<string, FirestoreRestValue> };
+    if (!json?.fields) return null;
+    const raw = decodeFirestoreRestFields(json.fields) as Partial<StoreConfig>;
+    const normalized = normalizeStoreConfig(raw);
+    writeCachedStoreConfig(normalized);
+    return normalized;
+  } catch {
+    return null;
+  }
+}
