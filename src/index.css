@@ -31,3 +31,9 @@
   -ms-overflow-style: none;
   scrollbar-width: none;
 }
+
+#netlify-badge,
+.netlify-badge,
+[data-netlify-badge] {
+  display: none !important;
+}
