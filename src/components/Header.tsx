@@ -261,6 +261,11 @@ export const Header: React.FC<HeaderProps> = ({
             <img
               src={logoSrc}
               alt={storeConfig.brandName}
+              width={132}
+              height={40}
+              loading="eager"
+              decoding="sync"
+              fetchPriority="high"
               draggable={false}
               className="h-9 sm:h-10 w-auto max-w-[132px] sm:max-w-[160px] object-contain rounded-md"
             />
@@ -366,6 +371,10 @@ export const Header: React.FC<HeaderProps> = ({
                             <img
                               src={catThumb}
                               alt={cat.name}
+                              width={28}
+                              height={28}
+                              loading="lazy"
+                              decoding="async"
                               referrerPolicy="no-referrer"
                               draggable={false}
                               className="w-7 h-7 rounded-full object-cover border border-neutral-200 bg-white shrink-0"
@@ -397,6 +406,10 @@ export const Header: React.FC<HeaderProps> = ({
                               : getCategoryDefaultImage(currentMegaGroup.name)
                           }
                           alt={currentMegaGroup.name}
+                          width={36}
+                          height={36}
+                          loading="lazy"
+                          decoding="async"
                           referrerPolicy="no-referrer"
                           draggable={false}
                           className="w-9 h-9 rounded-full object-cover border border-neutral-200 bg-neutral-100 shrink-0"
@@ -426,6 +439,10 @@ export const Header: React.FC<HeaderProps> = ({
                               <img
                                 src={subThumb}
                                 alt={sub.name}
+                                width={80}
+                                height={80}
+                                loading="lazy"
+                                decoding="async"
                                 referrerPolicy="no-referrer"
                                 draggable={false}
                                 className="w-full h-full object-cover"
@@ -757,6 +774,10 @@ export const Header: React.FC<HeaderProps> = ({
                                   : getCategoryDefaultImage(cat.name)
                               }
                               alt={cat.name}
+                              width={36}
+                              height={36}
+                              loading="lazy"
+                              decoding="async"
                               referrerPolicy="no-referrer"
                               draggable={false}
                               className="w-9 h-9 rounded-full object-cover border border-neutral-200 shrink-0 bg-neutral-100"
@@ -810,6 +831,10 @@ export const Header: React.FC<HeaderProps> = ({
                                         <img
                                           src={subImgSrc}
                                           alt={sub.name}
+                                          width={48}
+                                          height={48}
+                                          loading="lazy"
+                                          decoding="async"
                                           referrerPolicy="no-referrer"
                                           draggable={false}
                                           className="w-full h-full object-cover"

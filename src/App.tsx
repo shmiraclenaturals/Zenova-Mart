@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from 'react';
 import { onAuthStateChanged, User } from 'firebase/auth';
 import {
   ArrowUp,
@@ -22,18 +22,97 @@ import {
   User as UserIcon,
   Zap,
 } from 'lucide-react';
-import { AccountOrdersModal } from './components/AccountOrdersModal';
-import { AdminPanel } from './components/AdminPanel';
-import { CartCheckoutDrawer } from './components/CartCheckoutDrawer';
-import { ContactPage } from './components/ContactPage';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { Header } from './components/Header';
 import { ProductCard } from './components/ProductCard';
-import { ProductDetailPage } from './components/ProductDetailPage';
-import { ShareModal } from './components/ShareModal';
 import { SocialLinksRow } from './components/SocialLinksRow';
-import { SupportModal } from './components/SupportModal';
 import { WhatsAppIcon } from './components/WhatsAppIcon';
+
+const AccountOrdersModal = lazy(() =>
+  import('./components/AccountOrdersModal').then((m) => ({ default: m.AccountOrdersModal }))
+);
+const AdminPanel = lazy(() =>
+  import('./components/AdminPanel').then((m) => ({ default: m.AdminPanel }))
+);
+const CartCheckoutDrawer = lazy(() =>
+  import('./components/CartCheckoutDrawer').then((m) => ({ default: m.CartCheckoutDrawer }))
+);
+const ContactPage = lazy(() =>
+  import('./components/ContactPage').then((m) => ({ default: m.ContactPage }))
+);
+const ProductDetailPage = lazy(() =>
+  import('./components/ProductDetailPage').then((m) => ({ default: m.ProductDetailPage }))
+);
+const ShareModal = lazy(() =>
+  import('./components/ShareModal').then((m) => ({ default: m.ShareModal }))
+);
+const SupportModal = lazy(() =>
+  import('./components/SupportModal').then((m) => ({ default: m.SupportModal }))
+);
+
+function getCountdownParts(endsAt: string, nowMs: number) {
+  const rawEnd = (endsAt || '').trim();
+  const parsedEnd = rawEnd ? Date.parse(rawEnd) : NaN;
+  const isExplicitDeadline = Number.isFinite(parsedEnd);
+
+  let diffMs = 0;
+  if (isExplicitDeadline) {
+    diffMs = Math.max(0, parsedEnd - nowMs);
+  } else {
+    const endOfDay = new Date(nowMs);
+    endOfDay.setHours(23, 59, 59, 999);
+    diffMs = Math.max(0, endOfDay.getTime() - nowMs);
+  }
+
+  const totalSec = Math.floor(diffMs / 1000);
+  const days = Math.floor(totalSec / 86400);
+  const hours = Math.floor((totalSec % 86400) / 3600);
+  const minutes = Math.floor((totalSec % 3600) / 60);
+  const seconds = totalSec % 60;
+  const pad2 = (n: number) => String(n).padStart(2, '0');
+
+  return {
+    isExpired: isExplicitDeadline && diffMs <= 0,
+    days,
+    hh: pad2(hours),
+    mm: pad2(minutes),
+    ss: pad2(seconds),
+  };
+}
+
+function FlashDealCountdown({ endsAt }: { endsAt: string }) {
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    const timer = window.setInterval(() => {
+      setNowMs(Date.now());
+    }, 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  const { days, hh, mm, ss } = getCountdownParts(endsAt, nowMs);
+
+  return (
+    <div className="flex items-center gap-1 text-[11px] font-bold">
+      <Clock className="w-3.5 h-3.5 text-[#FDE047] shrink-0" />
+      <span className="hidden sm:inline text-neutral-300 mr-0.5">Ends in</span>
+      {days > 0 && (
+        <>
+          <span className="px-1.5 py-0.5 rounded bg-[#FB7701] text-white font-mono-num">
+            {days}d
+          </span>
+          <span className="text-neutral-400">:</span>
+        </>
+      )}
+      <span className="px-1.5 py-0.5 rounded bg-white text-[#111111] font-mono-num">{hh}</span>
+      <span className="text-neutral-400">:</span>
+      <span className="px-1.5 py-0.5 rounded bg-white text-[#111111] font-mono-num">{mm}</span>
+      <span className="text-neutral-400">:</span>
+      <span className="px-1.5 py-0.5 rounded bg-[#FB7701] text-white font-mono-num">{ss}</span>
+    </div>
+  );
+}
+
 import {
   getCategoryDefaultImage,
   INITIAL_SEED_PRODUCTS,
@@ -44,8 +123,10 @@ import {
 import { auth, testFirestoreConnection } from './lib/firebase';
 import {
   claimInvitedAdminAccess,
+  fetchStoreConfigFast,
   findActiveInviteForEmail,
   logAnalyticsEvent,
+  readCachedStoreConfig,
   subscribeCategories,
   subscribeProducts,
   subscribeStoreConfig,
@@ -56,7 +137,6 @@ import {
   CartItem,
   CategoryGroup,
   CategoryRecord,
-  DEFAULT_STORE_CONFIG,
   Product,
   StoreConfig,
 } from './types';
@@ -75,7 +155,7 @@ function ZenovaMartApp() {
   const [adminRole, setAdminRole] = useState<AdminRole>('CEO');
   const [liveProducts, setLiveProducts] = useState<Product[]>([]);
   const [liveCategories, setLiveCategories] = useState<CategoryRecord[]>([]);
-  const [storeConfig, setStoreConfig] = useState<StoreConfig>(DEFAULT_STORE_CONFIG);
+  const [storeConfig, setStoreConfig] = useState<StoreConfig>(() => readCachedStoreConfig());
   const [productsLoaded, setProductsLoaded] = useState(false);
 
   const [viewMode, setViewMode] = useState<'store' | 'contact' | 'admin'>('store');
@@ -102,7 +182,6 @@ function ZenovaMartApp() {
   const [accountOpen, setAccountOpen] = useState(false);
   const [mobileCategoriesOpen, setMobileCategoriesOpen] = useState(false);
   const [toastMsg, setToastMsg] = useState('');
-  const [nowMs, setNowMs] = useState(() => Date.now());
 
   const [cart, setCart] = useState<CartItem[]>(() => {
     try {
@@ -124,15 +203,16 @@ function ZenovaMartApp() {
   }, [cart]);
 
   useEffect(() => {
-    if (viewMode !== 'store') return;
-    const timer = window.setInterval(() => {
-      setNowMs(Date.now());
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [viewMode]);
+    let liveConfigArrived = false;
+    void fetchStoreConfigFast().then((fastCfg) => {
+      if (fastCfg && !liveConfigArrived) {
+        setStoreConfig(fastCfg);
+      }
+    });
 
-  useEffect(() => {
-    void testFirestoreConnection();
+    const connTimer = window.setTimeout(() => {
+      void testFirestoreConnection();
+    }, 1200);
 
     const unsubAuth = onAuthStateChanged(auth, async (currentUser) => {
       setUser(currentUser);
@@ -174,10 +254,12 @@ function ZenovaMartApp() {
     });
 
     const unsubConfig = subscribeStoreConfig((cfg) => {
+      liveConfigArrived = true;
       setStoreConfig(cfg);
     });
 
     return () => {
+      window.clearTimeout(connTimer);
       unsubAuth();
       unsubProducts();
       unsubCategories();
@@ -668,50 +750,31 @@ function ZenovaMartApp() {
     return picked;
   }, [allProducts, storeConfig.flashDealProductIds]);
 
-  const flashCountdown = useMemo(() => {
+  const flashDealMeta = useMemo(() => {
     const enabled = storeConfig.flashDealEnabled !== false;
-    const rawEnd = (storeConfig.flashDealEndsAt || '').trim();
-    const parsedEnd = rawEnd ? Date.parse(rawEnd) : NaN;
-    const isExplicitDeadline = Number.isFinite(parsedEnd);
-
-    let diffMs = 0;
-    if (isExplicitDeadline) {
-      diffMs = Math.max(0, parsedEnd - nowMs);
-    } else {
-      const endOfDay = new Date(nowMs);
-      endOfDay.setHours(23, 59, 59, 999);
-      diffMs = Math.max(0, endOfDay.getTime() - nowMs);
-    }
-
-    const totalSec = Math.floor(diffMs / 1000);
-    const days = Math.floor(totalSec / 86400);
-    const hours = Math.floor((totalSec % 86400) / 3600);
-    const minutes = Math.floor((totalSec % 3600) / 60);
-    const seconds = totalSec % 60;
-    const pad2 = (n: number) => String(n).padStart(2, '0');
-
-    return {
-      enabled,
-      isExplicitDeadline,
-      isExpired: isExplicitDeadline && diffMs <= 0,
-      days,
-      hh: pad2(hours),
-      mm: pad2(minutes),
-      ss: pad2(seconds),
-    };
-  }, [storeConfig.flashDealEnabled, storeConfig.flashDealEndsAt, nowMs]);
+    const { isExpired } = getCountdownParts(storeConfig.flashDealEndsAt || '', Date.now());
+    return { enabled, isExpired };
+  }, [storeConfig.flashDealEnabled, storeConfig.flashDealEndsAt]);
 
   if (viewMode === 'admin') {
     return (
-      <AdminPanel
-        user={user}
-        isAdminUser={isAdminUser}
-        adminRole={adminRole}
-        products={adminProducts}
-        categories={mergedCategories}
-        storeConfig={storeConfig}
-        onBackToStore={() => setViewMode('store')}
-      />
+      <Suspense
+        fallback={
+          <div className="min-h-screen flex items-center justify-center bg-neutral-50 text-sm font-semibold text-neutral-600">
+            Loading Admin Panel...
+          </div>
+        }
+      >
+        <AdminPanel
+          user={user}
+          isAdminUser={isAdminUser}
+          adminRole={adminRole}
+          products={adminProducts}
+          categories={mergedCategories}
+          storeConfig={storeConfig}
+          onBackToStore={() => setViewMode('store')}
+        />
+      </Suspense>
     );
   }
 
@@ -725,7 +788,7 @@ function ZenovaMartApp() {
     activeTab === 'Recommended' &&
     !selectedSubcategory &&
     (storeConfig.showHeroBanner ||
-      (flashCountdown.enabled && !flashCountdown.isExpired && flashDealProducts.length > 0));
+      (flashDealMeta.enabled && !flashDealMeta.isExpired && flashDealProducts.length > 0));
 
   const codDeliveryFee = Math.max(0, Math.round(Number(storeConfig.deliveryFeePkr ?? 0)));
   const freeShipActive = Boolean(storeConfig.freeShippingEnabled && codDeliveryFee === 0);
@@ -782,37 +845,53 @@ function ZenovaMartApp() {
       />
 
       {viewMode === 'contact' ? (
-        <ContactPage
-          initialSection={contactSection}
-          storeConfig={storeConfig}
-          onBackToStore={() => {
-            setViewMode('store');
-            window.scrollTo({ top: 0, behavior: 'smooth' });
-          }}
-          onOpenTrackOrders={() => setAccountOpen(true)}
-        />
+        <Suspense
+          fallback={
+            <div className="min-h-[60vh] flex items-center justify-center text-sm font-semibold text-neutral-500">
+              Loading Support Page...
+            </div>
+          }
+        >
+          <ContactPage
+            initialSection={contactSection}
+            storeConfig={storeConfig}
+            onBackToStore={() => {
+              setViewMode('store');
+              window.scrollTo({ top: 0, behavior: 'smooth' });
+            }}
+            onOpenTrackOrders={() => setAccountOpen(true)}
+          />
+        </Suspense>
       ) : activeSelectedProduct ? (
         <main className="flex-1">
-          <ProductDetailPage
-            product={activeSelectedProduct}
-            relatedProducts={allProducts.filter((p) => p.id !== activeSelectedProduct.id)}
-            storeConfig={storeConfig}
-            defaultReviewerName={user?.displayName || ''}
-            canModerateReviews={isAdminUser}
-            onBack={clearProductFromUrl}
-            onAddToCart={handleAddToCart}
-            onOpenShare={(p) => setShareProduct(p)}
-            onSelectRelated={(p) => handleSelectProduct(p)}
-            onWhatsAppClick={(p, phoneRaw) => {
-              void logAnalyticsEvent({
-                eventType: 'whatsapp_click',
-                productId: p.id,
-                productTitle: p.title,
-                category: p.category,
-                platform: `whatsapp_${phoneRaw}`,
-              });
-            }}
-          />
+          <Suspense
+            fallback={
+              <div className="min-h-[60vh] flex items-center justify-center text-sm font-semibold text-neutral-500">
+                Loading Product Details...
+              </div>
+            }
+          >
+            <ProductDetailPage
+              product={activeSelectedProduct}
+              relatedProducts={allProducts.filter((p) => p.id !== activeSelectedProduct.id)}
+              storeConfig={storeConfig}
+              defaultReviewerName={user?.displayName || ''}
+              canModerateReviews={isAdminUser}
+              onBack={clearProductFromUrl}
+              onAddToCart={handleAddToCart}
+              onOpenShare={(p) => setShareProduct(p)}
+              onSelectRelated={(p) => handleSelectProduct(p)}
+              onWhatsAppClick={(p, phoneRaw) => {
+                void logAnalyticsEvent({
+                  eventType: 'whatsapp_click',
+                  productId: p.id,
+                  productTitle: p.title,
+                  category: p.category,
+                  platform: `whatsapp_${phoneRaw}`,
+                });
+              }}
+            />
+          </Suspense>
         </main>
       ) : (
         <>
@@ -892,6 +971,11 @@ function ZenovaMartApp() {
                         <img
                           src={storeConfig.heroBannerImage?.trim() || '/assets/hero-banner-studio.jpg'}
                           alt={storeConfig.heroHeadline || 'Zenova Mart Studio Deals'}
+                          width={684}
+                          height={334}
+                          loading="eager"
+                          decoding="async"
+                          fetchPriority="high"
                           draggable={false}
                           onError={(e) => {
                             const img = e.currentTarget;
@@ -911,8 +995,8 @@ function ZenovaMartApp() {
               <div className="max-w-[1440px] mx-auto px-3 sm:px-4 py-3.5 sm:py-4 space-y-4">
 
                 {/* Timed Flash / Lightning Deal Showcase Strip */}
-                {flashCountdown.enabled &&
-                  !flashCountdown.isExpired &&
+                {flashDealMeta.enabled &&
+                  !flashDealMeta.isExpired &&
                   flashDealProducts.length > 0 && (
                     <div className="bg-white rounded-xl sm:rounded-2xl border border-orange-200 shadow-2xs overflow-hidden">
                       <div className="bg-gradient-to-r from-[#111111] via-[#1F1F1F] to-[#2B1707] text-white px-3.5 sm:px-5 py-2.5 sm:py-3 flex flex-wrap items-center justify-between gap-2.5">
@@ -929,31 +1013,7 @@ function ZenovaMartApp() {
                         </div>
 
                         <div className="flex items-center gap-2 sm:gap-3 ml-auto">
-                          <div className="flex items-center gap-1 text-[11px] font-bold">
-                            <Clock className="w-3.5 h-3.5 text-[#FDE047] shrink-0" />
-                            <span className="hidden sm:inline text-neutral-300 mr-0.5">
-                              Ends in
-                            </span>
-                            {flashCountdown.days > 0 && (
-                              <>
-                                <span className="px-1.5 py-0.5 rounded bg-[#FB7701] text-white font-mono-num">
-                                  {flashCountdown.days}d
-                                </span>
-                                <span className="text-neutral-400">:</span>
-                              </>
-                            )}
-                            <span className="px-1.5 py-0.5 rounded bg-white text-[#111111] font-mono-num">
-                              {flashCountdown.hh}
-                            </span>
-                            <span className="text-neutral-400">:</span>
-                            <span className="px-1.5 py-0.5 rounded bg-white text-[#111111] font-mono-num">
-                              {flashCountdown.mm}
-                            </span>
-                            <span className="text-neutral-400">:</span>
-                            <span className="px-1.5 py-0.5 rounded bg-[#FB7701] text-white font-mono-num">
-                              {flashCountdown.ss}
-                            </span>
-                          </div>
+                          <FlashDealCountdown endsAt={storeConfig.flashDealEndsAt || ''} />
 
                           <button
                             type="button"
@@ -980,6 +1040,10 @@ function ZenovaMartApp() {
                                 <img
                                   src={item.imageUrl}
                                   alt={item.title}
+                                  width={180}
+                                  height={180}
+                                  loading="lazy"
+                                  decoding="async"
                                   referrerPolicy="no-referrer"
                                   draggable={false}
                                   className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
@@ -1104,6 +1168,10 @@ function ZenovaMartApp() {
                         <img
                           src={quickTabImg}
                           alt={tab.label}
+                          width={48}
+                          height={48}
+                          loading="lazy"
+                          decoding="async"
                           referrerPolicy="no-referrer"
                           draggable={false}
                           className="w-full h-full object-cover transition-transform duration-150 group-hover:scale-105"
@@ -1147,6 +1215,10 @@ function ZenovaMartApp() {
                         <img
                           src={catImgSrc}
                           alt={cat.name}
+                          width={48}
+                          height={48}
+                          loading="lazy"
+                          decoding="async"
                           referrerPolicy="no-referrer"
                           draggable={false}
                           className="w-full h-full object-cover transition-transform duration-150 group-hover:scale-105"
@@ -1224,6 +1296,10 @@ function ZenovaMartApp() {
                               <img
                                 src={catThumb}
                                 alt={cat.name}
+                                width={74}
+                                height={74}
+                                loading="lazy"
+                                decoding="async"
                                 referrerPolicy="no-referrer"
                                 draggable={false}
                                 className="w-full h-full object-cover"
@@ -1262,6 +1338,10 @@ function ZenovaMartApp() {
                                 <img
                                   src={catThumb}
                                   alt={cat.name}
+                                  width={48}
+                                  height={48}
+                                  loading="lazy"
+                                  decoding="async"
                                   referrerPolicy="no-referrer"
                                   draggable={false}
                                   className="w-12 h-12 rounded-full object-cover border border-neutral-200 bg-[#F6F6F6] shrink-0"
@@ -1296,6 +1376,10 @@ function ZenovaMartApp() {
                                       <img
                                         src={subThumb}
                                         alt={sub.name}
+                                        width={64}
+                                        height={64}
+                                        loading="lazy"
+                                        decoding="async"
                                         referrerPolicy="no-referrer"
                                         draggable={false}
                                         className="w-full h-full object-cover"
@@ -1388,6 +1472,10 @@ function ZenovaMartApp() {
                               : getCategoryDefaultImage(activeCategoryGroup.name)
                           }
                           alt={`All ${activeCategoryGroup.name}`}
+                          width={76}
+                          height={76}
+                          loading="lazy"
+                          decoding="async"
                           referrerPolicy="no-referrer"
                           draggable={false}
                           className="w-full h-full object-cover"
@@ -1430,6 +1518,10 @@ function ZenovaMartApp() {
                             <img
                               src={subImg}
                               alt={sub.name}
+                              width={76}
+                              height={76}
+                              loading="lazy"
+                              decoding="async"
                               referrerPolicy="no-referrer"
                               draggable={false}
                               className="w-full h-full object-cover"
@@ -1522,10 +1614,11 @@ function ZenovaMartApp() {
               </div>
             ) : (
               <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-2.5 sm:gap-3.5">
-                {displayedProducts.map((product) => (
+                {displayedProducts.map((product, idx) => (
                   <ProductCard
                     key={product.id}
                     product={product}
+                    priority={idx < 5}
                     onSelect={handleSelectProduct}
                     onAddToCart={(p) => handleAddToCart(p, 1)}
                   />
@@ -1642,17 +1735,6 @@ function ZenovaMartApp() {
 
           <button
             type="button"
-            onClick={() => setMobileCategoriesOpen(true)}
-            className={`min-h-[52px] flex flex-col items-center justify-center gap-1 text-[11px] font-bold cursor-pointer ${
-              mobileCategoriesOpen ? 'text-[#FB7701]' : 'text-neutral-800'
-            }`}
-          >
-            <LayoutGrid className="w-5 h-5" />
-            <span>Categories</span>
-          </button>
-
-          <button
-            type="button"
             onClick={() => setCartOpen(true)}
             className="relative min-h-[52px] flex flex-col items-center justify-center gap-1 text-[11px] font-bold text-neutral-800 cursor-pointer"
           >
@@ -1666,17 +1748,32 @@ function ZenovaMartApp() {
             </span>
             <span>Cart</span>
           </button>
+
+          <button
+            type="button"
+            onClick={() => setMobileCategoriesOpen(true)}
+            className={`min-h-[52px] flex flex-col items-center justify-center gap-1 text-[11px] font-bold cursor-pointer ${
+              mobileCategoriesOpen ? 'text-[#FB7701]' : 'text-neutral-800'
+            }`}
+          >
+            <LayoutGrid className="w-5 h-5" />
+            <span>Categories</span>
+          </button>
         </nav>
       )}
 
       {/* Dark Storefront Footer matching Temu.com */}
-      <footer className="bg-[#111111] text-neutral-300 mt-8 pb-24 sm:pb-0">
+      <footer className="bg-[#111111] text-neutral-300 mt-8 pb-28 sm:pb-0">
         <div className="max-w-[1440px] mx-auto px-4 py-8 sm:py-10 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6 sm:gap-8 text-xs">
           <div className="space-y-3">
             {safeLogoSrc(storeConfig.logoUrl) && (
               <img
                 src={safeLogoSrc(storeConfig.logoUrl) || ''}
                 alt={storeConfig.brandName}
+                width={150}
+                height={36}
+                loading="lazy"
+                decoding="async"
                 draggable={false}
                 className="h-9 w-auto max-w-[150px] object-contain rounded bg-white/95 p-1"
               />
@@ -1843,25 +1940,41 @@ function ZenovaMartApp() {
         </div>
       </footer>
 
-      <CartCheckoutDrawer
-        isOpen={cartOpen}
-        items={cart}
-        storeConfig={storeConfig}
-        onClose={() => setCartOpen(false)}
-        onUpdateQty={handleUpdateCartQty}
-        onRemoveItem={handleRemoveCartItem}
-        onClearCart={() => setCart([])}
-      />
+      {cartOpen && (
+        <Suspense fallback={null}>
+          <CartCheckoutDrawer
+            isOpen={cartOpen}
+            items={cart}
+            storeConfig={storeConfig}
+            onClose={() => setCartOpen(false)}
+            onUpdateQty={handleUpdateCartQty}
+            onRemoveItem={handleRemoveCartItem}
+            onClearCart={() => setCart([])}
+          />
+        </Suspense>
+      )}
 
-      <ShareModal product={shareProduct} onClose={() => setShareProduct(null)} />
+      {shareProduct && (
+        <Suspense fallback={null}>
+          <ShareModal product={shareProduct} onClose={() => setShareProduct(null)} />
+        </Suspense>
+      )}
 
-      <SupportModal isOpen={supportOpen} onClose={() => setSupportOpen(false)} />
+      {supportOpen && (
+        <Suspense fallback={null}>
+          <SupportModal isOpen={supportOpen} onClose={() => setSupportOpen(false)} />
+        </Suspense>
+      )}
 
-      <AccountOrdersModal
-        isOpen={accountOpen}
-        user={user}
-        onClose={() => setAccountOpen(false)}
-      />
+      {accountOpen && (
+        <Suspense fallback={null}>
+          <AccountOrdersModal
+            isOpen={accountOpen}
+            user={user}
+            onClose={() => setAccountOpen(false)}
+          />
+        </Suspense>
+      )}
     </div>
   );
 }

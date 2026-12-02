@@ -317,7 +317,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   };
 
   return (
-    <div className="bg-white min-h-screen pb-24 lg:pb-0">
+    <div className="bg-white min-h-screen pb-36 lg:pb-0">
       <div className="max-w-[1440px] mx-auto px-3 sm:px-4 py-3 sm:py-3.5 space-y-6 sm:space-y-8">
         {/* Top Breadcrumb */}
         <div className="flex items-center justify-between gap-4 text-xs text-neutral-500 pb-1">
@@ -339,10 +339,10 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
           </div>
         </div>
 
-        {/* Main 2-Column Product Layout */}
+        {/* Main 2-Column Product Layout (Mobile shows Gallery -> Purchase CTA -> Reviews; Desktop shows Left Col + Sticky Right Col) */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8 items-start">
-          {/* LEFT COLUMN: Hover Thumbnail Rail + Main Viewer + Reviews + Seller + Specs */}
-          <div className="lg:col-span-7 space-y-6 sm:space-y-7">
+          {/* GALLERY COLUMN */}
+          <div className="lg:col-span-7 lg:col-start-1">
             <div className="flex flex-col-reverse sm:flex-row gap-2.5 sm:gap-3">
               {/* Responsive Thumbnail Strip */}
               <div className="flex flex-row sm:flex-col gap-2 overflow-x-auto sm:overflow-visible no-scrollbar sm:w-16 shrink-0 pb-1 sm:pb-0">
@@ -361,6 +361,10 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                     <img
                       src={imgSrc}
                       alt={`${product.title} angle ${idx + 1}`}
+                      width={64}
+                      height={64}
+                      loading="lazy"
+                      decoding="async"
                       referrerPolicy="no-referrer"
                       draggable={false}
                       onContextMenu={(e) => e.preventDefault()}
@@ -375,6 +379,11 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                 <img
                   src={gallery[safeActiveIndex] || product.imageUrl}
                   alt={`${product.title}${selectedColor ? ` - ${selectedColor}` : ''}`}
+                  width={600}
+                  height={600}
+                  loading="eager"
+                  decoding="async"
+                  fetchPriority="high"
                   referrerPolicy="no-referrer"
                   draggable={false}
                   onContextMenu={(e) => e.preventDefault()}
@@ -416,79 +425,10 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                 )}
               </div>
             </div>
-
-            {/* Professional Customer Reviews & Rating Histogram */}
-            <ReviewSection
-              product={product}
-              selectedColor={selectedColor}
-              defaultReviewerName={defaultReviewerName}
-              canModerateReviews={canModerateReviews}
-              onSelectColor={handleSelectColorFromReview}
-              onReviewStatsChange={handleReviewStatsChange}
-              openAllReviewsTrigger={openAllReviewsTrigger}
-            />
-
-            {/* Store Seller Banner */}
-            <div className="border-t border-neutral-200 pt-5">
-              <div className="flex items-center justify-between p-4 rounded-xl border border-neutral-200 bg-white">
-                <div className="flex items-center gap-3">
-                  <div className="w-12 h-12 rounded-full bg-[#111111] text-white flex items-center justify-center shrink-0">
-                    <Store className="w-5 h-5" />
-                  </div>
-                  <div className="space-y-0.5">
-                    <div className="flex items-center gap-2">
-                      <p className="text-sm font-bold text-neutral-900">
-                        Zenova {product.brand} Official
-                      </p>
-                      <span className="px-1.5 py-0.5 rounded bg-purple-700 text-white text-[10px] font-bold">
-                        5 star seller
-                      </span>
-                    </div>
-                    <p className="text-xs text-neutral-500">
-                      687K Followers · {soldLabel} Sold · {effectiveRating.toFixed(1)} ★
-                    </p>
-                  </div>
-                </div>
-                <span className="hidden sm:inline-block text-xs font-semibold text-emerald-700">
-                  Cash on Delivery Verified
-                </span>
-              </div>
-            </div>
-
-            {/* Product Specs & Details */}
-            <div className="border-t border-neutral-200 pt-5 space-y-4">
-              {specEntries.length > 0 && (
-                <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 text-xs">
-                  {specEntries.slice(0, showAllDetails ? specEntries.length : 3).map(([k, v]) => (
-                    <div key={k} className="space-y-0.5">
-                      <p className="text-neutral-500">{k}</p>
-                      <p className="font-semibold text-neutral-900">{v}</p>
-                    </div>
-                  ))}
-                </div>
-              )}
-
-              <button
-                type="button"
-                onClick={() => setShowAllDetails((p) => !p)}
-                className="inline-flex items-center gap-1 text-xs font-semibold text-neutral-700 hover:text-[#FB7701] cursor-pointer"
-              >
-                {showAllDetails ? 'Hide details' : 'See all details and dimensions'}
-                <ChevronDown
-                  className={`w-3.5 h-3.5 transition-transform ${
-                    showAllDetails ? 'rotate-180' : ''
-                  }`}
-                />
-              </button>
-
-              <p className="text-xs sm:text-sm text-neutral-700 leading-relaxed">
-                {product.description}
-              </p>
-            </div>
           </div>
 
-          {/* RIGHT COLUMN: Sticky Purchase Module */}
-          <div className="lg:col-span-5">
+          {/* RIGHT COLUMN (Second in Mobile DOM so Add to Cart & WhatsApp appear right below Gallery): Sticky Purchase Module */}
+          <div className="lg:col-span-5 lg:col-start-8 lg:row-start-1 lg:row-span-2">
             <div className="lg:sticky lg:top-24 space-y-3.5">
               {/* Top Deal Strip + Share Button */}
               <div className="flex items-center gap-2">
@@ -643,6 +583,10 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                             <img
                               src={swatchThumb}
                               alt={color}
+                              width={36}
+                              height={36}
+                              loading="lazy"
+                              decoding="async"
                               referrerPolicy="no-referrer"
                               draggable={false}
                               className="w-full h-full object-cover"
@@ -822,6 +766,77 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
               </div>
             </div>
           </div>
+
+          {/* REVIEWS, SELLER BADGE & SPECS (Below Gallery on Desktop, Below Purchase Controls on Mobile) */}
+          <div className="lg:col-span-7 lg:col-start-1 space-y-6 sm:space-y-7">
+            <ReviewSection
+              product={product}
+              selectedColor={selectedColor}
+              defaultReviewerName={defaultReviewerName}
+              canModerateReviews={canModerateReviews}
+              onSelectColor={handleSelectColorFromReview}
+              onReviewStatsChange={handleReviewStatsChange}
+              openAllReviewsTrigger={openAllReviewsTrigger}
+            />
+
+            {/* Store Seller Banner */}
+            <div className="border-t border-neutral-200 pt-5">
+              <div className="flex items-center justify-between p-4 rounded-xl border border-neutral-200 bg-white">
+                <div className="flex items-center gap-3">
+                  <div className="w-12 h-12 rounded-full bg-[#111111] text-white flex items-center justify-center shrink-0">
+                    <Store className="w-5 h-5" />
+                  </div>
+                  <div className="space-y-0.5">
+                    <div className="flex items-center gap-2">
+                      <p className="text-sm font-bold text-neutral-900">
+                        Zenova {product.brand} Official
+                      </p>
+                      <span className="px-1.5 py-0.5 rounded bg-purple-700 text-white text-[10px] font-bold">
+                        5 star seller
+                      </span>
+                    </div>
+                    <p className="text-xs text-neutral-500">
+                      687K Followers · {soldLabel} Sold · {effectiveRating.toFixed(1)} ★
+                    </p>
+                  </div>
+                </div>
+                <span className="hidden sm:inline-block text-xs font-semibold text-emerald-700">
+                  Cash on Delivery Verified
+                </span>
+              </div>
+            </div>
+
+            {/* Product Specs & Details */}
+            <div className="border-t border-neutral-200 pt-5 space-y-4">
+              {specEntries.length > 0 && (
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-4 text-xs">
+                  {specEntries.slice(0, showAllDetails ? specEntries.length : 3).map(([k, v]) => (
+                    <div key={k} className="space-y-0.5">
+                      <p className="text-neutral-500">{k}</p>
+                      <p className="font-semibold text-neutral-900">{v}</p>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              <button
+                type="button"
+                onClick={() => setShowAllDetails((p) => !p)}
+                className="inline-flex items-center gap-1 text-xs font-semibold text-neutral-700 hover:text-[#FB7701] cursor-pointer"
+              >
+                {showAllDetails ? 'Hide details' : 'See all details and dimensions'}
+                <ChevronDown
+                  className={`w-3.5 h-3.5 transition-transform ${
+                    showAllDetails ? 'rotate-180' : ''
+                  }`}
+                />
+              </button>
+
+              <p className="text-xs sm:text-sm text-neutral-700 leading-relaxed">
+                {product.description}
+              </p>
+            </div>
+          </div>
         </div>
 
         {/* Explore Your Interests Section */}
@@ -844,13 +859,13 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
         )}
       </div>
 
-      {/* Mobile Sticky Bottom Purchase Bar — Larger, Roomy & Crystal Clear */}
-      <div className="lg:hidden fixed bottom-0 inset-x-0 z-40 h-[68px] bg-white/98 backdrop-blur-md border-t border-neutral-200 px-3 flex items-center gap-2.5 shadow-[0_-6px_22px_rgba(0,0,0,0.09)]">
+      {/* Mobile Floating Purchase Bar — Positioned clear above bottom-right host badge */}
+      <div className="lg:hidden fixed bottom-[56px] inset-x-2.5 z-40 h-[62px] bg-white/98 backdrop-blur-md border border-neutral-200 rounded-2xl px-3 flex items-center gap-2 shadow-[0_8px_28px_rgba(0,0,0,0.16)]">
         <div className="min-w-0 pr-0.5">
-          <p className="font-mono-num text-[15px] font-extrabold text-[#111111] leading-none truncate">
+          <p className="font-mono-num text-[14px] sm:text-[15px] font-extrabold text-[#111111] leading-none truncate">
             {formatPkr(product.pricePkr)}
           </p>
-          <p className="text-[10.5px] text-emerald-700 font-bold mt-1 truncate">
+          <p className="text-[10px] text-emerald-700 font-bold mt-1 truncate">
             {freeShipActive ? 'Free Ship · COD' : 'Cash on Delivery'}
           </p>
         </div>
@@ -866,9 +881,9 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
             )
           }
           aria-label="Order via WhatsApp"
-          className="h-11 px-4 rounded-full bg-[#25D366] hover:bg-[#1EBE5D] active:scale-95 text-white text-xs sm:text-sm font-extrabold inline-flex items-center justify-center gap-1.5 shrink-0 shadow-sm transition-all cursor-pointer"
+          className="h-11 px-3.5 rounded-full bg-[#25D366] hover:bg-[#1EBE5D] active:scale-95 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shrink-0 shadow-sm transition-all cursor-pointer"
         >
-          <WhatsAppIcon className="w-4.5 h-4.5 shrink-0 text-white" />
+          <WhatsAppIcon className="w-4 h-4 shrink-0 text-white" />
           <span>WhatsApp</span>
         </button>
 
@@ -876,7 +891,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
           type="button"
           disabled={isOutOfStock}
           onClick={handleAdd}
-          className="flex-1 h-11 px-4 rounded-full bg-[#FB7701] hover:bg-[#e56a00] disabled:bg-neutral-300 disabled:text-neutral-600 text-white font-extrabold text-sm flex items-center justify-center gap-1.5 cursor-pointer shadow-sm"
+          className="flex-1 h-11 px-3.5 rounded-full bg-[#FB7701] hover:bg-[#e56a00] disabled:bg-neutral-300 disabled:text-neutral-600 text-white font-extrabold text-xs sm:text-sm flex items-center justify-center gap-1.5 cursor-pointer shadow-sm"
         >
           {isOutOfStock ? (
             'Out of Stock'

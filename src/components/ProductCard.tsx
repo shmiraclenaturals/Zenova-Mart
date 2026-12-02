@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Package, ShoppingCart, Star } from 'lucide-react';
+import { Package, ShoppingCart } from 'lucide-react';
 import { Product } from '../types';
 import { formatPkr } from '../utils/whatsapp';
 
@@ -7,12 +7,14 @@ interface ProductCardProps {
   product: Product;
   onSelect: (product: Product) => void;
   onAddToCart: (product: Product) => void;
+  priority?: boolean;
 }
 
 export const ProductCard: React.FC<ProductCardProps> = ({
   product,
   onSelect,
   onAddToCart,
+  priority = false,
 }) => {
   const [imgFailed, setImgFailed] = useState(false);
 
@@ -42,6 +44,11 @@ export const ProductCard: React.FC<ProductCardProps> = ({
           <img
             src={product.imageUrl}
             alt={product.title}
+            width={400}
+            height={400}
+            loading={priority ? 'eager' : 'lazy'}
+            decoding="async"
+            fetchPriority={priority ? 'high' : 'low'}
             referrerPolicy="no-referrer"
             draggable={false}
             onContextMenu={(e) => e.preventDefault()}
@@ -128,11 +135,21 @@ export const ProductCard: React.FC<ProductCardProps> = ({
             </p>
           )}
           <div className="flex items-center gap-1 text-[11px] text-neutral-600">
-            <div className="flex items-center text-[#111111]">
-              {Array.from({ length: 5 }).map((_, i) => (
-                <Star key={i} className="w-3 h-3 fill-[#111111] text-[#111111]" />
+            <svg
+              viewBox="0 0 60 12"
+              width={60}
+              height={12}
+              aria-hidden="true"
+              className="fill-[#111111] shrink-0"
+            >
+              {[0, 12, 24, 36, 48].map((x) => (
+                <path
+                  key={x}
+                  transform={`translate(${x},0)`}
+                  d="M6 0.8l1.65 3.34 3.68.54-2.66 2.6.63 3.66L6 9.2l-3.3 1.74.63-3.66-2.66-2.6 3.68-.54L6 0.8z"
+                />
               ))}
-            </div>
+            </svg>
             <span className="font-mono-num">{product.reviewCount.toLocaleString()}</span>
           </div>
         </div>

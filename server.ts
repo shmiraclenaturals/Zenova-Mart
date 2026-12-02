@@ -1199,7 +1199,7 @@ async function startServer() {
     });
   } else {
     const distDir = path.resolve(__dirname, 'dist');
-    app.use(express.static(distDir, { index: false }));
+    app.use(express.static(distDir, { index: false, maxAge: '365d', immutable: true }));
 
     app.use('*', async (req, res) => {
       const distHtmlPath = path.resolve(distDir, 'index.html');
