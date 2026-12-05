@@ -95,15 +95,15 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                 {formatPkr(product.pricePkr)}
               </span>
               {product.originalPricePkr > product.pricePkr && (
-                <span className="font-mono-num text-[10.5px] sm:text-[11px] text-neutral-400 line-through">
+                <span className="font-mono-num text-[10.5px] sm:text-[11px] text-neutral-600 line-through">
                   {Math.round(product.originalPricePkr).toLocaleString('en-PK')}
                 </span>
               )}
-              <span className="text-[10.5px] sm:text-[11px] text-neutral-500 whitespace-nowrap">
+              <span className="text-[10.5px] sm:text-[11px] text-neutral-600 whitespace-nowrap">
                 {soldLabel}
               </span>
               {product.discountPercent > 0 && (
-                <span className="text-[10px] font-semibold text-[#FB7701] border border-[#FB7701]/60 px-1 rounded-[3px] leading-tight">
+                <span className="text-[10px] font-bold text-[#C2410C] border border-[#C2410C]/60 px-1 rounded-[3px] leading-tight">
                   -{product.discountPercent}%
                 </span>
               )}
@@ -117,20 +117,20 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                 if (!isOutOfStock) onAddToCart(product);
               }}
               aria-label={isOutOfStock ? `${product.title} out of stock` : `Add ${product.title} to cart`}
-              className={`min-w-[36px] min-h-[34px] px-2.5 py-1 rounded-full border flex items-center justify-center shrink-0 transition-colors ${
+              className={`min-w-[44px] min-h-[44px] sm:min-w-[38px] sm:min-h-[38px] px-2.5 py-1 rounded-full border flex items-center justify-center shrink-0 transition-colors ${
                 isOutOfStock
-                  ? 'border-neutral-200 bg-neutral-100 text-neutral-400 cursor-not-allowed'
-                  : 'border-neutral-400 hover:border-[#111111] hover:bg-[#111111] hover:text-white text-neutral-800 cursor-pointer'
+                  ? 'border-neutral-200 bg-neutral-100 text-neutral-500 cursor-not-allowed'
+                  : 'border-neutral-500 hover:border-[#111111] hover:bg-[#111111] hover:text-white text-neutral-900 cursor-pointer'
               }`}
             >
-              <ShoppingCart className="w-3.5 h-3.5" />
+              <ShoppingCart className="w-4 h-4 sm:w-3.5 sm:h-3.5" />
             </button>
           </div>
         </div>
 
         <div className="space-y-0.5">
           {product.badgeText && (
-            <p className="text-[11px] font-medium text-[#0E7490] truncate">
+            <p className="text-[11px] font-semibold text-[#0E7490] truncate">
               {product.badgeText}
             </p>
           )}

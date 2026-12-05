@@ -123,6 +123,14 @@ export function normalizeStoreConfig(data: Partial<StoreConfig>): StoreConfig {
   };
 }
 
+export function hasCachedStoreConfig(): boolean {
+  try {
+    return Boolean(localStorage.getItem(STORE_CONFIG_CACHE_KEY));
+  } catch {
+    return false;
+  }
+}
+
 export function readCachedStoreConfig(): StoreConfig {
   try {
     const raw = localStorage.getItem(STORE_CONFIG_CACHE_KEY);
@@ -182,16 +190,28 @@ function decodeFirestoreRestFields(
   return result;
 }
 
+type WindowWithFastConfig = Window & {
+  __zenovaFastConfigPromise?: Promise<{ fields?: Record<string, FirestoreRestValue> } | null>;
+};
+
 export async function fetchStoreConfigFast(): Promise<StoreConfig | null> {
   try {
-    const endpoint = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
-      firebaseConfig.projectId
-    )}/databases/${encodeURIComponent(
-      firebaseConfig.firestoreDatabaseId
-    )}/documents/store_config/main`;
-    const res = await fetch(endpoint, { method: 'GET' });
-    if (!res.ok) return null;
-    const json = (await res.json()) as { fields?: Record<string, FirestoreRestValue> };
+    const win = window as WindowWithFastConfig;
+    let json: { fields?: Record<string, FirestoreRestValue> } | null = null;
+    if (win.__zenovaFastConfigPromise) {
+      json = await win.__zenovaFastConfigPromise;
+      delete win.__zenovaFastConfigPromise;
+    }
+    if (!json) {
+      const endpoint = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+        firebaseConfig.projectId
+      )}/databases/${encodeURIComponent(
+        firebaseConfig.firestoreDatabaseId
+      )}/documents/store_config/main`;
+      const res = await fetch(endpoint, { method: 'GET' });
+      if (!res.ok) return null;
+      json = (await res.json()) as { fields?: Record<string, FirestoreRestValue> };
+    }
     if (!json?.fields) return null;
     const raw = decodeFirestoreRestFields(json.fields) as Partial<StoreConfig>;
     const normalized = normalizeStoreConfig(raw);

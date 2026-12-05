@@ -120,7 +120,11 @@ import {
   MEGA_CATEGORIES,
   QUICK_FILTER_TABS,
 } from './data/catalog';
-import { fetchStoreConfigFast, readCachedStoreConfig } from './services/storeConfigCache';
+import {
+  fetchStoreConfigFast,
+  hasCachedStoreConfig,
+  readCachedStoreConfig,
+} from './services/storeConfigCache';
 import {
   ADMIN_EMAIL,
   AdminRole,
@@ -146,6 +150,9 @@ function ZenovaMartApp() {
   const [liveProducts, setLiveProducts] = useState<Product[]>([]);
   const [liveCategories, setLiveCategories] = useState<CategoryRecord[]>([]);
   const [storeConfig, setStoreConfig] = useState<StoreConfig>(() => readCachedStoreConfig());
+  const [configResolved, setConfigResolved] = useState<boolean>(() =>
+    Boolean(readCachedStoreConfig().logoUrl || hasCachedStoreConfig())
+  );
   const [productsLoaded, setProductsLoaded] = useState(false);
 
   const [viewMode, setViewMode] = useState<'store' | 'contact' | 'admin'>('store');
@@ -201,10 +208,16 @@ function ZenovaMartApp() {
     let unsubConfig: (() => void) | undefined;
 
     void fetchStoreConfigFast().then((fastCfg) => {
-      if (!cancelled && fastCfg && !liveConfigArrived) {
+      if (cancelled) return;
+      if (fastCfg && !liveConfigArrived) {
         setStoreConfig(fastCfg);
       }
+      setConfigResolved(true);
     });
+
+    const logoFallbackTimer = window.setTimeout(() => {
+      if (!cancelled) setConfigResolved(true);
+    }, 1000);
 
     const loadLiveBackend = () => {
       void Promise.all([
@@ -262,6 +275,7 @@ function ZenovaMartApp() {
           if (cancelled) return;
           liveConfigArrived = true;
           setStoreConfig(cfg);
+          setConfigResolved(true);
         });
 
         window.setTimeout(() => {
@@ -274,6 +288,7 @@ function ZenovaMartApp() {
 
     return () => {
       cancelled = true;
+      window.clearTimeout(logoFallbackTimer);
       window.clearTimeout(bootTimer);
       unsubAuth?.();
       unsubProducts?.();
@@ -821,8 +836,8 @@ function ZenovaMartApp() {
     storeConfig.heroTheme === 'dark'
       ? 'from-[#111111] via-[#1F1F1F] to-[#2B2B2B]'
       : storeConfig.heroTheme === 'crimson'
-      ? 'from-[#DC2626] via-[#C81E1E] to-[#991B1B]'
-      : 'from-[#FB7701] via-[#F26200] to-[#DC4A00]';
+      ? 'from-[#B91C1C] via-[#991B1B] to-[#7F1D1D]'
+      : 'from-[#C94500] via-[#BD3F00] to-[#A63400]';
 
   return (
     <div className="min-h-screen flex flex-col bg-white overflow-x-clip">
@@ -835,6 +850,7 @@ function ZenovaMartApp() {
       <Header
         categories={mergedCategories}
         storeConfig={storeConfig}
+        configResolved={configResolved}
         searchQuery={searchQuery}
         onSearchChange={(q) => {
           setSearchQuery(q);
@@ -931,16 +947,16 @@ function ZenovaMartApp() {
             <button
               type="button"
               onClick={() => setAccountOpen(true)}
-              className="min-h-[42px] px-3 py-2 rounded-xl border border-neutral-300 bg-neutral-50 hover:border-[#FB7701] text-neutral-900 text-xs font-bold flex items-center justify-center gap-2 cursor-pointer shadow-2xs"
+              className="min-h-[44px] px-3 py-2 rounded-xl border border-neutral-300 bg-neutral-50 hover:border-[#C94500] text-neutral-900 text-xs font-bold flex items-center justify-center gap-2 cursor-pointer shadow-2xs"
             >
-              <UserIcon className="w-4 h-4 text-[#FB7701] shrink-0" />
+              <UserIcon className="w-4 h-4 text-[#C2410C] shrink-0" />
               <span>My Orders</span>
             </button>
             <a
               href={buildWhatsAppSupportUrl(primaryWaIntl)}
               target="_blank"
               rel="noopener noreferrer"
-              className="min-h-[42px] px-3 py-2 rounded-xl bg-[#25D366] hover:bg-[#1EBE5D] active:scale-[0.98] text-white text-xs font-extrabold flex items-center justify-center gap-2 shadow-xs transition-all"
+              className="min-h-[44px] px-3 py-2 rounded-xl bg-[#15803D] hover:bg-[#166534] active:scale-[0.98] text-white text-xs font-extrabold flex items-center justify-center gap-2 shadow-xs transition-all"
             >
               <WhatsAppIcon className="w-4 h-4 text-white shrink-0" />
               <span>Order on WhatsApp</span>
@@ -980,7 +996,7 @@ function ZenovaMartApp() {
                         <button
                           type="button"
                           onClick={() => handleSelectCategory('All Categories')}
-                          className="min-h-[44px] inline-flex items-center px-5 sm:px-6 py-2.5 rounded-full bg-white hover:bg-orange-50 text-[#FB7701] text-xs sm:text-sm font-bold shadow-sm transition-colors cursor-pointer"
+                          className="min-h-[44px] inline-flex items-center px-5 sm:px-6 py-2.5 rounded-full bg-white hover:bg-orange-50 text-[#C94500] text-xs sm:text-sm font-bold shadow-sm transition-colors cursor-pointer"
                         >
                           Explore All Deals
                         </button>
@@ -1040,7 +1056,7 @@ function ZenovaMartApp() {
                     <div className="bg-white rounded-xl sm:rounded-2xl border border-orange-200 shadow-2xs overflow-hidden">
                       <div className="bg-gradient-to-r from-[#111111] via-[#1F1F1F] to-[#2B1707] text-white px-3.5 sm:px-5 py-2.5 sm:py-3 flex flex-wrap items-center justify-between gap-2.5">
                         <div className="flex items-center gap-2 min-w-0">
-                          <span className="w-7 h-7 rounded-lg bg-[#FB7701] text-white inline-flex items-center justify-center shrink-0">
+                          <span className="w-7 h-7 rounded-lg bg-[#C94500] text-white inline-flex items-center justify-center shrink-0">
                             <Zap className="w-4 h-4 fill-white" />
                           </span>
                           <div className="min-w-0">
@@ -1078,7 +1094,7 @@ function ZenovaMartApp() {
                               <div className="relative aspect-square rounded-lg overflow-hidden bg-neutral-100">
                                 <img
                                   src={item.imageUrl}
-                                  alt={item.title}
+                                  alt=""
                                   width={180}
                                   height={180}
                                   loading="lazy"
@@ -1099,13 +1115,13 @@ function ZenovaMartApp() {
                             </div>
 
                             <div className="space-y-1.5">
-                              <div className="flex items-baseline justify-between gap-1">
+                              <div className="flex items-center justify-between gap-1">
                                 <div className="flex items-baseline gap-1 min-w-0">
-                                  <span className="font-mono-num text-xs sm:text-sm font-extrabold text-[#DC2626]">
+                                  <span className="font-mono-num text-xs sm:text-sm font-extrabold text-[#B91C1C]">
                                     {formatPkr(item.pricePkr)}
                                   </span>
                                   {item.originalPricePkr > item.pricePkr && (
-                                    <span className="font-mono-num text-[10px] text-neutral-400 line-through truncate">
+                                    <span className="font-mono-num text-[10px] text-neutral-600 line-through truncate">
                                       {formatPkr(item.originalPricePkr)}
                                     </span>
                                   )}
@@ -1117,16 +1133,16 @@ function ZenovaMartApp() {
                                     handleAddToCart(item, 1);
                                   }}
                                   aria-label={`Add ${item.title} to cart`}
-                                  className="w-6 h-6 rounded-full bg-[#111111] hover:bg-[#FB7701] text-white inline-flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                                  className="min-w-[44px] min-h-[44px] sm:min-w-[36px] sm:min-h-[36px] sm:w-9 sm:h-9 rounded-full bg-[#111111] hover:bg-[#C94500] text-white inline-flex items-center justify-center shrink-0 cursor-pointer transition-colors"
                                 >
-                                  <ShoppingCart className="w-3 h-3" />
+                                  <ShoppingCart className="w-3.5 h-3.5" />
                                 </button>
                               </div>
-                              <div className="flex items-center justify-between text-[10px] text-neutral-500">
-                                <span className="text-[#FB7701] font-bold">
+                              <div className="flex items-center justify-between text-[10px] text-neutral-600">
+                                <span className="text-[#C2410C] font-bold">
                                   🔥 {item.soldCount}+ sold
                                 </span>
-                                <span className="font-semibold text-emerald-700">
+                                <span className="font-semibold text-emerald-800">
                                   {freeShipActive ? 'Free Ship' : 'Cash on Delivery'}
                                 </span>
                               </div>
@@ -1147,7 +1163,7 @@ function ZenovaMartApp() {
               <button
                 type="button"
                 onClick={() => setMobileCategoriesOpen(true)}
-                className="xl:hidden px-3 py-2 min-h-[44px] rounded-xl bg-[#FB7701] text-white text-xs font-bold inline-flex flex-col items-center justify-center gap-1 shrink-0 shadow-2xs cursor-pointer"
+                className="xl:hidden px-3 py-2 min-h-[44px] rounded-xl bg-[#C94500] text-white text-xs font-bold inline-flex flex-col items-center justify-center gap-1 shrink-0 shadow-2xs cursor-pointer"
               >
                 <LayoutGrid className="w-4 h-4" />
                 <span>All</span>
@@ -1193,20 +1209,20 @@ function ZenovaMartApp() {
                       }}
                       className={`group flex flex-col items-center justify-start gap-1.5 w-[78px] sm:w-[88px] py-1.5 px-1.5 rounded-xl shrink-0 border transition-all cursor-pointer ${
                         active
-                          ? 'bg-[#FFF5EB] text-[#FB7701] border-[#FB7701] shadow-2xs'
-                          : 'bg-white text-neutral-700 border-neutral-200 hover:border-[#FB7701]/60 hover:bg-neutral-50'
+                          ? 'bg-[#FFF5EB] text-[#B43C00] border-[#C94500] shadow-2xs'
+                          : 'bg-white text-neutral-800 border-neutral-200 hover:border-[#C94500]/60 hover:bg-neutral-50'
                       }`}
                     >
                       <div
                         className={`w-11 h-11 sm:w-12 sm:h-12 rounded-full overflow-hidden border shrink-0 bg-neutral-100 ${
                           active
-                            ? 'border-[#FB7701] ring-2 ring-[#FB7701]/20'
+                            ? 'border-[#C94500] ring-2 ring-[#C94500]/20'
                             : 'border-neutral-200'
                         }`}
                       >
                         <img
                           src={quickTabImg}
-                          alt={tab.label}
+                          alt=""
                           width={48}
                           height={48}
                           loading="lazy"
@@ -1240,20 +1256,20 @@ function ZenovaMartApp() {
                       }}
                       className={`group flex flex-col items-center justify-start gap-1.5 w-[78px] sm:w-[88px] py-1.5 px-1.5 rounded-xl shrink-0 border transition-all cursor-pointer ${
                         active
-                          ? 'bg-[#FFF5EB] text-[#FB7701] border-[#FB7701] shadow-2xs'
-                          : 'bg-white text-neutral-700 border-neutral-200 hover:border-[#FB7701]/60 hover:bg-neutral-50'
+                          ? 'bg-[#FFF5EB] text-[#B43C00] border-[#C94500] shadow-2xs'
+                          : 'bg-white text-neutral-800 border-neutral-200 hover:border-[#C94500]/60 hover:bg-neutral-50'
                       }`}
                     >
                       <div
                         className={`w-11 h-11 sm:w-12 sm:h-12 rounded-full overflow-hidden border shrink-0 bg-neutral-100 ${
                           active
-                            ? 'border-[#FB7701] ring-2 ring-[#FB7701]/20'
+                            ? 'border-[#C94500] ring-2 ring-[#C94500]/20'
                             : 'border-neutral-200'
                         }`}
                       >
                         <img
                           src={catImgSrc}
-                          alt={cat.name}
+                          alt=""
                           width={48}
                           height={48}
                           loading="lazy"
@@ -1292,7 +1308,7 @@ function ZenovaMartApp() {
                     <h2 className="font-display text-lg sm:text-xl font-extrabold text-[#111111]">
                       All Shop Categories ({mergedCategories.length})
                     </h2>
-                    <p className="text-xs text-neutral-500">
+                    <p className="text-xs text-neutral-600">
                       Select any category to explore subcategories & matching Cash on Delivery products below
                     </p>
                   </div>
@@ -1300,7 +1316,7 @@ function ZenovaMartApp() {
                     <button
                       type="button"
                       onClick={() => setCatDirectoryExpanded((prev) => !prev)}
-                      className="px-3.5 py-2 rounded-full border border-neutral-300 hover:border-[#FB7701] bg-white text-xs font-bold text-neutral-800 cursor-pointer transition-colors"
+                      className="px-3.5 py-2 min-h-[44px] rounded-full border border-neutral-300 hover:border-[#C94500] bg-white text-xs font-bold text-neutral-800 cursor-pointer transition-colors"
                     >
                       {catDirectoryExpanded
                         ? 'Compact Circular View'
@@ -1309,7 +1325,7 @@ function ZenovaMartApp() {
                     <button
                       type="button"
                       onClick={handleGoHome}
-                      className="px-3.5 py-2 rounded-full bg-neutral-100 hover:bg-neutral-200 text-xs font-semibold text-neutral-800 cursor-pointer"
+                      className="px-3.5 py-2 min-h-[44px] rounded-full bg-neutral-100 hover:bg-neutral-200 text-xs font-semibold text-neutral-800 cursor-pointer"
                     >
                       Back to Home
                     </button>
@@ -1331,10 +1347,10 @@ function ZenovaMartApp() {
                             onClick={() => handleSelectCategory(cat.name)}
                             className="group flex flex-col items-center text-center gap-1.5 p-1.5 rounded-xl hover:bg-orange-50/60 transition-colors cursor-pointer"
                           >
-                            <div className="w-16 h-16 sm:w-[74px] sm:h-[74px] rounded-full overflow-hidden border border-neutral-200 group-hover:border-[#FB7701] bg-[#F6F6F6] shadow-2xs transition-transform duration-150 group-hover:scale-105">
+                            <div className="w-16 h-16 sm:w-[74px] sm:h-[74px] rounded-full overflow-hidden border border-neutral-200 group-hover:border-[#C94500] bg-[#F6F6F6] shadow-2xs transition-transform duration-150 group-hover:scale-105">
                               <img
                                 src={catThumb}
-                                alt={cat.name}
+                                alt=""
                                 width={74}
                                 height={74}
                                 loading="lazy"
@@ -1344,10 +1360,10 @@ function ZenovaMartApp() {
                                 className="w-full h-full object-cover"
                               />
                             </div>
-                            <span className="text-[11px] sm:text-xs font-semibold text-neutral-900 group-hover:text-[#FB7701] leading-tight line-clamp-2">
+                            <span className="text-[11px] sm:text-xs font-semibold text-neutral-900 group-hover:text-[#C2410C] leading-tight line-clamp-2">
                               {cat.name}
                             </span>
-                            <span className="text-[10px] text-neutral-400">
+                            <span className="text-[10px] text-neutral-600">
                               {cat.subcategories.length} items
                             </span>
                           </button>
@@ -1376,7 +1392,7 @@ function ZenovaMartApp() {
                               <div className="flex items-center gap-3.5 min-w-0">
                                 <img
                                   src={catThumb}
-                                  alt={cat.name}
+                                  alt=""
                                   width={48}
                                   height={48}
                                   loading="lazy"
@@ -1389,13 +1405,13 @@ function ZenovaMartApp() {
                                   <h3 className="font-display text-sm sm:text-base font-bold text-[#0F172A] truncate">
                                     {cat.name}
                                   </h3>
-                                  <p className="text-xs text-neutral-500">
+                                  <p className="text-xs text-neutral-600">
                                     {cat.subcategories.length}{' '}
                                     {cat.subcategories.length === 1 ? 'subcategory' : 'subcategories'}
                                   </p>
                                 </div>
                               </div>
-                              <ChevronRight className="w-4 h-4 text-neutral-400 shrink-0" />
+                              <ChevronRight className="w-4 h-4 text-neutral-500 shrink-0" />
                             </button>
 
                             <div className="p-4 grid grid-cols-4 gap-2.5 sm:gap-3">
@@ -1411,10 +1427,10 @@ function ZenovaMartApp() {
                                     onClick={() => handleSelectCategory(cat.name, sub.name)}
                                     className="group flex flex-col items-center text-center gap-1.5 cursor-pointer"
                                   >
-                                    <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full overflow-hidden border border-neutral-200/90 group-hover:border-[#FB7701] bg-[#F7F7F7] transition-transform duration-150 group-hover:scale-105">
+                                    <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full overflow-hidden border border-neutral-200/90 group-hover:border-[#C94500] bg-[#F7F7F7] transition-transform duration-150 group-hover:scale-105">
                                       <img
                                         src={subThumb}
-                                        alt={sub.name}
+                                        alt=""
                                         width={64}
                                         height={64}
                                         loading="lazy"
@@ -1424,7 +1440,7 @@ function ZenovaMartApp() {
                                         className="w-full h-full object-cover"
                                       />
                                     </div>
-                                    <span className="text-[11px] font-medium text-neutral-700 group-hover:text-[#FB7701] leading-tight line-clamp-2">
+                                    <span className="text-[11px] font-medium text-neutral-700 group-hover:text-[#C2410C] leading-tight line-clamp-2">
                                       {sub.name}
                                     </span>
                                   </button>
@@ -1444,11 +1460,11 @@ function ZenovaMartApp() {
             {activeCategoryGroup && (
               <section className="space-y-4">
                 <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                  <div className="flex flex-wrap items-center gap-1.5 text-neutral-500">
+                  <div className="flex flex-wrap items-center gap-1.5 text-neutral-600">
                     <button
                       type="button"
                       onClick={handleGoHome}
-                      className="hover:text-[#FB7701] font-medium cursor-pointer"
+                      className="hover:text-[#C2410C] font-medium cursor-pointer"
                     >
                       Home
                     </button>
@@ -1456,7 +1472,7 @@ function ZenovaMartApp() {
                     <button
                       type="button"
                       onClick={() => handleSelectCategory('All Categories')}
-                      className="hover:text-[#FB7701] font-medium cursor-pointer"
+                      className="hover:text-[#C2410C] font-medium cursor-pointer"
                     >
                       Categories
                     </button>
@@ -1465,7 +1481,7 @@ function ZenovaMartApp() {
                       type="button"
                       onClick={() => handleSelectCategory(activeCategoryGroup.name)}
                       className={`font-bold cursor-pointer ${
-                        !selectedSubcategory ? 'text-[#111111]' : 'hover:text-[#FB7701]'
+                        !selectedSubcategory ? 'text-[#111111]' : 'hover:text-[#C2410C]'
                       }`}
                     >
                       {activeCategoryGroup.name}
@@ -1473,7 +1489,7 @@ function ZenovaMartApp() {
                     {selectedSubcategory && (
                       <>
                         <ChevronRight className="w-3.5 h-3.5" />
-                        <span className="font-bold text-[#FB7701]">{selectedSubcategory}</span>
+                        <span className="font-bold text-[#C2410C]">{selectedSubcategory}</span>
                       </>
                     )}
                   </div>
@@ -1481,7 +1497,7 @@ function ZenovaMartApp() {
                   <button
                     type="button"
                     onClick={() => handleSelectCategory('All Categories')}
-                    className="text-xs font-bold text-[#FB7701] hover:underline cursor-pointer"
+                    className="text-xs font-bold text-[#C2410C] hover:underline cursor-pointer"
                   >
                     View All {mergedCategories.length} Categories →
                   </button>
@@ -1499,8 +1515,8 @@ function ZenovaMartApp() {
                       <div
                         className={`w-16 h-16 sm:w-[76px] sm:h-[76px] rounded-full overflow-hidden border-2 bg-[#F6F6F6] transition-transform duration-150 group-hover:scale-105 ${
                           !selectedSubcategory
-                            ? 'border-[#111111] ring-2 ring-[#FB7701]/25'
-                            : 'border-neutral-200 group-hover:border-[#FB7701]'
+                            ? 'border-[#111111] ring-2 ring-[#C94500]/25'
+                            : 'border-neutral-200 group-hover:border-[#C94500]'
                         }`}
                       >
                         <img
@@ -1510,7 +1526,7 @@ function ZenovaMartApp() {
                               ? activeCategoryGroup.imageUrl
                               : getCategoryDefaultImage(activeCategoryGroup.name)
                           }
-                          alt={`All ${activeCategoryGroup.name}`}
+                          alt=""
                           width={76}
                           height={76}
                           loading="lazy"
@@ -1524,7 +1540,7 @@ function ZenovaMartApp() {
                         className={`text-[11px] sm:text-xs leading-tight line-clamp-2 ${
                           !selectedSubcategory
                             ? 'font-bold text-[#111111]'
-                            : 'font-medium text-neutral-700 group-hover:text-[#FB7701]'
+                            : 'font-medium text-neutral-700 group-hover:text-[#C2410C]'
                         }`}
                       >
                         All {activeCategoryGroup.name}
@@ -1550,13 +1566,13 @@ function ZenovaMartApp() {
                           <div
                             className={`w-16 h-16 sm:w-[76px] sm:h-[76px] rounded-full overflow-hidden border-2 bg-[#F6F6F6] transition-transform duration-150 group-hover:scale-105 ${
                               isSubActive
-                                ? 'border-[#FB7701] ring-2 ring-[#FB7701]/25'
-                                : 'border-neutral-200 group-hover:border-[#FB7701]'
+                                ? 'border-[#C94500] ring-2 ring-[#C94500]/25'
+                                : 'border-neutral-200 group-hover:border-[#C94500]'
                             }`}
                           >
                             <img
                               src={subImg}
-                              alt={sub.name}
+                              alt=""
                               width={76}
                               height={76}
                               loading="lazy"
@@ -1569,8 +1585,8 @@ function ZenovaMartApp() {
                           <span
                             className={`text-[11px] sm:text-xs leading-tight line-clamp-2 ${
                               isSubActive
-                                ? 'font-bold text-[#FB7701]'
-                                : 'font-medium text-neutral-700 group-hover:text-[#FB7701]'
+                                ? 'font-bold text-[#C2410C]'
+                                : 'font-medium text-neutral-700 group-hover:text-[#C2410C]'
                             }`}
                           >
                             {sub.name}
@@ -1624,7 +1640,7 @@ function ZenovaMartApp() {
                   <button
                     type="button"
                     onClick={handleGoHome}
-                    className="font-semibold text-[#FB7701] hover:underline cursor-pointer px-1.5"
+                    className="font-semibold text-[#C2410C] hover:underline cursor-pointer px-1.5 min-h-[36px]"
                   >
                     Reset Filters
                   </button>
@@ -1634,9 +1650,9 @@ function ZenovaMartApp() {
 
             {displayedProducts.length === 0 ? (
               <div className="border border-neutral-200 rounded-xl p-10 sm:p-12 text-center space-y-3">
-                <Package className="w-10 h-10 text-neutral-300 mx-auto" />
+                <Package className="w-10 h-10 text-neutral-400 mx-auto" />
                 <p className="text-sm font-bold text-neutral-900">No matching products found</p>
-                <p className="text-xs text-neutral-500">
+                <p className="text-xs text-neutral-600">
                   Try clearing your search or selecting another category from Zenova Mart.
                 </p>
                 <button
@@ -1646,7 +1662,7 @@ function ZenovaMartApp() {
                     setActiveTab('Recommended');
                     setSelectedSubcategory(null);
                   }}
-                  className="px-5 py-2.5 min-h-[44px] rounded-full bg-[#FB7701] text-white text-xs font-bold cursor-pointer"
+                  className="px-5 py-2.5 min-h-[44px] rounded-full bg-[#C94500] hover:bg-[#B43C00] text-white text-xs font-bold cursor-pointer"
                 >
                   View All Products
                 </button>
@@ -1671,7 +1687,7 @@ function ZenovaMartApp() {
                 <button
                   type="button"
                   onClick={() => setVisibleLimit((prev) => prev + 15)}
-                  className="inline-flex items-center gap-1.5 px-12 py-3 rounded-full bg-[#FB7701] hover:bg-[#e56a00] text-white text-sm font-bold shadow-xs transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1.5 px-12 py-3 min-h-[44px] rounded-full bg-[#C94500] hover:bg-[#B43C00] text-white text-sm font-bold shadow-xs transition-colors cursor-pointer"
                 >
                   View more
                   <ChevronDown className="w-4 h-4" />
@@ -1740,7 +1756,7 @@ function ZenovaMartApp() {
             }}
             className={`min-h-[52px] flex flex-col items-center justify-center gap-1 text-[11px] font-bold cursor-pointer ${
               viewMode === 'store' && activeTab === 'Recommended'
-                ? 'text-[#FB7701]'
+                ? 'text-[#C2410C]'
                 : 'text-neutral-800'
             }`}
           >
@@ -1751,7 +1767,7 @@ function ZenovaMartApp() {
           <button
             type="button"
             onClick={() => setAccountOpen(true)}
-            className="min-h-[52px] flex flex-col items-center justify-center gap-1 text-[11px] font-bold text-neutral-800 hover:text-[#FB7701] cursor-pointer"
+            className="min-h-[52px] flex flex-col items-center justify-center gap-1 text-[11px] font-bold text-neutral-800 hover:text-[#C2410C] cursor-pointer"
           >
             <UserIcon className="w-5 h-5" />
             <span>Orders</span>
@@ -1763,7 +1779,7 @@ function ZenovaMartApp() {
               target="_blank"
               rel="noopener noreferrer"
               aria-label="Order or Chat on WhatsApp"
-              className="w-full max-w-[84px] py-2 px-2 rounded-full bg-[#25D366] hover:bg-[#1EBE5D] active:scale-95 text-white shadow-md flex flex-col items-center justify-center gap-0.5 transition-all"
+              className="w-full max-w-[84px] py-2 px-2 rounded-full bg-[#15803D] hover:bg-[#166534] active:scale-95 text-white shadow-md flex flex-col items-center justify-center gap-0.5 transition-all"
             >
               <WhatsAppIcon className="w-5 h-5 shrink-0 text-white" />
               <span className="text-[10.5px] font-extrabold leading-none tracking-tight">
@@ -1780,7 +1796,7 @@ function ZenovaMartApp() {
             <span className="relative">
               <ShoppingCart className="w-5 h-5" />
               {totalCartCount > 0 && (
-                <span className="absolute -top-1.5 -right-2.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#FB7701] text-white text-[10px] font-bold font-mono-num flex items-center justify-center">
+                <span className="absolute -top-1.5 -right-2.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#C94500] text-white text-[10px] font-bold font-mono-num flex items-center justify-center">
                   {totalCartCount}
                 </span>
               )}
@@ -1792,7 +1808,7 @@ function ZenovaMartApp() {
             type="button"
             onClick={() => setMobileCategoriesOpen(true)}
             className={`min-h-[52px] flex flex-col items-center justify-center gap-1 text-[11px] font-bold cursor-pointer ${
-              mobileCategoriesOpen ? 'text-[#FB7701]' : 'text-neutral-800'
+              mobileCategoriesOpen ? 'text-[#C2410C]' : 'text-neutral-800'
             }`}
           >
             <LayoutGrid className="w-5 h-5" />
@@ -1957,10 +1973,10 @@ function ZenovaMartApp() {
         </div>
 
         <div className="border-t border-neutral-800">
-          <div className="max-w-[1440px] mx-auto px-4 py-4 flex flex-col sm:flex-row items-center justify-between gap-3 text-[11px] text-neutral-500">
+          <div className="max-w-[1440px] mx-auto px-4 py-4 flex flex-col sm:flex-row items-center justify-between gap-3 text-[11px] text-neutral-400">
             <span>© {new Date().getFullYear()} {storeConfig.brandName} Pakistan. All rights reserved.</span>
             <div className="flex flex-wrap items-center justify-center gap-4">
-              <span className="font-mono-num text-neutral-400">
+              <span className="font-mono-num text-neutral-300">
                 Helpline: {primaryWaDisplay} · {secondaryWaDisplay}
               </span>
               <button
@@ -1969,7 +1985,7 @@ function ZenovaMartApp() {
                   setViewMode('admin');
                   window.scrollTo({ top: 0, behavior: 'smooth' });
                 }}
-                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded text-neutral-500 hover:text-neutral-200 hover:bg-neutral-900 transition-colors cursor-pointer"
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[36px] rounded text-neutral-300 hover:text-white hover:bg-neutral-900 transition-colors cursor-pointer"
               >
                 <SlidersHorizontal className="w-3 h-3" />
                 Admin Panel

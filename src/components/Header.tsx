@@ -48,6 +48,7 @@ interface HeaderProps {
   userEmail?: string | null;
   mobileMenuOpen?: boolean;
   onSetMobileMenuOpen?: (open: boolean) => void;
+  configResolved?: boolean;
 }
 
 export const Header: React.FC<HeaderProps> = ({
@@ -68,6 +69,7 @@ export const Header: React.FC<HeaderProps> = ({
   userEmail,
   mobileMenuOpen: controlledMobileMenuOpen,
   onSetMobileMenuOpen,
+  configResolved = true,
 }) => {
   const [megaOpen, setMegaOpen] = useState(false);
   const [hoveredCatIndex, setHoveredCatIndex] = useState(0);
@@ -160,7 +162,7 @@ export const Header: React.FC<HeaderProps> = ({
     <header className="sticky top-0 z-40 bg-white border-b border-neutral-200">
       {/* Announcement Banner (Admin Controlled) */}
       {storeConfig.announcementBar.trim() && (
-        <div className="bg-[#FB7701] text-white text-center text-[10px] sm:text-[11px] font-bold px-3 py-1 tracking-wide truncate">
+        <div className="bg-[#C94500] text-white text-center text-[10px] sm:text-[11px] font-bold px-3 py-1 tracking-wide truncate">
           {storeConfig.announcementBar}
         </div>
       )}
@@ -269,8 +271,13 @@ export const Header: React.FC<HeaderProps> = ({
               draggable={false}
               className="h-9 sm:h-10 w-auto max-w-[132px] sm:max-w-[160px] object-contain rounded-md"
             />
+          ) : !configResolved ? (
+            <span
+              className="inline-block w-[112px] sm:w-[136px] h-9 sm:h-10 rounded-md bg-neutral-100 animate-pulse"
+              aria-hidden="true"
+            />
           ) : (
-            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-lg bg-[#FB7701] text-white flex flex-col items-center justify-center leading-none shadow-xs group-hover:bg-[#e56a00] transition-colors px-1">
+            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-lg bg-[#C94500] text-white flex flex-col items-center justify-center leading-none shadow-xs group-hover:bg-[#B43C00] transition-colors px-1">
               <span className="font-display font-extrabold text-[9px] sm:text-[10px] tracking-tighter truncate max-w-full">
                 {brandTop}
               </span>
@@ -286,8 +293,8 @@ export const Header: React.FC<HeaderProps> = ({
           <button
             type="button"
             onClick={() => onSelectNavFilter('Best-Selling')}
-            className={`inline-flex items-center gap-1 whitespace-nowrap shrink-0 hover:text-[#FB7701] transition-colors cursor-pointer ${
-              activeView === 'store' && activeNavFilter === 'Best-Selling' ? 'text-[#FB7701]' : ''
+            className={`inline-flex items-center gap-1 whitespace-nowrap shrink-0 hover:text-[#C2410C] transition-colors cursor-pointer ${
+              activeView === 'store' && activeNavFilter === 'Best-Selling' ? 'text-[#C2410C]' : ''
             }`}
           >
             <ThumbsUp className="w-3.5 h-3.5" />
@@ -297,8 +304,8 @@ export const Header: React.FC<HeaderProps> = ({
           <button
             type="button"
             onClick={() => onSelectNavFilter('5-Star')}
-            className={`inline-flex items-center gap-1 whitespace-nowrap shrink-0 hover:text-[#FB7701] transition-colors cursor-pointer ${
-              activeView === 'store' && activeNavFilter === '5-Star' ? 'text-[#FB7701]' : ''
+            className={`inline-flex items-center gap-1 whitespace-nowrap shrink-0 hover:text-[#C2410C] transition-colors cursor-pointer ${
+              activeView === 'store' && activeNavFilter === '5-Star' ? 'text-[#C2410C]' : ''
             }`}
           >
             <Star className="w-3.5 h-3.5" />
@@ -308,8 +315,8 @@ export const Header: React.FC<HeaderProps> = ({
           <button
             type="button"
             onClick={() => onSelectNavFilter('New In')}
-            className={`whitespace-nowrap shrink-0 hover:text-[#FB7701] transition-colors cursor-pointer ${
-              activeView === 'store' && activeNavFilter === 'New In' ? 'text-[#FB7701]' : ''
+            className={`whitespace-nowrap shrink-0 hover:text-[#C2410C] transition-colors cursor-pointer ${
+              activeView === 'store' && activeNavFilter === 'New In' ? 'text-[#C2410C]' : ''
             }`}
           >
             New In
@@ -328,9 +335,9 @@ export const Header: React.FC<HeaderProps> = ({
                 onSelectCategory('All Categories');
                 setMegaOpen(false);
               }}
-              className={`inline-flex items-center gap-1 py-2 whitespace-nowrap shrink-0 hover:text-[#FB7701] transition-colors cursor-pointer ${
+              className={`inline-flex items-center gap-1 py-2 whitespace-nowrap shrink-0 hover:text-[#C2410C] transition-colors cursor-pointer ${
                 isCategoriesNavActive
-                  ? 'text-[#FB7701] font-bold'
+                  ? 'text-[#C2410C] font-bold'
                   : 'text-neutral-900'
               }`}
             >
@@ -370,7 +377,7 @@ export const Header: React.FC<HeaderProps> = ({
                           <span className="flex items-center gap-2.5 min-w-0">
                             <img
                               src={catThumb}
-                              alt={cat.name}
+                              alt=""
                               width={28}
                               height={28}
                               loading="lazy"
@@ -405,7 +412,7 @@ export const Header: React.FC<HeaderProps> = ({
                               ? currentMegaGroup.imageUrl
                               : getCategoryDefaultImage(currentMegaGroup.name)
                           }
-                          alt={currentMegaGroup.name}
+                          alt=""
                           width={36}
                           height={36}
                           loading="lazy"
@@ -438,7 +445,7 @@ export const Header: React.FC<HeaderProps> = ({
                             <div className="w-20 h-20 rounded-full overflow-hidden border border-neutral-200 bg-[#F6F6F6] flex items-center justify-center transition-transform duration-150 group-hover:scale-105">
                               <img
                                 src={subThumb}
-                                alt={sub.name}
+                                alt=""
                                 width={80}
                                 height={80}
                                 loading="lazy"
@@ -464,8 +471,8 @@ export const Header: React.FC<HeaderProps> = ({
           <button
             type="button"
             onClick={onOpenContact}
-            className={`whitespace-nowrap shrink-0 hover:text-[#FB7701] transition-colors cursor-pointer ${
-              activeView === 'contact' ? 'text-[#FB7701]' : ''
+            className={`whitespace-nowrap shrink-0 hover:text-[#C2410C] transition-colors cursor-pointer ${
+              activeView === 'contact' ? 'text-[#C2410C]' : ''
             }`}
           >
             Contact Us
@@ -481,14 +488,14 @@ export const Header: React.FC<HeaderProps> = ({
               onChange={(e) => onSearchChange(e.target.value)}
               placeholder="Search Zenova Mart..."
               aria-label="Search products"
-              className="w-full h-9 sm:h-10 pl-3.5 sm:pl-4 pr-16 sm:pr-20 rounded-full border-2 border-[#111111] bg-white text-xs sm:text-sm text-neutral-900 placeholder:text-neutral-400 focus:outline-none focus:border-[#FB7701] transition-colors"
+              className="w-full h-9 sm:h-10 pl-3.5 sm:pl-4 pr-16 sm:pr-20 rounded-full border-2 border-[#111111] bg-white text-xs sm:text-sm text-neutral-900 placeholder:text-neutral-600 focus:outline-none focus:border-[#C94500] transition-colors"
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => onSearchChange('')}
                 aria-label="Clear search"
-                className="absolute right-9 sm:right-11 p-1 text-neutral-400 hover:text-neutral-700 cursor-pointer"
+                className="absolute right-10 sm:right-11 min-w-[32px] min-h-[32px] p-1 text-neutral-600 hover:text-neutral-900 flex items-center justify-center cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -496,7 +503,7 @@ export const Header: React.FC<HeaderProps> = ({
             <button
               type="button"
               aria-label="Search"
-              className="absolute right-1 w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-[#111111] hover:bg-[#FB7701] text-white flex items-center justify-center transition-colors cursor-pointer"
+              className="absolute right-0.5 w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-[#111111] hover:bg-[#C94500] text-white flex items-center justify-center transition-colors cursor-pointer"
             >
               <Search className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
             </button>
@@ -512,7 +519,7 @@ export const Header: React.FC<HeaderProps> = ({
           >
             <User className="w-4 h-4" />
             <div className="text-left leading-tight">
-              <span className="block text-[10px] font-normal text-neutral-500">
+              <span className="block text-[10px] font-normal text-neutral-600">
                 {userEmail ? 'Signed in' : 'Orders &'}
               </span>
               <span className="block">{userEmail ? 'My Orders' : 'Account'}</span>
@@ -640,7 +647,7 @@ export const Header: React.FC<HeaderProps> = ({
           >
             <ShoppingCart className="w-5 h-5" />
             {cartCount > 0 && (
-              <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#FB7701] text-white text-[10px] font-bold font-mono-num flex items-center justify-center">
+              <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#C94500] text-white text-[10px] font-bold font-mono-num flex items-center justify-center">
                 {cartCount}
               </span>
             )}
@@ -743,7 +750,7 @@ export const Header: React.FC<HeaderProps> = ({
                       onSelectCategory('All Categories');
                       setMobileMenuOpen(false);
                     }}
-                    className="text-[11px] font-bold text-[#FB7701] hover:underline cursor-pointer"
+                    className="text-[11px] font-bold text-[#C2410C] hover:underline cursor-pointer"
                   >
                     View Categories + Products →
                   </button>
@@ -773,7 +780,7 @@ export const Header: React.FC<HeaderProps> = ({
                                   ? cat.imageUrl
                                   : getCategoryDefaultImage(cat.name)
                               }
-                              alt={cat.name}
+                              alt=""
                               width={36}
                               height={36}
                               loading="lazy"
@@ -804,7 +811,7 @@ export const Header: React.FC<HeaderProps> = ({
                                 onSelectCategory(cat.name);
                                 setMobileMenuOpen(false);
                               }}
-                              className="w-full min-h-[40px] px-3 py-2 rounded-lg bg-[#FB7701] hover:bg-[#e56a00] text-white text-xs font-bold flex items-center justify-between cursor-pointer"
+                              className="w-full min-h-[40px] px-3 py-2 rounded-lg bg-[#C94500] hover:bg-[#B43C00] text-white text-xs font-bold flex items-center justify-between cursor-pointer"
                             >
                               <span>Shop All {cat.name}</span>
                               <ChevronRight className="w-4 h-4" />
@@ -830,7 +837,7 @@ export const Header: React.FC<HeaderProps> = ({
                                       <div className="w-12 h-12 rounded-full overflow-hidden border border-neutral-200 bg-[#F6F6F6] flex items-center justify-center">
                                         <img
                                           src={subImgSrc}
-                                          alt={sub.name}
+                                          alt=""
                                           width={48}
                                           height={48}
                                           loading="lazy"
