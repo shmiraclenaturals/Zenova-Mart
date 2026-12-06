@@ -43,7 +43,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
         {!imgFailed ? (
           <img
             src={product.imageUrl}
-            alt={product.title}
+            alt={`${product.title} — ${product.brand || 'Zenova Mart'}`}
             width={400}
             height={400}
             loading={priority ? 'eager' : 'lazy'}

@@ -33,7 +33,7 @@ export default defineConfig(() => {
           if (fs.existsSync(distDir) && fs.existsSync(indexHtmlPath)) {
             fs.writeFileSync(path.resolve(distDir, '.nojekyll'), '');
             const rawHtml = fs.readFileSync(indexHtmlPath, 'utf8');
-            const staticHtml = rawHtml
+            let finalHtml = rawHtml
               .replace(/__OG_TITLE__/g, 'Zenova Mart — Pakistan Online Shopping & Cash on Delivery')
               .replace(
                 /__OG_DESCRIPTION__/g,
@@ -44,7 +44,21 @@ export default defineConfig(() => {
                 'https://zenova-mart.netlify.app/src/assets/images/product_shoe_washing_bag_1795872664971.jpg'
               )
               .replace(/__OG_URL__/g, 'https://zenova-mart.netlify.app/');
-            fs.writeFileSync(indexHtmlPath, staticHtml, 'utf8');
+
+            // Inline Vite CSS bundle to avoid a render-blocking CSS network round-trip on mobile 4G
+            const cssLinkMatch = finalHtml.match(
+              /<link\s+rel="stylesheet"[^>]*href="\.\/(assets\/[^"]+\.css)"[^>]*>/
+            );
+            if (cssLinkMatch) {
+              const cssRelPath = cssLinkMatch[1];
+              const cssFullPath = path.resolve(distDir, cssRelPath);
+              if (fs.existsSync(cssFullPath)) {
+                const cssText = fs.readFileSync(cssFullPath, 'utf8');
+                finalHtml = finalHtml.replace(cssLinkMatch[0], `<style>${cssText}</style>`);
+              }
+            }
+
+            fs.writeFileSync(indexHtmlPath, finalHtml, 'utf8');
             fs.copyFileSync(indexHtmlPath, path.resolve(distDir, '404.html'));
           }
         },

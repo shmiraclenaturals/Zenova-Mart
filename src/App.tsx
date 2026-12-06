@@ -98,17 +98,17 @@ function FlashDealCountdown({ endsAt }: { endsAt: string }) {
       <span className="hidden sm:inline text-neutral-300 mr-0.5">Ends in</span>
       {days > 0 && (
         <>
-          <span className="px-1.5 py-0.5 rounded bg-[#FB7701] text-white font-mono-num">
+          <span className="px-1.5 py-0.5 rounded bg-[#C94500] text-white font-mono-num">
             {days}d
           </span>
-          <span className="text-neutral-400">:</span>
+          <span className="text-neutral-300">:</span>
         </>
       )}
       <span className="px-1.5 py-0.5 rounded bg-white text-[#111111] font-mono-num">{hh}</span>
-      <span className="text-neutral-400">:</span>
+      <span className="text-neutral-300">:</span>
       <span className="px-1.5 py-0.5 rounded bg-white text-[#111111] font-mono-num">{mm}</span>
-      <span className="text-neutral-400">:</span>
-      <span className="px-1.5 py-0.5 rounded bg-[#FB7701] text-white font-mono-num">{ss}</span>
+      <span className="text-neutral-300">:</span>
+      <span className="px-1.5 py-0.5 rounded bg-[#C94500] text-white font-mono-num">{ss}</span>
     </div>
   );
 }
@@ -170,7 +170,7 @@ function ZenovaMartApp() {
   const [selectedSubcategory, setSelectedSubcategory] = useState<string | null>(null);
   const [sortBy, setSortBy] = useState<'relevance' | 'best_selling' | 'price_asc' | 'price_desc'>('relevance');
   const [catDirectoryExpanded, setCatDirectoryExpanded] = useState(false);
-  const [visibleLimit, setVisibleLimit] = useState(25);
+  const [visibleLimit, setVisibleLimit] = useState(15);
 
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [shareProduct, setShareProduct] = useState<Product | null>(null);
@@ -217,14 +217,19 @@ function ZenovaMartApp() {
 
     const logoFallbackTimer = window.setTimeout(() => {
       if (!cancelled) setConfigResolved(true);
-    }, 1000);
+    }, 3500);
+
+    let backendStarted = false;
+    let bootTimer: number | undefined;
 
     const loadLiveBackend = () => {
+      if (cancelled || backendStarted) return;
+      backendStarted = true;
       void Promise.all([
         import('firebase/auth'),
         import('./lib/firebase'),
         import('./services/firestoreService'),
-      ]).then(([{ onAuthStateChanged }, { auth, testFirestoreConnection }, fsSvc]) => {
+      ]).then(([{ onAuthStateChanged }, { auth }, fsSvc]) => {
         if (cancelled) return;
 
         unsubAuth = onAuthStateChanged(auth, async (currentUser) => {
@@ -277,19 +282,52 @@ function ZenovaMartApp() {
           setStoreConfig(cfg);
           setConfigResolved(true);
         });
-
-        window.setTimeout(() => {
-          if (!cancelled) void testFirestoreConnection();
-        }, 1200);
       });
     };
 
-    const bootTimer = window.setTimeout(loadLiveBackend, 0);
+    const hasDeepLink = (() => {
+      try {
+        const sp = new URLSearchParams(window.location.search);
+        return Boolean(sp.get('product') || sp.get('pid'));
+      } catch {
+        return false;
+      }
+    })();
+
+    const triggerImmediateBackend = () => {
+      window.removeEventListener('pointerdown', triggerImmediateBackend);
+      window.removeEventListener('touchstart', triggerImmediateBackend);
+      window.removeEventListener('keydown', triggerImmediateBackend);
+      window.removeEventListener('scroll', triggerImmediateBackend);
+      loadLiveBackend();
+    };
+
+    if (hasDeepLink) {
+      loadLiveBackend();
+    } else {
+      window.addEventListener('pointerdown', triggerImmediateBackend, { once: true, passive: true });
+      window.addEventListener('touchstart', triggerImmediateBackend, { once: true, passive: true });
+      window.addEventListener('keydown', triggerImmediateBackend, { once: true });
+      window.addEventListener('scroll', triggerImmediateBackend, { once: true, passive: true });
+      const scheduleAfterPaint = () => {
+        if (cancelled || backendStarted) return;
+        bootTimer = window.setTimeout(loadLiveBackend, 1800);
+      };
+      if (document.readyState === 'complete') {
+        scheduleAfterPaint();
+      } else {
+        window.addEventListener('load', scheduleAfterPaint, { once: true });
+      }
+    }
 
     return () => {
       cancelled = true;
       window.clearTimeout(logoFallbackTimer);
-      window.clearTimeout(bootTimer);
+      if (bootTimer) window.clearTimeout(bootTimer);
+      window.removeEventListener('pointerdown', triggerImmediateBackend);
+      window.removeEventListener('touchstart', triggerImmediateBackend);
+      window.removeEventListener('keydown', triggerImmediateBackend);
+      window.removeEventListener('scroll', triggerImmediateBackend);
       unsubAuth?.();
       unsubProducts?.();
       unsubCategories?.();
@@ -298,7 +336,7 @@ function ZenovaMartApp() {
   }, []);
 
   useEffect(() => {
-    setVisibleLimit(storeConfig.defaultPageSize || 25);
+    setVisibleLimit(Math.min(storeConfig.defaultPageSize || 15, 15));
   }, [storeConfig.defaultPageSize]);
 
   const mergedCategories: CategoryGroup[] = useMemo(() => {
@@ -882,7 +920,7 @@ function ZenovaMartApp() {
       {viewMode === 'contact' ? (
         <Suspense
           fallback={
-            <div className="min-h-[60vh] flex items-center justify-center text-sm font-semibold text-neutral-500">
+            <div className="min-h-[60vh] flex items-center justify-center text-sm font-semibold text-neutral-600">
               Loading Support Page...
             </div>
           }
@@ -901,7 +939,7 @@ function ZenovaMartApp() {
         <main className="flex-1">
           <Suspense
             fallback={
-              <div className="min-h-[60vh] flex items-center justify-center text-sm font-semibold text-neutral-500">
+              <div className="min-h-[60vh] flex items-center justify-center text-sm font-semibold text-neutral-600">
                 Loading Product Details...
               </div>
             }
@@ -1011,7 +1049,7 @@ function ZenovaMartApp() {
                             <source srcSet="/assets/hero-banner-studio.webp" type="image/webp" />
                             <img
                               src="/assets/hero-banner-studio.jpg"
-                              alt={storeConfig.heroHeadline || 'Zenova Mart Studio Deals'}
+                              alt="Featured home essentials, smart electronics, and everyday deals showcase"
                               width={684}
                               height={334}
                               loading="eager"
@@ -1024,7 +1062,7 @@ function ZenovaMartApp() {
                         ) : (
                           <img
                             src={storeConfig.heroBannerImage.trim()}
-                            alt={storeConfig.heroHeadline || 'Zenova Mart Studio Deals'}
+                            alt="Featured home essentials, smart electronics, and everyday deals showcase"
                             width={684}
                             height={334}
                             loading="eager"
@@ -1668,17 +1706,20 @@ function ZenovaMartApp() {
                 </button>
               </div>
             ) : (
-              <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-2.5 sm:gap-3.5">
-                {displayedProducts.map((product, idx) => (
-                  <ProductCard
-                    key={product.id}
-                    product={product}
-                    priority={idx < 5}
-                    onSelect={handleSelectProduct}
-                    onAddToCart={(p) => handleAddToCart(p, 1)}
-                  />
-                ))}
-              </div>
+              <>
+                <h2 className="sr-only">Featured Cash on Delivery Products</h2>
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-2.5 sm:gap-3.5">
+                  {displayedProducts.map((product, idx) => (
+                    <ProductCard
+                      key={product.id}
+                      product={product}
+                      priority={idx < 2}
+                      onSelect={handleSelectProduct}
+                      onAddToCart={(p) => handleAddToCart(p, 1)}
+                    />
+                  ))}
+                </div>
+              </>
             )}
 
             {/* Centered Orange Pill "View more" matching Video 00:38 */}
@@ -1824,7 +1865,7 @@ function ZenovaMartApp() {
             {safeLogoSrc(storeConfig.logoUrl) && (
               <img
                 src={safeLogoSrc(storeConfig.logoUrl) || ''}
-                alt={storeConfig.brandName}
+                alt={`${storeConfig.brandName} store badge`}
                 width={150}
                 height={36}
                 loading="lazy"
@@ -1834,12 +1875,12 @@ function ZenovaMartApp() {
               />
             )}
             <p className="font-bold text-white text-sm">Company info</p>
-            <ul className="space-y-1.5 text-neutral-400">
+            <ul className="space-y-1 text-neutral-400">
               <li>
                 <button
                   type="button"
                   onClick={() => openContactView('about')}
-                  className="hover:text-white cursor-pointer"
+                  className="min-h-[38px] py-1.5 inline-flex items-center text-left hover:text-white cursor-pointer"
                 >
                   About Zenova Mart Pakistan
                 </button>
@@ -1848,7 +1889,7 @@ function ZenovaMartApp() {
                 <button
                   type="button"
                   onClick={() => openContactView('contact')}
-                  className="hover:text-white cursor-pointer"
+                  className="min-h-[38px] py-1.5 inline-flex items-center text-left hover:text-white cursor-pointer"
                 >
                   Contact Us & Support Center
                 </button>
@@ -1857,12 +1898,12 @@ function ZenovaMartApp() {
                 <button
                   type="button"
                   onClick={() => openContactView('shipping')}
-                  className="hover:text-white cursor-pointer"
+                  className="min-h-[38px] py-1.5 inline-flex items-center text-left hover:text-white cursor-pointer"
                 >
                   Cash on Delivery Nationwide
                 </button>
               </li>
-              <li>Courier Partners: PostEx · Speedaf · TCS</li>
+              <li className="py-1.5">Courier Partners: PostEx · Speedaf · TCS</li>
             </ul>
           </div>
 
@@ -1871,12 +1912,12 @@ function ZenovaMartApp() {
             <p className="text-neutral-400" dir="rtl">
               آرڈر یا کسی بھی شکایت / مسئلے کے لیے ان دونوں واٹس ایپ نمبرز پر رابطہ کریں:
             </p>
-            <div className="space-y-1.5 pt-1">
+            <div className="space-y-1 pt-1">
               <a
                 href={buildWhatsAppSupportUrl(primaryWaIntl)}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="flex items-center gap-2 text-emerald-400 hover:text-emerald-300 font-mono-num font-semibold"
+                className="min-h-[38px] py-1.5 flex items-center gap-2 text-emerald-400 hover:text-emerald-300 font-mono-num font-semibold"
               >
                 <WhatsAppIcon className="w-4 h-4 text-[#25D366]" />
                 WhatsApp Order & Support: {primaryWaDisplay}
@@ -1885,7 +1926,7 @@ function ZenovaMartApp() {
                 href={buildWhatsAppSupportUrl(secondaryWaIntl)}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="flex items-center gap-2 text-emerald-400 hover:text-emerald-300 font-mono-num font-semibold"
+                className="min-h-[38px] py-1.5 flex items-center gap-2 text-emerald-400 hover:text-emerald-300 font-mono-num font-semibold"
               >
                 <WhatsAppIcon className="w-4 h-4 text-[#25D366]" />
                 WhatsApp Support & Complaints: {secondaryWaDisplay}
@@ -1895,14 +1936,14 @@ function ZenovaMartApp() {
               <button
                 type="button"
                 onClick={() => openContactView('contact')}
-                className="text-white underline hover:text-[#FB7701] cursor-pointer font-semibold"
+                className="min-h-[38px] py-1.5 inline-flex items-center text-white underline hover:text-orange-300 cursor-pointer font-semibold"
               >
                 Open Contact Us Page
               </button>
               <button
                 type="button"
                 onClick={() => setSupportOpen(true)}
-                className="text-neutral-300 underline hover:text-[#FB7701] cursor-pointer"
+                className="min-h-[38px] py-1.5 inline-flex items-center text-neutral-300 underline hover:text-orange-300 cursor-pointer"
               >
                 Quick Complaint Form
               </button>
@@ -1911,14 +1952,14 @@ function ZenovaMartApp() {
 
           <div className="space-y-2.5">
             <p className="font-bold text-white text-sm">Help & Purchase Protection</p>
-            <ul className="space-y-1.5 text-neutral-400">
+            <ul className="space-y-1 text-neutral-400">
               <li>
                 <button
                   type="button"
                   onClick={() => openContactView('shipping')}
-                  className="flex items-center gap-2 hover:text-white cursor-pointer"
+                  className="min-h-[38px] py-1.5 flex items-center gap-2 text-left hover:text-white cursor-pointer"
                 >
-                  <Truck className="w-3.5 h-3.5 text-[#FB7701]" />
+                  <Truck className="w-3.5 h-3.5 text-orange-400 shrink-0" />
                   {effectiveShippingBarTitle}
                 </button>
               </li>
@@ -1926,9 +1967,9 @@ function ZenovaMartApp() {
                 <button
                   type="button"
                   onClick={() => openContactView('returns')}
-                  className="flex items-center gap-2 hover:text-white cursor-pointer"
+                  className="min-h-[38px] py-1.5 flex items-center gap-2 text-left hover:text-white cursor-pointer"
                 >
-                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-400" />
+                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
                   90-day Return & Refund policy
                 </button>
               </li>
@@ -1936,7 +1977,7 @@ function ZenovaMartApp() {
                 <button
                   type="button"
                   onClick={() => openContactView('contact')}
-                  className="hover:text-white cursor-pointer"
+                  className="min-h-[38px] py-1.5 inline-flex items-center text-left hover:text-white cursor-pointer"
                 >
                   {storeConfig.priceAdjustLabel} within 30 days
                 </button>
@@ -1945,7 +1986,7 @@ function ZenovaMartApp() {
                 <button
                   type="button"
                   onClick={() => setAccountOpen(true)}
-                  className="hover:text-white cursor-pointer"
+                  className="min-h-[38px] py-1.5 inline-flex items-center text-left hover:text-white cursor-pointer"
                 >
                   Track Your COD Order
                 </button>

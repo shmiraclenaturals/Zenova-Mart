@@ -256,13 +256,13 @@ export const Header: React.FC<HeaderProps> = ({
           type="button"
           onClick={handleLogoGoHome}
           title="Return to Zenova Mart Homepage"
-          aria-label={`${storeConfig.brandName} Home`}
+          aria-label={!logoSrc && !configResolved ? `${storeConfig.brandName} Home` : undefined}
           className="flex items-center gap-2 shrink-0 cursor-pointer group min-h-[44px]"
         >
           {logoSrc ? (
             <img
               src={logoSrc}
-              alt={storeConfig.brandName}
+              alt={`${storeConfig.brandName} Home`}
               width={132}
               height={40}
               loading="eager"
@@ -511,7 +511,7 @@ export const Header: React.FC<HeaderProps> = ({
         </div>
 
         {/* Right Utility Icons matching Video */}
-        <div className="flex items-center gap-1 sm:gap-3 shrink-0">
+        <div className="flex items-center gap-2 sm:gap-3 shrink-0">
           <button
             type="button"
             onClick={onOpenAccount}
@@ -548,7 +548,7 @@ export const Header: React.FC<HeaderProps> = ({
                   className="w-full text-left px-3 py-2.5 rounded-lg hover:bg-neutral-50 text-xs font-semibold text-neutral-900 flex items-center justify-between cursor-pointer"
                 >
                   <span>Contact Us & Help Center</span>
-                  <ChevronRight className="w-3.5 h-3.5 text-neutral-400" />
+                  <ChevronRight className="w-3.5 h-3.5 text-neutral-500" />
                 </button>
                 <button
                   type="button"
@@ -559,7 +559,7 @@ export const Header: React.FC<HeaderProps> = ({
                   className="w-full text-left px-3 py-2 rounded-lg hover:bg-neutral-50 text-xs font-medium text-neutral-700 flex items-center justify-between cursor-pointer"
                 >
                   <span>Quick Complaint Popup</span>
-                  <ChevronRight className="w-3.5 h-3.5 text-neutral-400" />
+                  <ChevronRight className="w-3.5 h-3.5 text-neutral-500" />
                 </button>
                 <a
                   href={buildWhatsAppSupportUrl(primaryWaIntl, 'Customer Support')}
@@ -570,7 +570,7 @@ export const Header: React.FC<HeaderProps> = ({
                   <span className="font-medium font-mono-num">
                     WA 1: {primaryWaDisplay}
                   </span>
-                  <WhatsAppIcon className="w-4 h-4 text-[#25D366]" />
+                  <WhatsAppIcon className="w-4 h-4 text-[#15803D]" />
                 </a>
                 <a
                   href={buildWhatsAppSupportUrl(
@@ -584,7 +584,7 @@ export const Header: React.FC<HeaderProps> = ({
                   <span className="font-medium font-mono-num">
                     WA 2: {secondaryWaDisplay}
                   </span>
-                  <WhatsAppIcon className="w-4 h-4 text-[#25D366]" />
+                  <WhatsAppIcon className="w-4 h-4 text-[#15803D]" />
                 </a>
                 <button
                   type="button"
@@ -643,7 +643,7 @@ export const Header: React.FC<HeaderProps> = ({
             type="button"
             onClick={onOpenCart}
             aria-label="Open shopping cart"
-            className="relative inline-flex items-center justify-center gap-1 min-w-[44px] min-h-[44px] sm:min-w-0 sm:min-h-0 px-2 sm:px-2.5 sm:py-2 rounded-full hover:bg-neutral-100 text-neutral-900 transition-colors cursor-pointer"
+            className="relative inline-flex items-center justify-center gap-1 min-w-[44px] min-h-[44px] px-2 sm:px-2.5 sm:py-2 rounded-full hover:bg-neutral-100 text-neutral-900 transition-colors cursor-pointer"
           >
             <ShoppingCart className="w-5 h-5" />
             {cartCount > 0 && (
@@ -700,7 +700,7 @@ export const Header: React.FC<HeaderProps> = ({
             <div className="flex-1 overflow-y-auto p-4 space-y-5">
               {/* Quick Discover Feeds */}
               <div className="space-y-2">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-neutral-500">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-neutral-600">
                   Featured Feeds
                 </p>
                 <div className="grid grid-cols-2 gap-2">
@@ -723,12 +723,12 @@ export const Header: React.FC<HeaderProps> = ({
                         className={`min-h-[44px] px-3 py-2 rounded-xl border text-xs font-semibold flex items-center gap-2 transition-colors cursor-pointer ${
                           isActive
                             ? 'bg-[#111111] text-white border-[#111111]'
-                            : 'bg-neutral-50 text-neutral-800 border-neutral-200 hover:border-[#FB7701]'
+                            : 'bg-neutral-50 text-neutral-800 border-neutral-200 hover:border-[#C94500]'
                         }`}
                       >
                         <Icon
                           className={`w-4 h-4 shrink-0 ${
-                            isActive ? 'text-[#FB7701]' : 'text-[#FB7701]'
+                            isActive ? 'text-[#FDE047]' : 'text-[#C2410C]'
                           }`}
                         />
                         <span className="truncate">{tab.label}</span>
@@ -741,7 +741,7 @@ export const Header: React.FC<HeaderProps> = ({
               {/* All Categories + Expandable Subcategory Grid */}
               <div className="space-y-2">
                 <div className="flex items-center justify-between">
-                  <p className="text-[11px] font-bold uppercase tracking-wider text-neutral-500">
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-neutral-600">
                     All Categories ({categories.length})
                   </p>
                   <button
@@ -791,13 +791,13 @@ export const Header: React.FC<HeaderProps> = ({
                             />
                             <div className="min-w-0 flex-1">
                               <p className="text-xs font-semibold truncate">{cat.name}</p>
-                              <p className="text-[10px] text-neutral-500">
+                              <p className="text-[10px] text-neutral-600">
                                 {cat.subcategories.length} subcategories
                               </p>
                             </div>
                             <ChevronDown
-                              className={`w-4 h-4 text-neutral-500 shrink-0 transition-transform ${
-                                isExpanded ? 'rotate-180 text-[#FB7701]' : ''
+                              className={`w-4 h-4 text-neutral-600 shrink-0 transition-transform ${
+                                isExpanded ? 'rotate-180 text-[#C2410C]' : ''
                               }`}
                             />
                           </button>
@@ -811,7 +811,7 @@ export const Header: React.FC<HeaderProps> = ({
                                 onSelectCategory(cat.name);
                                 setMobileMenuOpen(false);
                               }}
-                              className="w-full min-h-[40px] px-3 py-2 rounded-lg bg-[#C94500] hover:bg-[#B43C00] text-white text-xs font-bold flex items-center justify-between cursor-pointer"
+                              className="w-full min-h-[44px] px-3 py-2 rounded-lg bg-[#C94500] hover:bg-[#B43C00] text-white text-xs font-bold flex items-center justify-between cursor-pointer"
                             >
                               <span>Shop All {cat.name}</span>
                               <ChevronRight className="w-4 h-4" />
@@ -832,7 +832,7 @@ export const Header: React.FC<HeaderProps> = ({
                                         onSelectCategory(cat.name, sub.name);
                                         setMobileMenuOpen(false);
                                       }}
-                                      className="flex flex-col items-center text-center gap-1.5 p-1.5 rounded-lg bg-white border border-neutral-200 hover:border-[#FB7701] cursor-pointer"
+                                      className="flex flex-col items-center text-center gap-1.5 p-1.5 rounded-lg bg-white border border-neutral-200 hover:border-[#C94500] cursor-pointer"
                                     >
                                       <div className="w-12 h-12 rounded-full overflow-hidden border border-neutral-200 bg-[#F6F6F6] flex items-center justify-center">
                                         <img
@@ -865,7 +865,7 @@ export const Header: React.FC<HeaderProps> = ({
 
               {/* Account, Support & Language Shortcuts */}
               <div className="space-y-2">
-                <p className="text-[11px] font-bold uppercase tracking-wider text-neutral-500">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-neutral-600">
                   Account & Help Center
                 </p>
                 <div className="grid grid-cols-1 gap-2">
@@ -878,10 +878,10 @@ export const Header: React.FC<HeaderProps> = ({
                     className="min-h-[44px] px-3.5 py-2.5 rounded-xl border border-neutral-200 bg-white hover:border-neutral-900 text-xs font-semibold text-neutral-800 flex items-center justify-between cursor-pointer"
                   >
                     <span className="flex items-center gap-2">
-                      <User className="w-4 h-4 text-[#FB7701]" />
+                      <User className="w-4 h-4 text-[#C2410C]" />
                       {userEmail ? `My Orders (${userEmail})` : 'Orders & Account'}
                     </span>
-                    <ChevronRight className="w-4 h-4 text-neutral-400" />
+                    <ChevronRight className="w-4 h-4 text-neutral-500" />
                   </button>
                   <button
                     type="button"
@@ -892,10 +892,10 @@ export const Header: React.FC<HeaderProps> = ({
                     className="min-h-[44px] px-3.5 py-2.5 rounded-xl border border-neutral-200 bg-white hover:border-neutral-900 text-xs font-semibold text-neutral-800 flex items-center justify-between cursor-pointer"
                   >
                     <span className="flex items-center gap-2">
-                      <Headphones className="w-4 h-4 text-[#FB7701]" />
+                      <Headphones className="w-4 h-4 text-[#C2410C]" />
                       Contact Us & Help Center
                     </span>
-                    <ChevronRight className="w-4 h-4 text-neutral-400" />
+                    <ChevronRight className="w-4 h-4 text-neutral-500" />
                   </button>
                   <button
                     type="button"
@@ -906,10 +906,10 @@ export const Header: React.FC<HeaderProps> = ({
                     className="min-h-[44px] px-3.5 py-2.5 rounded-xl border border-neutral-200 bg-white hover:border-neutral-900 text-xs font-semibold text-neutral-800 flex items-center justify-between cursor-pointer"
                   >
                     <span className="flex items-center gap-2">
-                      <ShieldCheck className="w-4 h-4 text-emerald-600" />
+                      <ShieldCheck className="w-4 h-4 text-emerald-700" />
                       Submit Complaint / Ticket
                     </span>
-                    <ChevronRight className="w-4 h-4 text-neutral-400" />
+                    <ChevronRight className="w-4 h-4 text-neutral-500" />
                   </button>
                 </div>
               </div>
@@ -931,7 +931,7 @@ export const Header: React.FC<HeaderProps> = ({
                   href={buildWhatsAppSupportUrl(primaryWaIntl)}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="min-h-[42px] px-2.5 py-2 rounded-xl bg-[#25D366] hover:bg-[#1EBE5D] text-white text-[11px] font-bold font-mono-num flex items-center justify-center gap-1.5 shadow-2xs"
+                  className="min-h-[44px] px-2.5 py-2 rounded-xl bg-[#15803D] hover:bg-[#166534] text-white text-[11px] font-bold font-mono-num flex items-center justify-center gap-1.5 shadow-2xs"
                 >
                   <WhatsAppIcon className="w-4 h-4 shrink-0 text-white" />
                   {primaryWaDisplay}
