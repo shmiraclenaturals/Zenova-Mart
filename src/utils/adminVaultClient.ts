@@ -16,7 +16,15 @@ export async function safeApiJson<T>(
   init?: RequestInit
 ): Promise<SafeApiResult<T>> {
   try {
-    const res = await fetch(url, init);
+    const headers = new Headers(init?.headers || {});
+    if (!headers.has('X-Requested-With')) {
+      headers.set('X-Requested-With', 'XMLHttpRequest');
+    }
+    const res = await fetch(url, {
+      ...init,
+      headers,
+      credentials: 'same-origin',
+    });
     const contentType = (res.headers.get('content-type') || '').toLowerCase();
     const rawText = await res.text();
     const trimmed = rawText.trimStart();
@@ -80,6 +88,8 @@ function timingSafeEqualBytes(a: Uint8Array, b: Uint8Array): boolean {
   return diff === 0;
 }
 
+const PBKDF2_V2_ITERATIONS = 600000;
+
 export async function hashPasswordPbkdf2(password: string): Promise<string> {
   const saltBytes = crypto.getRandomValues(new Uint8Array(16));
   const saltHex = bytesToHex(saltBytes);
@@ -95,20 +105,21 @@ export async function hashPasswordPbkdf2(password: string): Promise<string> {
     {
       name: 'PBKDF2',
       salt: enc.encode(saltHex),
-      iterations: 100000,
+      iterations: PBKDF2_V2_ITERATIONS,
       hash: 'SHA-256',
     },
     keyMaterial,
     256
   );
   const derivedHex = bytesToHex(new Uint8Array(derivedBits));
-  return `pbkdf2$${saltHex}$${derivedHex}`;
+  return `pbkdf2v2$${saltHex}$${derivedHex}`;
 }
 
 async function verifyPbkdf2Password(
   password: string,
   saltHex: string,
-  expectedHexHash: string
+  expectedHexHash: string,
+  iterations: number
 ): Promise<boolean> {
   const expectedBytes = hexToBytes(expectedHexHash);
   if (!expectedBytes) return false;
@@ -124,7 +135,7 @@ async function verifyPbkdf2Password(
     {
       name: 'PBKDF2',
       salt: enc.encode(saltHex),
-      iterations: 100000,
+      iterations,
       hash: 'SHA-256',
     },
     keyMaterial,
@@ -140,14 +151,22 @@ async function verifyStoredHashOffline(
   const parts = storedHash.split('$');
   if (parts.length !== 3) return { valid: false };
   const [alg, salt, hexHash] = parts;
+  if (alg === 'pbkdf2v2') {
+    const valid = await verifyPbkdf2Password(password, salt, hexHash, PBKDF2_V2_ITERATIONS);
+    return { valid };
+  }
   if (alg === 'pbkdf2') {
-    const valid = await verifyPbkdf2Password(password, salt, hexHash);
+    const valid = await verifyPbkdf2Password(password, salt, hexHash, 100000);
     return { valid };
   }
   if (alg === 'scrypt') {
     return { valid: false, unsupportedAlg: true };
   }
   return { valid: false };
+}
+
+export async function logoutAdminVaultSession(): Promise<void> {
+  await safeApiJson('/api/admin-lock/logout', { method: 'POST' });
 }
 
 function createClientVaultToken(uid: string): string {

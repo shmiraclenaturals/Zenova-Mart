@@ -1,0 +1,29 @@
+# Zenova Mart
+
+> Pakistan's trusted online storefront for everyday homeware, smart gadgets, kitchen essentials, fashion, bedding, and lightning deals with nationwide Cash on Delivery (COD).
+
+Zenova Mart operates online at https://zenovamart.indevs.in/ (and https://zenova-mart.alijang6629.workers.dev/) with curated household products, multi-color variant galleries, verified customer reviews, and direct Cash on Delivery ordering across Pakistan.
+
+## Store Highlights
+
+- **Primary URL**: https://zenovamart.indevs.in/
+- **Fallback URL**: https://zenova-mart.alijang6629.workers.dev/
+- **Payment Method**: Cash on Delivery (COD) nationwide across Pakistan
+- **Currency**: PKR (Pakistani Rupee)
+- **Languages**: English, Urdu
+
+## Main Product Categories
+
+- Home Essentials & Hardware Tools
+- Kitchen & Household Appliances
+- Bedding, Curtains & Home Linen
+- Smart Gadgets & Mobile Accessories
+- Fashion, Apparel & Travel Bags
+- Beauty, Personal Care & Kids Accessories
+- Books, Stationery & Sports Fitness
+
+## Customer Support & Ordering
+
+- **Primary WhatsApp Orders & Support**: +92 336 7887262
+- **Secondary WhatsApp Support**: +92 321 4883442
+- **Sitemap**: https://zenovamart.indevs.in/sitemap.xml

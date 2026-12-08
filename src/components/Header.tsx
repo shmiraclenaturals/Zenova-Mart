@@ -194,7 +194,7 @@ export const Header: React.FC<HeaderProps> = ({
                   <p className="text-[11px] font-bold text-[#FDE047] whitespace-nowrap">
                     {storeConfig.returnsBarTitle}
                   </p>
-                  <p className="text-[10px] text-neutral-300 whitespace-nowrap">Up to 90 days</p>
+                  <p className="text-[10px] text-neutral-300 whitespace-nowrap">Up to 7 days</p>
                 </div>
               </div>
 

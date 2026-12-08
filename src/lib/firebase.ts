@@ -58,7 +58,18 @@ export function handleFirestoreError(
     operationType,
     path,
   };
-  console.error('Firestore Error:', JSON.stringify(errInfo));
+  if (import.meta.env.DEV) {
+    console.error('Firestore Error:', JSON.stringify(errInfo));
+  } else {
+    console.error(
+      'Firestore Error:',
+      JSON.stringify({
+        operationType,
+        path,
+        error: rawMessage.slice(0, 160),
+      })
+    );
+  }
 
   const lower = rawMessage.toLowerCase();
   let friendly = rawMessage;

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   ArrowLeft,
   BadgePercent,
@@ -18,6 +18,13 @@ import {
 } from 'lucide-react';
 import { createSupportTicket } from '../services/firestoreService';
 import { DEFAULT_STORE_CONFIG, StoreConfig } from '../types';
+import { trackLead } from '../utils/analytics';
+import {
+  checkClientRateLimit,
+  createMathChallenge,
+  isValidPhoneInput,
+  recordClientSubmission,
+} from '../utils/antiSpam';
 import {
   buildWhatsAppSupportUrl,
   formatPkr,
@@ -59,8 +66,8 @@ const buildHelpFaqs = (storeConfig: StoreConfig) => {
     },
     {
       id: 'returns',
-      q: 'What is Zenova Mart’s 90-Day Free Return & Refund Policy?',
-      a: 'If an item arrives damaged, defective, or different from what you ordered, you can request a free return or replacement within 90 days of delivery. Contact us on WhatsApp (0336-7887262 or 0321-4883442) with your Order Code (#ZM-...) and unboxing photo.',
+      q: 'What is Zenova Mart’s 7-Day Free Return & Refund Policy?',
+      a: 'If an item arrives damaged, defective, or different from what you ordered, you can request a free return or replacement within 7 days of delivery. Contact us on WhatsApp (0336-7887262 or 0321-4883442) with your Order Code (#ZM-...) and unboxing photo.',
     },
     {
       id: 'price',
@@ -99,9 +106,13 @@ export const ContactPage: React.FC<ContactPageProps> = ({
   const [orderCodeRef, setOrderCodeRef] = useState('');
   const [subject, setSubject] = useState('Order Status / Tracking');
   const [message, setMessage] = useState('');
+  const [honeypot, setHoneypot] = useState('');
+  const [captcha, setCaptcha] = useState(() => createMathChallenge());
+  const [captchaInput, setCaptchaInput] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [ticketCode, setTicketCode] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+  const mountedAtRef = useRef<number>(Date.now());
   const [copiedPhone, setCopiedPhone] = useState<string | null>(null);
   const [openFaq, setOpenFaq] = useState<string>(
     initialSection === 'returns'
@@ -125,6 +136,15 @@ export const ContactPage: React.FC<ContactPageProps> = ({
     e.preventDefault();
     setErrorMsg('');
 
+    if (honeypot.trim().length > 0) {
+      setErrorMsg('Submission blocked by anti-spam check.');
+      return;
+    }
+    if (Date.now() - mountedAtRef.current < 1500) {
+      setErrorMsg('Please review your message briefly before submitting.');
+      return;
+    }
+
     const cleanName = customerName.trim();
     const cleanPhone = phone.trim();
     const cleanMsg = orderCodeRef.trim()
@@ -135,12 +155,24 @@ export const ContactPage: React.FC<ContactPageProps> = ({
       setErrorMsg('Please enter your full name (at least 2 characters).');
       return;
     }
-    if (cleanPhone.length < 7) {
+    if (!isValidPhoneInput(cleanPhone)) {
       setErrorMsg('Please enter a valid mobile / WhatsApp number.');
       return;
     }
     if (cleanMsg.length < 5) {
       setErrorMsg('Please enter details about your inquiry or complaint.');
+      return;
+    }
+    if (Number(captchaInput.trim()) !== captcha.answer) {
+      setErrorMsg('Incorrect verification answer. Please solve the quick math check.');
+      setCaptcha(createMathChallenge());
+      setCaptchaInput('');
+      return;
+    }
+
+    const rl = checkClientRateLimit('support_form', 3, 10 * 60_000, 20_000);
+    if (!rl.allowed) {
+      setErrorMsg(rl.reason || 'Too many requests. Please try again shortly.');
       return;
     }
 
@@ -152,11 +184,15 @@ export const ContactPage: React.FC<ContactPageProps> = ({
         subject: subject.slice(0, 140),
         message: cleanMsg.slice(0, 1200),
       });
+      recordClientSubmission('support_form');
+      trackLead('contact_form', subject);
       setTicketCode(code);
       setCustomerName('');
       setPhone('');
       setOrderCodeRef('');
       setMessage('');
+      setCaptcha(createMathChallenge());
+      setCaptchaInput('');
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to send message right now.');
     } finally {
@@ -228,7 +264,7 @@ export const ContactPage: React.FC<ContactPageProps> = ({
               className="p-4 rounded-xl bg-white/15 hover:bg-white/25 border border-white/25 text-left transition-colors cursor-pointer"
             >
               <RotateCcw className="w-5 h-5 mb-2 text-white" />
-              <p className="text-xs font-bold text-white">90-Day Returns</p>
+              <p className="text-xs font-bold text-white">7-Day Returns</p>
               <p className="text-[11px] text-orange-100 mt-0.5">Free return & refund help</p>
             </button>
             <button
@@ -424,6 +460,16 @@ export const ContactPage: React.FC<ContactPageProps> = ({
               </div>
             ) : (
               <form onSubmit={handleSubmit} className="space-y-3.5">
+                <input
+                  type="text"
+                  name="companyWebsite"
+                  value={honeypot}
+                  onChange={(e) => setHoneypot(e.target.value)}
+                  tabIndex={-1}
+                  autoComplete="off"
+                  aria-hidden="true"
+                  className="hidden"
+                />
                 {errorMsg && (
                   <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg p-2.5">
                     {errorMsg}
@@ -504,10 +550,26 @@ export const ContactPage: React.FC<ContactPageProps> = ({
                   />
                 </div>
 
+                <div className="flex items-center justify-between gap-3 p-3 rounded-lg bg-neutral-50 border border-neutral-200">
+                  <label className="text-xs font-semibold text-neutral-800 flex items-center gap-1.5">
+                    <ShieldCheck className="w-4 h-4 text-emerald-700 shrink-0" />
+                    <span>Human verification: <strong className="font-mono-num">{captcha.prompt}</strong></span>
+                  </label>
+                  <input
+                    type="number"
+                    inputMode="numeric"
+                    required
+                    value={captchaInput}
+                    onChange={(e) => setCaptchaInput(e.target.value)}
+                    placeholder="Answer"
+                    className="w-24 px-2.5 py-1.5 rounded-lg border border-neutral-300 bg-white text-xs font-mono-num text-center focus:outline-none focus:border-[#FB7701]"
+                  />
+                </div>
+
                 <button
                   type="submit"
                   disabled={submitting}
-                  className="w-full py-3 rounded-full bg-[#FB7701] hover:bg-[#e56a00] text-white text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                  className="w-full py-3 min-h-[44px] rounded-full bg-[#C94500] hover:bg-[#B43C00] text-white text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors cursor-pointer"
                 >
                   <Send className="w-4 h-4" />
                   {submitting ? 'Submitting Ticket...' : 'Submit to Customer Support'}
@@ -587,7 +649,7 @@ export const ContactPage: React.FC<ContactPageProps> = ({
               </div>
               <div className="space-y-1">
                 <RotateCcw className="w-4 h-4 text-emerald-600" />
-                <p className="font-bold text-neutral-900">90-Day Returns</p>
+                <p className="font-bold text-neutral-900">7-Day Returns</p>
                 <p className="text-neutral-600">Easy replacement or refund on damaged items.</p>
               </div>
               <div className="space-y-1">

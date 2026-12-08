@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useState } from 'react';
 import { signInWithPopup, signOut, User } from 'firebase/auth';
 import {
   Activity,
+  AlertTriangle,
   ArrowLeft,
   BarChart3,
   Check,
@@ -9,6 +10,7 @@ import {
   Clock,
   Copy,
   Database,
+  Download,
   Edit3,
   Eye,
   EyeOff,
@@ -52,9 +54,12 @@ import {
   addOrUpdateSubcategoryImage,
   createCategoryRecord,
   createProduct,
+  exportStoreBackup,
+  parseAndValidateBackupFile,
   removeCategoryRecord,
   removeProduct,
   removeTeamMember,
+  restoreStoreBackup,
   saveStoreConfig,
   seedDefaultCategories,
   seedStarterCatalog,
@@ -70,6 +75,8 @@ import {
   updateSupportTicketStatus,
   updateTeamMemberRoleOrStatus,
   uploadCategoryCoverImageAndLock,
+  ZenovaBackupPayload,
+  ZenovaRestoreResult,
 } from '../services/firestoreService';
 import {
   ADMIN_EMAIL,
@@ -94,6 +101,7 @@ import {
   changeAdminVaultPassword,
   exchangeAdminPreAuth,
   fetchAdminLockStatus,
+  logoutAdminVaultSession,
   notifyRemoveTeamMemberCache,
   setupInitialAdminLock,
   upsertTeamMemberCredentials,
@@ -137,9 +145,11 @@ type AdminTab =
   | 'inventory'
   | 'categories'
   | 'storefront'
+  | 'seo'
   | 'orders'
   | 'complaints'
-  | 'team';
+  | 'team'
+  | 'backup';
 
 const STOCK_STATUS_OPTIONS: Array<{ value: StockStatus; label: string }> = [
   { value: 'in_stock', label: 'In Stock' },
@@ -257,6 +267,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [savingCms, setSavingCms] = useState(false);
   const [uploadingHeroImg, setUploadingHeroImg] = useState(false);
   const [uploadingLogo, setUploadingLogo] = useState(false);
+  const [uploadingOgImage, setUploadingOgImage] = useState(false);
   const [heroPickerSearch, setHeroPickerSearch] = useState('');
   const [flashPickerSearch, setFlashPickerSearch] = useState('');
   const [cmsError, setCmsError] = useState('');
@@ -305,6 +316,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     preAuthToken?: string;
     role?: string;
   } | null>(null);
+  const [failedLoginCount, setFailedLoginCount] = useState(0);
+  const [loginCooldownUntil, setLoginCooldownUntil] = useState(0);
   const [copiedInvPid, setCopiedInvPid] = useState<string | null>(null);
 
   // Team & Password Settings State
@@ -418,9 +431,142 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     user?.email && user.email.toLowerCase() === ADMIN_EMAIL.toLowerCase()
   );
 
+  // Backup & Restore State
+  const [backupIncludeSeed, setBackupIncludeSeed] = useState(true);
+  const [backupIncludeReviews, setBackupIncludeReviews] = useState(true);
+  const [backupIncludeOrders, setBackupIncludeOrders] = useState(true);
+  const [exportingBackup, setExportingBackup] = useState(false);
+  const [lastBackupMeta, setLastBackupMeta] = useState<{
+    filename: string;
+    sizeKb: number;
+    exportedAt: string;
+    productsCount: number;
+    categoriesCount: number;
+  } | null>(null);
+  const [uploadedBackupName, setUploadedBackupName] = useState('');
+  const [parsedBackup, setParsedBackup] = useState<ZenovaBackupPayload | null>(null);
+  const [backupParseError, setBackupParseError] = useState('');
+  const [restoreConfigOpt, setRestoreConfigOpt] = useState(true);
+  const [restoreCategoriesOpt, setRestoreCategoriesOpt] = useState(true);
+  const [restoreProductsOpt, setRestoreProductsOpt] = useState(true);
+  const [restoreReviewsOpt, setRestoreReviewsOpt] = useState(true);
+  const [restoreReplaceMode, setRestoreReplaceMode] = useState(false);
+  const [restoreConfirmed, setRestoreConfirmed] = useState(false);
+  const [restoringBackup, setRestoringBackup] = useState(false);
+  const [restoreProgressMsg, setRestoreProgressMsg] = useState('');
+  const [restoreError, setRestoreError] = useState('');
+  const [restoreResult, setRestoreResult] = useState<ZenovaRestoreResult | null>(null);
+
   const showToast = (msg: string) => {
     setToast(msg);
     setTimeout(() => setToast(''), 3400);
+  };
+
+  const handleDownloadWebsiteBackup = async () => {
+    setExportingBackup(true);
+    setBackupParseError('');
+    try {
+      const payload = await exportStoreBackup({
+        includeSeedDefaults: backupIncludeSeed,
+        includeReviews: backupIncludeReviews,
+        includeOrdersAndTickets: isOwnerAdmin && backupIncludeOrders,
+      });
+      const jsonString = JSON.stringify(payload, null, 2);
+      const blob = new Blob([jsonString], { type: 'application/json;charset=utf-8' });
+      const now = new Date();
+      const pad = (n: number) => String(n).padStart(2, '0');
+      const stamp = `${now.getFullYear()}-${pad(now.getMonth() + 1)}-${pad(
+        now.getDate()
+      )}-${pad(now.getHours())}${pad(now.getMinutes())}`;
+      const filename = `zenova-mart-backup-${stamp}.json`;
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = filename;
+      document.body.appendChild(link);
+      link.click();
+      document.body.removeChild(link);
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+
+      setLastBackupMeta({
+        filename,
+        sizeKb: Math.max(1, Math.round(blob.size / 1024)),
+        exportedAt: payload.exportedAt,
+        productsCount: payload.products.length,
+        categoriesCount: payload.categories.length,
+      });
+      showToast('Full website backup downloaded!');
+    } catch (err) {
+      setRestoreError(
+        err instanceof Error ? err.message : 'Failed to generate website backup.'
+      );
+    } finally {
+      setExportingBackup(false);
+    }
+  };
+
+  const handleSelectBackupFile = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+
+    setBackupParseError('');
+    setRestoreError('');
+    setRestoreResult(null);
+    setRestoreConfirmed(false);
+    setUploadedBackupName(file.name);
+
+    try {
+      if (file.size > 20 * 1024 * 1024) {
+        throw new Error('Backup file is larger than 20 MB.');
+      }
+      const text = await file.text();
+      const validated = parseAndValidateBackupFile(text);
+      setParsedBackup(validated);
+      showToast('Backup file verified and ready to restore.');
+    } catch (err) {
+      setParsedBackup(null);
+      setBackupParseError(
+        err instanceof Error ? err.message : 'Could not parse backup JSON file.'
+      );
+    }
+  };
+
+  const handleRunRestoreBackup = async () => {
+    if (!parsedBackup) return;
+    if (!restoreConfigOpt && !restoreCategoriesOpt && !restoreProductsOpt && !restoreReviewsOpt) {
+      setRestoreError('Please select at least one section to restore.');
+      return;
+    }
+    if (!restoreConfirmed) {
+      setRestoreError('Please check the confirmation box before restoring.');
+      return;
+    }
+
+    setRestoringBackup(true);
+    setRestoreError('');
+    setRestoreResult(null);
+    setRestoreProgressMsg('Starting backup restore...');
+
+    try {
+      const result = await restoreStoreBackup(parsedBackup, {
+        restoreConfig: restoreConfigOpt,
+        restoreCategories: restoreCategoriesOpt,
+        restoreProducts: restoreProductsOpt,
+        restoreReviews: restoreReviewsOpt,
+        replaceExistingCatalog: restoreReplaceMode,
+        onProgress: (msg) => setRestoreProgressMsg(msg),
+      });
+      setRestoreResult(result);
+      setRestoreConfirmed(false);
+      showToast('Website backup restored successfully!');
+    } catch (err) {
+      setRestoreError(
+        err instanceof Error ? err.message : 'Restore failed while updating Firestore.'
+      );
+    } finally {
+      setRestoringBackup(false);
+    }
   };
 
   useEffect(() => {
@@ -464,6 +610,32 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       cancelled = true;
     };
   }, [user, isAdminUser]);
+
+  // Automatic 30-minute inactivity lock for Admin Vault session (#09 MFA / Session Hygiene)
+  useEffect(() => {
+    if (!vaultToken) return;
+    let idleTimer: number | undefined;
+    const resetTimer = () => {
+      if (idleTimer !== undefined) window.clearTimeout(idleTimer);
+      idleTimer = window.setTimeout(() => {
+        setVaultToken('');
+        setLockPasswordInput('');
+        setPendingChallenge(null);
+        void logoutAdminVaultSession();
+      }, 30 * 60 * 1000);
+    };
+    resetTimer();
+    const events: Array<keyof WindowEventMap> = ['pointerdown', 'keydown', 'scroll'];
+    for (const evt of events) {
+      window.addEventListener(evt, resetTimer, { passive: true });
+    }
+    return () => {
+      if (idleTimer !== undefined) window.clearTimeout(idleTimer);
+      for (const evt of events) {
+        window.removeEventListener(evt, resetTimer);
+      }
+    };
+  }, [vaultToken]);
 
   useEffect(() => {
     if (!user || !isAdminUser || !vaultToken) return;
@@ -1103,6 +1275,39 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     }
   };
 
+  const handleOgImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setCmsError('');
+    setUploadingOgImage(true);
+    try {
+      const compressed = await compressProductImage(file, 960, 'primary');
+      setCmsDraft((prev) => ({ ...prev, ogImageUrl: compressed }));
+      showToast('OG social share image uploaded to draft. Click "Save & Publish" to go live.');
+    } catch (err) {
+      setCmsError(err instanceof Error ? err.message : 'Failed to process OpenGraph share image.');
+    } finally {
+      setUploadingOgImage(false);
+      e.target.value = '';
+    }
+  };
+
+  const handleResetSeoDefaults = () => {
+    setCmsDraft((prev) => ({
+      ...prev,
+      seoTitle: DEFAULT_STORE_CONFIG.seoTitle,
+      seoDescription: DEFAULT_STORE_CONFIG.seoDescription,
+      seoKeywords: DEFAULT_STORE_CONFIG.seoKeywords,
+      ogSiteName: DEFAULT_STORE_CONFIG.ogSiteName,
+      ogTitle: DEFAULT_STORE_CONFIG.ogTitle,
+      ogDescription: DEFAULT_STORE_CONFIG.ogDescription,
+      ogImageUrl: DEFAULT_STORE_CONFIG.ogImageUrl,
+      seoCanonicalUrl: DEFAULT_STORE_CONFIG.seoCanonicalUrl,
+      seoRobots: DEFAULT_STORE_CONFIG.seoRobots,
+    }));
+    showToast('SEO & OpenGraph fields reset to defaults. Click Save & Publish to apply.');
+  };
+
   const handleCreateProduct = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError('');
@@ -1338,6 +1543,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     setLockAuthError(null);
     setAuthError('');
 
+    const now = Date.now();
+    if (loginCooldownUntil > now) {
+      const waitSec = Math.ceil((loginCooldownUntil - now) / 1000);
+      setLockError(`Too many login attempts. Please wait ${waitSec}s before trying again.`);
+      return;
+    }
+
     const cleanEmail = lockEmailInput.trim().toLowerCase();
     if (!cleanEmail || !cleanEmail.includes('@')) {
       setLockError('Please enter your authorized Gmail address.');
@@ -1351,7 +1563,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     setLockLoading(true);
     try {
       // Fast path if already signed in & verified with this exact Gmail
-      if (user && isAdminUser && user.email?.toLowerCase() === cleanEmail) {
+      if (user && isAdminUser && user.email?.toLowerCase() === cleanEmail && user.emailVerified) {
         const ver = await verifyAdminVaultPassword(user, cleanEmail, lockPasswordInput);
         if (ver.needsSetup) {
           setLockConfigured(false);
@@ -1365,6 +1577,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         setVaultToken(ver.vaultToken);
         setLockPasswordInput('');
         setPendingChallenge(null);
+        setFailedLoginCount(0);
+        setLoginCooldownUntil(0);
         showToast('Admin Panel unlocked.');
         return;
       }
@@ -1378,7 +1592,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         preAuthToken: credResult.preAuthToken,
         role: credResult.role,
       });
+      setFailedLoginCount(0);
     } catch (err) {
+      const nextFails = failedLoginCount + 1;
+      setFailedLoginCount(nextFails);
+      if (nextFails >= 5) {
+        setLoginCooldownUntil(Date.now() + 30 * 1000);
+      }
       setLockError(err instanceof Error ? err.message : 'Login verification failed.');
     } finally {
       setLockLoading(false);
@@ -1400,6 +1620,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       const cred = await signInWithPopup(auth, googleProvider);
       const signedEmail = (cred.user.email || '').trim().toLowerCase();
 
+      if (!cred.user.emailVerified) {
+        await signOut(auth);
+        setPendingChallenge(null);
+        throw new Error('Verified Google email is required to pass 2-step Admin MFA verification.');
+      }
+
       if (signedEmail !== pendingChallenge.email) {
         await signOut(auth);
         setPendingChallenge(null);
@@ -1414,6 +1640,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           setVaultToken(ex.vaultToken);
           setLockPasswordInput('');
           setPendingChallenge(null);
+          setFailedLoginCount(0);
+          setLoginCooldownUntil(0);
           showToast('Admin Panel unlocked.');
           return;
         } catch (exErr) {
@@ -1444,6 +1672,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       setVaultToken(ver.vaultToken);
       setLockPasswordInput('');
       setPendingChallenge(null);
+      setFailedLoginCount(0);
+      setLoginCooldownUntil(0);
       showToast('Admin Panel unlocked.');
     } catch (err) {
       const parsed = parseFirebaseAuthError(err, 'Gmail confirmation failed.');
@@ -1463,6 +1693,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     setPendingChallenge(null);
     setLockError('');
     setLockAuthError(null);
+    void logoutAdminVaultSession();
   };
 
   const handleChangeVaultPassword = async (e: React.FormEvent) => {
@@ -2178,6 +2409,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   setPendingChallenge(null);
                   setLockEmailInput('');
                   setLockPasswordInput('');
+                  void logoutAdminVaultSession();
                   void signOut(auth);
                 }}
                 className="text-neutral-500 hover:text-red-600 font-semibold cursor-pointer"
@@ -2345,6 +2577,23 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 Live
               </span>
             </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('seo')}
+              className={`px-3.5 py-2.5 rounded-lg text-xs font-semibold flex items-center justify-between gap-2.5 whitespace-nowrap transition-colors cursor-pointer ${
+                activeTab === 'seo'
+                  ? 'bg-[#FB7701] text-white'
+                  : 'text-neutral-300 hover:bg-neutral-800 hover:text-white'
+              }`}
+            >
+              <span className="flex items-center gap-2.5">
+                <Search className="w-4 h-4" />
+                SEO Metadata
+              </span>
+              <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-bold">
+                Live
+              </span>
+            </button>
 
             <p className="hidden lg:block px-3 pt-3 pb-1 text-[10px] font-bold uppercase tracking-wider text-neutral-500">
               Security & Team
@@ -2364,6 +2613,23 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               </span>
               <span className="font-mono-num text-[11px] opacity-85">
                 {teamInvites.length + 1}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveTab('backup')}
+              className={`px-3.5 py-2.5 rounded-lg text-xs font-semibold flex items-center justify-between gap-2.5 whitespace-nowrap transition-colors cursor-pointer ${
+                activeTab === 'backup'
+                  ? 'bg-[#FB7701] text-white'
+                  : 'text-neutral-300 hover:bg-neutral-800 hover:text-white'
+              }`}
+            >
+              <span className="flex items-center gap-2.5">
+                <Database className="w-4 h-4" />
+                Backup &amp; Restore
+              </span>
+              <span className="text-[10px] px-1.5 py-0.5 rounded bg-neutral-700 text-neutral-200 font-bold">
+                JSON
               </span>
             </button>
           </nav>
@@ -4461,6 +4727,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                           type="text"
                           required
                           value={cmsDraft.returnsBarTitle}
+                          placeholder="Free returns"
                           onChange={(e) =>
                             setCmsDraft((p) => ({ ...p, returnsBarTitle: e.target.value }))
                           }
@@ -4910,6 +5177,508 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             </form>
           )}
 
+          {/* TAB: SEO METADATA & OPENGRAPH MANAGER */}
+          {activeTab === 'seo' && (() => {
+            const resolvedTitle =
+              (cmsDraft.seoTitle || '').trim() ||
+              `${cmsDraft.brandName || 'Zenova Mart'} — Pakistan Online Shopping & Cash on Delivery`;
+            const resolvedDesc =
+              (cmsDraft.seoDescription || '').trim() ||
+              'Shop Zenova Mart Pakistan for homeware, smart gadgets, fashion & everyday essentials with fast nationwide Cash on Delivery and WhatsApp order support.';
+            const resolvedSiteName =
+              (cmsDraft.ogSiteName || '').trim() || cmsDraft.brandName || 'Zenova Mart';
+            const resolvedOgTitle = (cmsDraft.ogTitle || '').trim() || resolvedTitle;
+            const resolvedOgDesc = (cmsDraft.ogDescription || '').trim() || resolvedDesc;
+            const resolvedCanonical =
+              (cmsDraft.seoCanonicalUrl || '').trim() || 'https://zenovamart.indevs.in/';
+            const resolvedDomainLabel = (() => {
+              try {
+                return new URL(resolvedCanonical).hostname.toUpperCase();
+              } catch {
+                return 'ZENOVAMART.INDEVS.IN';
+              }
+            })();
+            const resolvedOgPreviewImg =
+              (cmsDraft.ogImageUrl || '').trim() ||
+              '/src/assets/images/product_shoe_washing_bag_1795872664971.jpg';
+            const titleLen = (cmsDraft.seoTitle || '').trim().length;
+            const descLen = (cmsDraft.seoDescription || '').trim().length;
+            const keywordList = (cmsDraft.seoKeywords || '')
+              .split(',')
+              .map((k) => k.trim())
+              .filter(Boolean);
+            const suggestedKeywords = [
+              'Online Shopping Pakistan',
+              'Cash on Delivery Pakistan',
+              'Zenova Mart Pakistan',
+              'Homeware & Kitchen',
+              'Smart Gadgets',
+              'Factory Direct Deals',
+              'Fast Nationwide Delivery',
+              'WhatsApp Order Support',
+            ];
+
+            return (
+              <form onSubmit={handleSaveCmsConfig} className="space-y-6">
+                <div className="bg-white border border-neutral-200 rounded-xl p-5 flex flex-wrap items-center justify-between gap-4">
+                  <div>
+                    <h2 className="text-base font-bold text-neutral-900 flex items-center gap-2">
+                      <Search className="w-5 h-5 text-[#FB7701]" />
+                      SEO Metadata &amp; OpenGraph Manager
+                    </h2>
+                    <p className="text-xs text-neutral-500 mt-0.5">
+                      Dynamically update site-wide Google Search meta titles, descriptions,
+                      keywords, robots directives, and social share cards without code changes.
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-2.5">
+                    <button
+                      type="button"
+                      onClick={handleResetSeoDefaults}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-neutral-300 hover:border-neutral-900 text-xs font-semibold text-neutral-800 cursor-pointer"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                      Reset SEO Defaults
+                    </button>
+                    <button
+                      type="submit"
+                      disabled={savingCms || uploadingOgImage}
+                      className="inline-flex items-center gap-1.5 px-5 py-2 rounded-lg bg-[#FB7701] hover:bg-[#e56a00] text-white text-xs font-bold cursor-pointer shadow-xs disabled:opacity-60"
+                    >
+                      <Sparkles className="w-3.5 h-3.5" />
+                      {savingCms ? 'Publishing...' : 'Save & Publish SEO Metadata'}
+                    </button>
+                  </div>
+                </div>
+
+                {cmsError && (
+                  <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg p-3">
+                    {cmsError}
+                  </p>
+                )}
+
+                {/* Live Search & Social Previews */}
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                  {/* Google SERP Snippet Preview */}
+                  <div className="bg-white border border-neutral-200 rounded-xl p-5 space-y-3">
+                    <div className="flex items-center justify-between border-b border-neutral-100 pb-3">
+                      <span className="text-xs font-bold text-neutral-900 flex items-center gap-1.5">
+                        <Eye className="w-4 h-4 text-[#FB7701]" />
+                        Live Google Search Preview
+                      </span>
+                      <span
+                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
+                          (cmsDraft.seoRobots || '').startsWith('noindex')
+                            ? 'bg-red-50 text-red-700 border border-red-200'
+                            : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                        }`}
+                      >
+                        {(cmsDraft.seoRobots || '').startsWith('noindex')
+                          ? 'Hidden from Search (NoIndex)'
+                          : 'Search Indexed'}
+                      </span>
+                    </div>
+
+                    <div className="p-4 rounded-xl bg-neutral-50 border border-neutral-200 space-y-1.5">
+                      <div className="flex items-center gap-2 text-xs text-neutral-700">
+                        <span className="w-5 h-5 rounded-full bg-[#FB7701] text-white font-extrabold text-[9px] flex items-center justify-center shrink-0">
+                          ZM
+                        </span>
+                        <div className="min-w-0 leading-tight">
+                          <p className="text-[11px] font-semibold text-neutral-900 truncate">
+                            {resolvedSiteName}
+                          </p>
+                          <p className="text-[10px] text-neutral-500 truncate">
+                            {resolvedCanonical}
+                          </p>
+                        </div>
+                      </div>
+                      <p className="text-sm sm:text-[15px] font-semibold text-[#1a0dab] leading-snug line-clamp-2">
+                        {resolvedTitle}
+                      </p>
+                      <p className="text-xs text-neutral-600 leading-relaxed line-clamp-3">
+                        {resolvedDesc}
+                      </p>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-neutral-500">
+                      <span>
+                        Title:{' '}
+                        <strong
+                          className={
+                            titleLen >= 30 && titleLen <= 65
+                              ? 'text-emerald-700'
+                              : 'text-amber-700'
+                          }
+                        >
+                          {titleLen}/100 chars
+                        </strong>{' '}
+                        (Best: 30–60)
+                      </span>
+                      <span>
+                        Description:{' '}
+                        <strong
+                          className={
+                            descLen >= 110 && descLen <= 165
+                              ? 'text-emerald-700'
+                              : 'text-amber-700'
+                          }
+                        >
+                          {descLen}/300 chars
+                        </strong>{' '}
+                        (Best: 120–160)
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* OpenGraph / WhatsApp Social Card Preview */}
+                  <div className="bg-white border border-neutral-200 rounded-xl p-5 space-y-3">
+                    <div className="flex items-center justify-between border-b border-neutral-100 pb-3">
+                      <span className="text-xs font-bold text-neutral-900 flex items-center gap-1.5">
+                        <Share2 className="w-4 h-4 text-[#FB7701]" />
+                        Live OpenGraph &amp; WhatsApp Share Card
+                      </span>
+                      <span className="text-[10px] font-semibold text-neutral-500">
+                        {resolvedSiteName}
+                      </span>
+                    </div>
+
+                    <div className="rounded-xl border border-neutral-200 overflow-hidden bg-white shadow-2xs">
+                      <div className="h-36 bg-neutral-100 overflow-hidden flex items-center justify-center">
+                        <img
+                          src={resolvedOgPreviewImg}
+                          alt="OpenGraph share card preview"
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
+                      <div className="p-3 bg-neutral-50 border-t border-neutral-200 space-y-1">
+                        <p className="text-[10px] font-bold tracking-wider uppercase text-neutral-500 truncate">
+                          {resolvedDomainLabel}
+                        </p>
+                        <p className="text-xs font-bold text-neutral-900 line-clamp-1">
+                          {resolvedOgTitle}
+                        </p>
+                        <p className="text-[11px] text-neutral-600 line-clamp-2">
+                          {resolvedOgDesc}
+                        </p>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+
+                {/* SEO & OpenGraph Editable Controls */}
+                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                  {/* Section 1: Search Meta Tags */}
+                  <div className="bg-white border border-neutral-200 rounded-xl p-5 space-y-4">
+                    <h3 className="text-sm font-bold text-neutral-900 border-b border-neutral-100 pb-3">
+                      1. Search Engine Meta Tags (&lt;title&gt;, Description &amp; Keywords)
+                    </h3>
+
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="text-xs font-semibold text-neutral-700">
+                          Site-Wide SEO Meta Title
+                        </label>
+                        <span className="text-[10px] font-mono-num text-neutral-500">
+                          {titleLen}/100
+                        </span>
+                      </div>
+                      <input
+                        type="text"
+                        maxLength={100}
+                        value={cmsDraft.seoTitle || ''}
+                        onChange={(e) =>
+                          setCmsDraft((p) => ({ ...p, seoTitle: e.target.value }))
+                        }
+                        placeholder="Zenova Mart — Pakistan Online Shopping & Cash on Delivery"
+                        className="w-full px-3 py-2 rounded-lg border border-neutral-300 text-xs"
+                      />
+                    </div>
+
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="text-xs font-semibold text-neutral-700">
+                          Meta Description
+                        </label>
+                        <span className="text-[10px] font-mono-num text-neutral-500">
+                          {descLen}/300
+                        </span>
+                      </div>
+                      <textarea
+                        rows={3}
+                        maxLength={300}
+                        value={cmsDraft.seoDescription || ''}
+                        onChange={(e) =>
+                          setCmsDraft((p) => ({ ...p, seoDescription: e.target.value }))
+                        }
+                        placeholder="Shop Zenova Mart Pakistan for homeware, smart gadgets, fashion & everyday essentials with fast nationwide Cash on Delivery..."
+                        className="w-full px-3 py-2 rounded-lg border border-neutral-300 text-xs"
+                      />
+                    </div>
+
+                    <div className="space-y-2">
+                      <div className="flex items-center justify-between">
+                        <label className="text-xs font-semibold text-neutral-700">
+                          Meta Keywords (Comma-Separated)
+                        </label>
+                        <span className="text-[10px] font-mono-num text-neutral-500">
+                          {(cmsDraft.seoKeywords || '').length}/400
+                        </span>
+                      </div>
+                      <textarea
+                        rows={2}
+                        maxLength={400}
+                        value={cmsDraft.seoKeywords || ''}
+                        onChange={(e) =>
+                          setCmsDraft((p) => ({ ...p, seoKeywords: e.target.value }))
+                        }
+                        placeholder="Zenova Mart, online shopping Pakistan, Cash on Delivery, smart gadgets"
+                        className="w-full px-3 py-2 rounded-lg border border-neutral-300 text-xs"
+                      />
+                      <div className="flex flex-wrap gap-1.5">
+                        {suggestedKeywords.map((kw) => {
+                          const exists = keywordList.some(
+                            (k) => k.toLowerCase() === kw.toLowerCase()
+                          );
+                          return (
+                            <button
+                              key={kw}
+                              type="button"
+                              onClick={() => {
+                                setCmsDraft((p) => {
+                                  const existing = (p.seoKeywords || '')
+                                    .split(',')
+                                    .map((item) => item.trim())
+                                    .filter(Boolean);
+                                  if (
+                                    existing.some(
+                                      (item) => item.toLowerCase() === kw.toLowerCase()
+                                    )
+                                  ) {
+                                    return p;
+                                  }
+                                  const nextStr = [...existing, kw].join(', ').slice(0, 400);
+                                  return { ...p, seoKeywords: nextStr };
+                                });
+                              }}
+                              disabled={exists}
+                              className={`px-2 py-1 rounded-md text-[10px] font-semibold border transition-colors ${
+                                exists
+                                  ? 'bg-emerald-50 border-emerald-200 text-emerald-700 cursor-default'
+                                  : 'bg-neutral-50 border-neutral-200 text-neutral-700 hover:border-[#FB7701] hover:text-[#FB7701] cursor-pointer'
+                              }`}
+                            >
+                              {exists ? '✓ ' : '+ '}
+                              {kw}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      <div>
+                        <label className="block text-xs font-semibold text-neutral-700 mb-1">
+                          Canonical URL Override (optional)
+                        </label>
+                        <input
+                          type="url"
+                          maxLength={200}
+                          value={cmsDraft.seoCanonicalUrl || ''}
+                          onChange={(e) =>
+                            setCmsDraft((p) => ({ ...p, seoCanonicalUrl: e.target.value }))
+                          }
+                          placeholder="https://zenovamart.indevs.in/"
+                          className="w-full px-3 py-2 rounded-lg border border-neutral-300 text-xs"
+                        />
+                        <p className="text-[10px] text-neutral-500 mt-1">
+                          Must start with https:// or leave blank to use current domain.
+                        </p>
+                      </div>
+
+                      <div>
+                        <label className="block text-xs font-semibold text-neutral-700 mb-1">
+                          Search Robots Directive
+                        </label>
+                        <select
+                          value={
+                            cmsDraft.seoRobots ||
+                            'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1'
+                          }
+                          onChange={(e) =>
+                            setCmsDraft((p) => ({ ...p, seoRobots: e.target.value }))
+                          }
+                          className="w-full px-3 py-2 rounded-lg border border-neutral-300 bg-white text-xs"
+                        >
+                          <option value="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
+                            Index &amp; Follow — Large Previews (Recommended)
+                          </option>
+                          <option value="index, follow">Index &amp; Follow — Standard</option>
+                          <option value="noindex, follow">NoIndex, Follow (Hide Page)</option>
+                          <option value="noindex, nofollow">NoIndex, NoFollow (Private)</option>
+                        </select>
+                      </div>
+                    </div>
+
+                    <div className="pt-1 border-t border-neutral-100">
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="text-xs font-semibold text-neutral-700">
+                          Google Analytics 4 (GA4) Measurement ID
+                        </label>
+                        <span className="text-[10px] font-semibold text-emerald-700">
+                          Day-1 Event Tracking
+                        </span>
+                      </div>
+                      <input
+                        type="text"
+                        maxLength={32}
+                        value={cmsDraft.gaMeasurementId || ''}
+                        onChange={(e) =>
+                          setCmsDraft((p) => ({
+                            ...p,
+                            gaMeasurementId: e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, ''),
+                          }))
+                        }
+                        placeholder="G-XXXXXXXXXX"
+                        className="w-full px-3 py-2 rounded-lg border border-neutral-300 text-xs font-mono-num"
+                      />
+                      <p className="text-[10px] text-neutral-500 mt-1">
+                        Format: <span className="font-mono-num">G-XXXXXXXXXX</span>. Enables GA4 page views, product views, add-to-cart, COD checkout &amp; WhatsApp lead tracking with Cookie Consent Mode.
+                      </p>
+                    </div>
+                  </div>
+
+                  {/* Section 2: OpenGraph & Social Share Tags */}
+                  <div className="bg-white border border-neutral-200 rounded-xl p-5 space-y-4">
+                    <h3 className="text-sm font-bold text-neutral-900 border-b border-neutral-100 pb-3">
+                      2. OpenGraph (Facebook / WhatsApp) &amp; Twitter Card Tags
+                    </h3>
+
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="text-xs font-semibold text-neutral-700">
+                          OG Site Name (og:site_name)
+                        </label>
+                        <span className="text-[10px] font-mono-num text-neutral-500">
+                          {(cmsDraft.ogSiteName || '').length}/60
+                        </span>
+                      </div>
+                      <input
+                        type="text"
+                        maxLength={60}
+                        value={cmsDraft.ogSiteName || ''}
+                        onChange={(e) =>
+                          setCmsDraft((p) => ({ ...p, ogSiteName: e.target.value }))
+                        }
+                        placeholder="Zenova Mart"
+                        className="w-full px-3 py-2 rounded-lg border border-neutral-300 text-xs"
+                      />
+                    </div>
+
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="text-xs font-semibold text-neutral-700">
+                          OpenGraph Title (og:title · twitter:title)
+                        </label>
+                        <span className="text-[10px] font-mono-num text-neutral-500">
+                          {(cmsDraft.ogTitle || '').length}/100
+                        </span>
+                      </div>
+                      <input
+                        type="text"
+                        maxLength={100}
+                        value={cmsDraft.ogTitle || ''}
+                        onChange={(e) =>
+                          setCmsDraft((p) => ({ ...p, ogTitle: e.target.value }))
+                        }
+                        placeholder="Leave blank to reuse Site-Wide SEO Meta Title"
+                        className="w-full px-3 py-2 rounded-lg border border-neutral-300 text-xs"
+                      />
+                    </div>
+
+                    <div>
+                      <div className="flex items-center justify-between mb-1">
+                        <label className="text-xs font-semibold text-neutral-700">
+                          OpenGraph Description (og:description · twitter:description)
+                        </label>
+                        <span className="text-[10px] font-mono-num text-neutral-500">
+                          {(cmsDraft.ogDescription || '').length}/300
+                        </span>
+                      </div>
+                      <textarea
+                        rows={3}
+                        maxLength={300}
+                        value={cmsDraft.ogDescription || ''}
+                        onChange={(e) =>
+                          setCmsDraft((p) => ({ ...p, ogDescription: e.target.value }))
+                        }
+                        placeholder="Leave blank to reuse SEO Meta Description"
+                        className="w-full px-3 py-2 rounded-lg border border-neutral-300 text-xs"
+                      />
+                    </div>
+
+                    <div className="space-y-2.5 pt-1">
+                      <div className="flex items-center justify-between">
+                        <label className="text-xs font-semibold text-neutral-700">
+                          Default Social Share Banner Image (og:image)
+                        </label>
+                        {(cmsDraft.ogImageUrl || '').trim() && (
+                          <button
+                            type="button"
+                            onClick={() => setCmsDraft((p) => ({ ...p, ogImageUrl: '' }))}
+                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-red-600 hover:underline cursor-pointer"
+                          >
+                            <X className="w-3 h-3" />
+                            Reset to Default Image
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="flex flex-col sm:flex-row gap-2">
+                        <label className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#111111] hover:bg-[#FB7701] text-white text-xs font-bold cursor-pointer transition-colors shrink-0">
+                          <Upload className="w-3.5 h-3.5" />
+                          {uploadingOgImage ? 'Uploading...' : 'Upload Share Banner'}
+                          <input
+                            type="file"
+                            accept="image/png,image/jpeg,image/webp,image/gif"
+                            onChange={handleOgImageUpload}
+                            className="hidden"
+                          />
+                        </label>
+
+                        {(cmsDraft.ogImageUrl || '').startsWith('data:') ? (
+                          <div className="flex-1 flex items-center justify-between px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-800">
+                            <span className="flex items-center gap-1.5 font-semibold">
+                              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                              Custom OG image uploaded &amp; ready
+                            </span>
+                          </div>
+                        ) : (
+                          <input
+                            type="text"
+                            maxLength={400}
+                            value={cmsDraft.ogImageUrl || ''}
+                            onChange={(e) =>
+                              setCmsDraft((p) => ({ ...p, ogImageUrl: e.target.value }))
+                            }
+                            placeholder="https://... or /assets/hero-banner-studio.jpg"
+                            className="flex-1 px-3 py-2 rounded-lg border border-neutral-300 text-xs"
+                          />
+                        )}
+                      </div>
+                      <p className="text-[10px] text-neutral-500">
+                        Recommended: 1200×630 or 760×760 PNG/JPG/WebP. Applies to homepage &amp;
+                        category links; individual product links automatically use their own
+                        product photo.
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              </form>
+            );
+          })()}
+
           {/* TAB 5: COMPLAINTS & SUPPORT */}
           {activeTab === 'complaints' && !isOwnerAdmin && (
             <div className="bg-white border border-neutral-200 rounded-xl p-8 text-center space-y-2 text-xs">
@@ -5333,6 +6102,365 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     {passwordMsg}
                   </p>
                 )}
+              </div>
+            </div>
+          )}
+
+          {/* TAB 7: WEBSITE BACKUP & DISASTER RECOVERY */}
+          {activeTab === 'backup' && (
+            <div className="space-y-6">
+              <div className="bg-white border border-neutral-200 rounded-xl p-5 flex flex-wrap items-center justify-between gap-4">
+                <div className="space-y-1">
+                  <h2 className="text-base font-bold text-neutral-900 flex items-center gap-2">
+                    <Database className="w-4 h-4 text-[#FB7701]" />
+                    Website Backup &amp; Restore Center
+                  </h2>
+                  <p className="text-xs text-neutral-600 max-w-2xl">
+                    Download a complete JSON snapshot of your Zenova Mart store (Products, Photos,
+                    Categories, Storefront CMS &amp; SEO settings). If anything breaks or changes
+                    by mistake, upload your backup file below to restore your site cleanly.
+                  </p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2 text-xs">
+                  <span className="px-2.5 py-1 rounded-lg bg-neutral-100 text-neutral-800 font-semibold font-mono-num">
+                    {products.length} Products
+                  </span>
+                  <span className="px-2.5 py-1 rounded-lg bg-neutral-100 text-neutral-800 font-semibold font-mono-num">
+                    {categories.length} Categories
+                  </span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                {/* DOWNLOAD BACKUP CARD */}
+                <div className="bg-white border border-neutral-200 rounded-xl p-5 space-y-4 flex flex-col justify-between">
+                  <div className="space-y-4">
+                    <div className="flex items-start justify-between gap-3 border-b border-neutral-100 pb-3">
+                      <div>
+                        <h3 className="text-sm font-bold text-neutral-900 flex items-center gap-2">
+                          <Download className="w-4 h-4 text-[#FB7701]" />
+                          1. Download Full Backup (.json)
+                        </h3>
+                        <p className="text-[11px] text-neutral-500 mt-0.5">
+                          Save a safe copy of your live store to your computer or phone.
+                        </p>
+                      </div>
+                      <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200">
+                        Export
+                      </span>
+                    </div>
+
+                    <div className="rounded-xl bg-neutral-50 border border-neutral-200 p-3.5 space-y-2.5 text-xs">
+                      <p className="font-bold text-neutral-800">Included in backup:</p>
+                      <ul className="space-y-1.5 text-neutral-600">
+                        <li className="flex items-center gap-2">
+                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                          <span>Storefront CMS, Hero, Delivery Fees, Logo &amp; SEO Metadata</span>
+                        </li>
+                        <li className="flex items-center gap-2">
+                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                          <span>All Categories, Subcategories &amp; Category Cover Photos</span>
+                        </li>
+                        <li className="flex items-center gap-2">
+                          <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                          <span>Full Product Catalog, Pricing, Colors &amp; Multi-Angle Photos</span>
+                        </li>
+                      </ul>
+
+                      <div className="pt-2 border-t border-neutral-200 space-y-2">
+                        <label className="flex items-center gap-2 cursor-pointer text-neutral-700">
+                          <input
+                            type="checkbox"
+                            checked={backupIncludeSeed}
+                            onChange={(e) => setBackupIncludeSeed(e.target.checked)}
+                            className="rounded border-neutral-300 text-[#FB7701]"
+                          />
+                          <span>Include default catalog items not yet edited</span>
+                        </label>
+                        <label className="flex items-center gap-2 cursor-pointer text-neutral-700">
+                          <input
+                            type="checkbox"
+                            checked={backupIncludeReviews}
+                            onChange={(e) => setBackupIncludeReviews(e.target.checked)}
+                            className="rounded border-neutral-300 text-[#FB7701]"
+                          />
+                          <span>Include customer product reviews</span>
+                        </label>
+                        {isOwnerAdmin && (
+                          <label className="flex items-center gap-2 cursor-pointer text-neutral-700">
+                            <input
+                              type="checkbox"
+                              checked={backupIncludeOrders}
+                              onChange={(e) => setBackupIncludeOrders(e.target.checked)}
+                              className="rounded border-neutral-300 text-[#FB7701]"
+                            />
+                            <span>
+                              Archive Orders &amp; Complaints history (read-only record)
+                            </span>
+                          </label>
+                        )}
+                      </div>
+                    </div>
+
+                    {lastBackupMeta && (
+                      <div className="rounded-lg bg-emerald-50 border border-emerald-200 p-3 text-xs text-emerald-900 space-y-1">
+                        <p className="font-bold flex items-center gap-1.5">
+                          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                          Backup Ready: {lastBackupMeta.filename}
+                        </p>
+                        <p className="text-[11px] text-emerald-800 font-mono-num">
+                          {lastBackupMeta.productsCount} products ·{' '}
+                          {lastBackupMeta.categoriesCount} categories · {lastBackupMeta.sizeKb} KB
+                        </p>
+                      </div>
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={exportingBackup}
+                    onClick={() => void handleDownloadWebsiteBackup()}
+                    className="w-full py-3 px-4 rounded-xl bg-[#FB7701] hover:bg-[#e56a00] disabled:opacity-60 text-white text-xs font-bold flex items-center justify-center gap-2 cursor-pointer shadow-xs transition-colors"
+                  >
+                    <Download className="w-4 h-4" />
+                    {exportingBackup
+                      ? 'Preparing Complete Backup...'
+                      : 'Download Full Website Backup (.json)'}
+                  </button>
+                </div>
+
+                {/* UPLOAD & RESTORE CARD */}
+                <div className="bg-white border border-neutral-200 rounded-xl p-5 space-y-4 flex flex-col justify-between">
+                  <div className="space-y-4">
+                    <div className="flex items-start justify-between gap-3 border-b border-neutral-100 pb-3">
+                      <div>
+                        <h3 className="text-sm font-bold text-neutral-900 flex items-center gap-2">
+                          <RotateCcw className="w-4 h-4 text-[#FB7701]" />
+                          2. Upload &amp; Restore Backup
+                        </h3>
+                        <p className="text-[11px] text-neutral-500 mt-0.5">
+                          Upload a previously downloaded `.json` backup to recover your website.
+                        </p>
+                      </div>
+                      <span className="text-[10px] font-bold uppercase tracking-wider px-2 py-0.5 rounded bg-orange-50 text-[#FB7701] border border-orange-200">
+                        Recovery
+                      </span>
+                    </div>
+
+                    <label className="block rounded-xl border-2 border-dashed border-neutral-300 hover:border-[#FB7701] bg-neutral-50 hover:bg-orange-50/30 p-5 text-center cursor-pointer transition-colors">
+                      <Upload className="w-6 h-6 text-[#FB7701] mx-auto mb-2" />
+                      <p className="text-xs font-bold text-neutral-900">
+                        {uploadedBackupName
+                          ? `Selected: ${uploadedBackupName}`
+                          : 'Click to Upload Backup File (.json)'}
+                      </p>
+                      <p className="text-[11px] text-neutral-500 mt-1">
+                        Only valid Zenova Mart backup files up to 20 MB are accepted
+                      </p>
+                      <input
+                        type="file"
+                        accept=".json,application/json"
+                        onChange={(e) => void handleSelectBackupFile(e)}
+                        className="hidden"
+                      />
+                    </label>
+
+                    {backupParseError && (
+                      <div className="rounded-lg bg-red-50 border border-red-200 p-3 text-xs text-red-800 flex items-start gap-2">
+                        <ShieldAlert className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
+                        <span>{backupParseError}</span>
+                      </div>
+                    )}
+
+                    {parsedBackup && (
+                      <div className="rounded-xl border border-neutral-200 bg-neutral-50 p-3.5 space-y-3 text-xs">
+                        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-200 pb-2">
+                          <div>
+                            <p className="font-bold text-neutral-900">
+                              Verified Backup: {parsedBackup.brandName}
+                            </p>
+                            <p className="text-[11px] text-neutral-500">
+                              Exported {new Date(parsedBackup.exportedAt).toLocaleString()} · by{' '}
+                              {parsedBackup.exportedBy}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setParsedBackup(null);
+                              setUploadedBackupName('');
+                              setRestoreResult(null);
+                              setRestoreConfirmed(false);
+                              setRestoreError('');
+                            }}
+                            className="text-[11px] font-semibold text-neutral-600 hover:text-red-600 cursor-pointer"
+                          >
+                            Clear
+                          </button>
+                        </div>
+
+                        <div className="grid grid-cols-3 gap-2 text-center">
+                          <div className="bg-white rounded-lg border border-neutral-200 p-2">
+                            <p className="text-sm font-extrabold font-mono-num text-neutral-900">
+                              {parsedBackup.products.length}
+                            </p>
+                            <p className="text-[10px] text-neutral-500">Products</p>
+                          </div>
+                          <div className="bg-white rounded-lg border border-neutral-200 p-2">
+                            <p className="text-sm font-extrabold font-mono-num text-neutral-900">
+                              {parsedBackup.categories.length}
+                            </p>
+                            <p className="text-[10px] text-neutral-500">Categories</p>
+                          </div>
+                          <div className="bg-white rounded-lg border border-neutral-200 p-2">
+                            <p className="text-sm font-extrabold font-mono-num text-neutral-900">
+                              {parsedBackup.reviews?.length || 0}
+                            </p>
+                            <p className="text-[10px] text-neutral-500">Reviews</p>
+                          </div>
+                        </div>
+
+                        <div className="space-y-1.5 pt-1">
+                          <p className="font-bold text-neutral-800">Select sections to restore:</p>
+                          <label className="flex items-center gap-2 cursor-pointer text-neutral-700">
+                            <input
+                              type="checkbox"
+                              checked={restoreConfigOpt}
+                              onChange={(e) => setRestoreConfigOpt(e.target.checked)}
+                            />
+                            <span>Storefront CMS, Delivery Settings &amp; SEO Metadata</span>
+                          </label>
+                          <label className="flex items-center gap-2 cursor-pointer text-neutral-700">
+                            <input
+                              type="checkbox"
+                              checked={restoreCategoriesOpt}
+                              onChange={(e) => setRestoreCategoriesOpt(e.target.checked)}
+                            />
+                            <span>Categories &amp; Subcategories ({parsedBackup.categories.length})</span>
+                          </label>
+                          <label className="flex items-center gap-2 cursor-pointer text-neutral-700">
+                            <input
+                              type="checkbox"
+                              checked={restoreProductsOpt}
+                              onChange={(e) => setRestoreProductsOpt(e.target.checked)}
+                            />
+                            <span>Products Catalog &amp; Photos ({parsedBackup.products.length})</span>
+                          </label>
+                          <label className="flex items-center gap-2 cursor-pointer text-neutral-700">
+                            <input
+                              type="checkbox"
+                              checked={restoreReviewsOpt}
+                              onChange={(e) => setRestoreReviewsOpt(e.target.checked)}
+                            />
+                            <span>Missing Customer Reviews ({parsedBackup.reviews?.length || 0})</span>
+                          </label>
+                        </div>
+
+                        <div className="pt-2 border-t border-neutral-200 space-y-2">
+                          <p className="font-bold text-neutral-800">Restore Mode:</p>
+                          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <button
+                              type="button"
+                              onClick={() => setRestoreReplaceMode(false)}
+                              className={`p-2.5 rounded-lg border text-left cursor-pointer ${
+                                !restoreReplaceMode
+                                  ? 'border-[#FB7701] bg-orange-50/60 text-neutral-900'
+                                  : 'border-neutral-200 bg-white text-neutral-600'
+                              }`}
+                            >
+                              <p className="font-bold text-[11px]">Safe Merge (Recommended)</p>
+                              <p className="text-[10px] opacity-80">
+                                Restores &amp; updates backup items without deleting newer items.
+                              </p>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setRestoreReplaceMode(true)}
+                              className={`p-2.5 rounded-lg border text-left cursor-pointer ${
+                                restoreReplaceMode
+                                  ? 'border-red-500 bg-red-50 text-red-900'
+                                  : 'border-neutral-200 bg-white text-neutral-600'
+                              }`}
+                            >
+                              <p className="font-bold text-[11px] flex items-center gap-1">
+                                <AlertTriangle className="w-3 h-3" />
+                                Exact Clean Replace
+                              </p>
+                              <p className="text-[10px] opacity-80">
+                                Also removes live products/categories missing from this backup.
+                              </p>
+                            </button>
+                          </div>
+                        </div>
+
+                        <label className="flex items-start gap-2 pt-2 border-t border-neutral-200 cursor-pointer text-neutral-800 font-semibold">
+                          <input
+                            type="checkbox"
+                            checked={restoreConfirmed}
+                            onChange={(e) => setRestoreConfirmed(e.target.checked)}
+                            className="mt-0.5"
+                          />
+                          <span>
+                            I confirm I want to restore this backup onto the live Zenova Mart store.
+                          </span>
+                        </label>
+                      </div>
+                    )}
+
+                    {restoringBackup && restoreProgressMsg && (
+                      <div className="rounded-lg bg-orange-50 border border-orange-200 p-3 text-xs text-orange-900 font-semibold">
+                        {restoreProgressMsg}
+                      </div>
+                    )}
+
+                    {restoreError && (
+                      <div className="rounded-lg bg-red-50 border border-red-200 p-3 text-xs text-red-800">
+                        {restoreError}
+                      </div>
+                    )}
+
+                    {restoreResult && (
+                      <div className="rounded-lg bg-emerald-50 border border-emerald-200 p-3.5 text-xs text-emerald-900 space-y-1">
+                        <p className="font-bold flex items-center gap-1.5">
+                          <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                          Website Restore Completed Successfully!
+                        </p>
+                        <p className="text-[11px]">
+                          Config: {restoreResult.restoredConfig ? 'Updated' : 'Skipped'} ·
+                          Categories: {restoreResult.categoriesRestored} · Products:{' '}
+                          {restoreResult.productsRestored} · Reviews: {restoreResult.reviewsRestored}
+                          {restoreResult.deletedProductsCount > 0 ||
+                          restoreResult.deletedCategoriesCount > 0
+                            ? ` · Cleaned ${restoreResult.deletedProductsCount} products / ${restoreResult.deletedCategoriesCount} categories`
+                            : ''}
+                        </p>
+                        {restoreResult.warnings.length > 0 && (
+                          <p className="text-[11px] text-amber-800">
+                            Notes: {restoreResult.warnings.slice(0, 3).join(' ')}
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={!parsedBackup || !restoreConfirmed || restoringBackup}
+                    onClick={() => void handleRunRestoreBackup()}
+                    className={`w-full py-3 px-4 rounded-xl text-xs font-bold flex items-center justify-center gap-2 cursor-pointer transition-colors disabled:opacity-45 disabled:cursor-not-allowed ${
+                      restoreReplaceMode
+                        ? 'bg-red-600 hover:bg-red-700 text-white'
+                        : 'bg-[#111111] hover:bg-[#FB7701] text-white'
+                    }`}
+                  >
+                    <RotateCcw className="w-4 h-4" />
+                    {restoringBackup
+                      ? 'Restoring Website Backup...'
+                      : restoreReplaceMode
+                      ? 'Restore & Replace Live Catalog'
+                      : 'Restore Website From Backup'}
+                  </button>
+                </div>
               </div>
             </div>
           )}

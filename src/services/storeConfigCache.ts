@@ -1,8 +1,28 @@
 import firebaseConfig from '../../firebase-applet-config.json';
 import { DEFAULT_STORE_CONFIG, StoreConfig } from '../types';
-import { safeLogoSrc } from '../utils/whatsapp';
+import { safeExternalUrl, safeLogoSrc } from '../utils/whatsapp';
 
 const STORE_CONFIG_CACHE_KEY = 'zenova_store_config_v1';
+
+const VALID_SEO_ROBOTS = new Set([
+  'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1',
+  'index, follow',
+  'noindex, follow',
+  'noindex, nofollow',
+]);
+
+export function sanitizeSeoImageUrl(raw: unknown): string {
+  if (typeof raw !== 'string') return '';
+  const trimmed = raw.trim();
+  if (!trimmed || trimmed.length > 250000) return '';
+  if (
+    /^(\/assets\/|\/src\/assets\/)[a-zA-Z0-9_./-]+$/.test(trimmed) ||
+    /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(trimmed)
+  ) {
+    return trimmed;
+  }
+  return safeExternalUrl(trimmed) || '';
+}
 
 const QUICK_TAB_ALLOWED_KEYS = new Set([
   'Recommended',
@@ -78,12 +98,27 @@ export function normalizeStoreConfig(data: Partial<StoreConfig>): StoreConfig {
       ? DEFAULT_STORE_CONFIG.shippingBarSubtitle
       : rawSubtitle || DEFAULT_STORE_CONFIG.shippingBarSubtitle;
 
+  const rawReturnsBar =
+    typeof data.returnsBarTitle === 'string' ? data.returnsBarTitle.trim() : '';
+  const returnsBarTitle =
+    !rawReturnsBar || /^90[-\s]?day\s+returns?$/i.test(rawReturnsBar)
+      ? DEFAULT_STORE_CONFIG.returnsBarTitle
+      : rawReturnsBar;
+
+  const rawHeroSub =
+    typeof data.heroSubheadline === 'string' ? data.heroSubheadline.trim() : '';
+  const heroSubheadline = rawHeroSub
+    ? rawHeroSub.replace(/\b90[-\s]?day\b/gi, '7-day')
+    : DEFAULT_STORE_CONFIG.heroSubheadline;
+
   return {
     ...DEFAULT_STORE_CONFIG,
     ...data,
     logoUrl: safeLogoSrc(data.logoUrl) || '',
     shippingBarTitle,
     shippingBarSubtitle,
+    returnsBarTitle,
+    heroSubheadline,
     heroBannerImage:
       typeof data.heroBannerImage === 'string' && data.heroBannerImage.trim()
         ? data.heroBannerImage.trim()
@@ -120,6 +155,39 @@ export function normalizeStoreConfig(data: Partial<StoreConfig>): StoreConfig {
         ? data.defaultPageSize
         : DEFAULT_STORE_CONFIG.defaultPageSize,
     quickTabImages: sanitizeQuickTabImages(data.quickTabImages),
+    seoTitle:
+      typeof data.seoTitle === 'string' && data.seoTitle.trim()
+        ? data.seoTitle.trim().slice(0, 100)
+        : `${data.brandName?.trim() || DEFAULT_STORE_CONFIG.brandName} — Pakistan Online Shopping & Cash on Delivery`.slice(0, 100),
+    seoDescription:
+      typeof data.seoDescription === 'string' && data.seoDescription.trim()
+        ? data.seoDescription.trim().slice(0, 300)
+        : DEFAULT_STORE_CONFIG.seoDescription,
+    seoKeywords:
+      typeof data.seoKeywords === 'string'
+        ? data.seoKeywords.trim().slice(0, 400)
+        : DEFAULT_STORE_CONFIG.seoKeywords,
+    ogSiteName:
+      typeof data.ogSiteName === 'string' && data.ogSiteName.trim()
+        ? data.ogSiteName.trim().slice(0, 60)
+        : data.brandName?.trim().slice(0, 60) || DEFAULT_STORE_CONFIG.ogSiteName,
+    ogTitle:
+      typeof data.ogTitle === 'string' ? data.ogTitle.trim().slice(0, 100) : '',
+    ogDescription:
+      typeof data.ogDescription === 'string' ? data.ogDescription.trim().slice(0, 300) : '',
+    ogImageUrl: sanitizeSeoImageUrl(data.ogImageUrl),
+    seoCanonicalUrl:
+      typeof data.seoCanonicalUrl === 'string' && data.seoCanonicalUrl.trim()
+        ? (safeExternalUrl(data.seoCanonicalUrl) || '').slice(0, 200)
+        : '',
+    seoRobots:
+      typeof data.seoRobots === 'string' && VALID_SEO_ROBOTS.has(data.seoRobots)
+        ? data.seoRobots
+        : DEFAULT_STORE_CONFIG.seoRobots,
+    gaMeasurementId:
+      typeof data.gaMeasurementId === 'string' && /^G-[A-Z0-9]{4,20}$/.test(data.gaMeasurementId.trim().toUpperCase())
+        ? data.gaMeasurementId.trim().toUpperCase()
+        : '',
   };
 }
 

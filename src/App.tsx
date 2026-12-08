@@ -40,6 +40,12 @@ const CartCheckoutDrawer = lazy(() =>
 const ContactPage = lazy(() =>
   import('./components/ContactPage').then((m) => ({ default: m.ContactPage }))
 );
+const CookieConsentBanner = lazy(() =>
+  import('./components/CookieConsentBanner').then((m) => ({ default: m.CookieConsentBanner }))
+);
+const LegalPages = lazy(() =>
+  import('./components/LegalPages').then((m) => ({ default: m.LegalPages }))
+);
 const ProductDetailPage = lazy(() =>
   import('./components/ProductDetailPage').then((m) => ({ default: m.ProductDetailPage }))
 );
@@ -135,6 +141,16 @@ import {
   StoreConfig,
 } from './types';
 import {
+  CookieConsentStatus,
+  getCookieConsent,
+  initGa4,
+  setCookieConsent,
+  trackAddToCart,
+  trackLead,
+  trackPageView,
+  trackViewItem,
+} from './utils/analytics';
+import {
   buildWhatsAppSupportUrl,
   formatPkr,
   formatWhatsAppDisplay,
@@ -143,7 +159,48 @@ import {
   toIntlWhatsApp,
 } from './utils/whatsapp';
 
+type AppViewMode = 'store' | 'contact' | 'privacy' | 'terms' | 'admin' | 'not-found';
+type ContactSectionType = 'contact' | 'shipping' | 'returns' | 'about';
+
+function resolveRouteFromLocation(): {
+  viewMode: AppViewMode;
+  contactSection: ContactSectionType;
+} {
+  if (typeof window === 'undefined') {
+    return { viewMode: 'store', contactSection: 'contact' };
+  }
+  const cleanPath = (window.location.pathname || '/').replace(/\/+$/, '').toLowerCase() || '/';
+  const viewParam = new URLSearchParams(window.location.search).get('view')?.trim().toLowerCase();
+
+  if (cleanPath === '/privacy' || viewParam === 'privacy') {
+    return { viewMode: 'privacy', contactSection: 'contact' };
+  }
+  if (cleanPath === '/terms' || viewParam === 'terms') {
+    return { viewMode: 'terms', contactSection: 'contact' };
+  }
+  if (cleanPath === '/admin' || viewParam === 'admin') {
+    return { viewMode: 'admin', contactSection: 'contact' };
+  }
+  if (cleanPath === '/shipping' || viewParam === 'shipping') {
+    return { viewMode: 'contact', contactSection: 'shipping' };
+  }
+  if (cleanPath === '/returns' || viewParam === 'returns') {
+    return { viewMode: 'contact', contactSection: 'returns' };
+  }
+  if (cleanPath === '/about' || viewParam === 'about') {
+    return { viewMode: 'contact', contactSection: 'about' };
+  }
+  if (cleanPath === '/contact' || viewParam === 'contact') {
+    return { viewMode: 'contact', contactSection: 'contact' };
+  }
+  if (cleanPath === '/' || cleanPath === '/index.html') {
+    return { viewMode: 'store', contactSection: 'contact' };
+  }
+  return { viewMode: 'not-found', contactSection: 'contact' };
+}
+
 function ZenovaMartApp() {
+  const initialRoute = resolveRouteFromLocation();
   const [user, setUser] = useState<User | null>(null);
   const [isAdminUser, setIsAdminUser] = useState(false);
   const [adminRole, setAdminRole] = useState<AdminRole>('CEO');
@@ -155,10 +212,13 @@ function ZenovaMartApp() {
   );
   const [productsLoaded, setProductsLoaded] = useState(false);
 
-  const [viewMode, setViewMode] = useState<'store' | 'contact' | 'admin'>('store');
-  const [contactSection, setContactSection] = useState<
-    'contact' | 'shipping' | 'returns' | 'about'
-  >('contact');
+  const [viewMode, setViewMode] = useState<AppViewMode>(initialRoute.viewMode);
+  const [contactSection, setContactSection] = useState<ContactSectionType>(
+    initialRoute.contactSection
+  );
+  const [cookieConsent, setCookieConsentState] = useState<CookieConsentStatus>(() =>
+    getCookieConsent()
+  );
   const [searchQuery, setSearchQuery] = useState(() => {
     try {
       return new URLSearchParams(window.location.search).get('q') || '';
@@ -198,6 +258,20 @@ function ZenovaMartApp() {
       // ignore storage quota errors
     }
   }, [cart]);
+
+  useEffect(() => {
+    const onPopState = () => {
+      const next = resolveRouteFromLocation();
+      setViewMode(next.viewMode);
+      setContactSection(next.contactSection);
+      const sp = new URLSearchParams(window.location.search);
+      if (!sp.get('product') && !sp.get('pid')) {
+        setSelectedProduct(null);
+      }
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
 
   useEffect(() => {
     let cancelled = false;
@@ -466,56 +540,142 @@ function ZenovaMartApp() {
 
   useEffect(() => {
     const brand = storeConfig.brandName || 'Zenova Mart';
-    const baseUrl = window.location.origin + window.location.pathname;
-    const defaultTitle = `${brand} — Pakistan Online Shopping & Cash on Delivery`;
+    const rawOrigin = (storeConfig.seoCanonicalUrl || '').trim();
+    const canonicalRoot = rawOrigin
+      ? rawOrigin.replace(/\/+$/, '')
+      : window.location.origin;
+    const canonicalBase = `${canonicalRoot}/`;
+    const defaultTitle =
+      storeConfig.seoTitle?.trim() ||
+      `${brand} — Pakistan Online Shopping & Cash on Delivery`;
     const defaultDesc =
+      storeConfig.seoDescription?.trim() ||
       'Shop Zenova Mart Pakistan for homeware, smart gadgets, fashion & everyday essentials with fast nationwide Cash on Delivery and WhatsApp order support.';
+    const siteKeywords =
+      storeConfig.seoKeywords?.trim() ||
+      'Zenova Mart, Zenova Mart Pakistan, online shopping Pakistan, Cash on Delivery Pakistan, homeware, smart gadgets, lightning deals';
+    const siteName = storeConfig.ogSiteName?.trim() || brand;
+    let robotsDirective =
+      storeConfig.seoRobots?.trim() ||
+      'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1';
 
     let pageTitle = defaultTitle;
     let pageDesc = defaultDesc;
-    let pageUrl = baseUrl;
+    let ogCardTitle = storeConfig.ogTitle?.trim() || defaultTitle;
+    let ogCardDesc = storeConfig.ogDescription?.trim() || defaultDesc;
+    let pageUrl = canonicalBase;
+    let ogImage = storeConfig.ogImageUrl?.trim()
+      ? storeConfig.ogImageUrl.trim().startsWith('/')
+        ? `${window.location.origin}${storeConfig.ogImageUrl.trim()}`
+        : storeConfig.ogImageUrl.trim()
+      : `${window.location.origin}/src/assets/images/product_shoe_washing_bag_1795872664971.jpg`;
 
-    if (viewMode === 'contact') {
-      pageTitle = `Contact Us & Customer Support | ${brand} Pakistan`;
-      pageDesc = `Get 24/7 customer support, Cash on Delivery details, and 90-day return assistance at ${brand} Pakistan.`;
+    if (viewMode === 'not-found') {
+      pageTitle = `Page Not Found (404) | ${brand} Pakistan`;
+      pageDesc = `The requested page could not be found on ${brand} Pakistan. Explore lightning deals, categories, and nationwide Cash on Delivery essentials.`;
+      ogCardTitle = pageTitle;
+      ogCardDesc = pageDesc;
+      robotsDirective = 'noindex, follow';
+    } else if (viewMode === 'admin') {
+      pageTitle = `Store Admin Portal | ${brand}`;
+      pageDesc = `${brand} administrative catalog, order, and SEO management portal.`;
+      ogCardTitle = pageTitle;
+      ogCardDesc = pageDesc;
+      pageUrl = `${canonicalRoot}/admin`;
+      robotsDirective = 'noindex, nofollow';
+    } else if (viewMode === 'privacy') {
+      pageTitle = `Privacy Policy | ${brand} Pakistan`;
+      pageDesc = `Read how ${brand} Pakistan protects customer Cash on Delivery details, cookies, analytics consent, and WhatsApp order privacy.`;
+      ogCardTitle = pageTitle;
+      ogCardDesc = pageDesc;
+      pageUrl = `${canonicalRoot}/privacy`;
+    } else if (viewMode === 'terms') {
+      pageTitle = `Terms of Use | ${brand} Pakistan`;
+      pageDesc = `Review ${brand} Pakistan terms covering PKR pricing, nationwide Cash on Delivery couriers, 7-day free returns, and 30-day price adjustment.`;
+      ogCardTitle = pageTitle;
+      ogCardDesc = pageDesc;
+      pageUrl = `${canonicalRoot}/terms`;
+    } else if (viewMode === 'contact') {
+      const sectionLabel =
+        contactSection === 'shipping'
+          ? 'Nationwide Cash on Delivery & Shipping'
+          : contactSection === 'returns'
+          ? '7-Day Return & Refund Policy'
+          : contactSection === 'about'
+          ? 'About Zenova Mart Pakistan'
+          : 'Contact Us & Customer Support';
+      pageTitle = `${sectionLabel} | ${brand} Pakistan`;
+      pageDesc = `Get 24/7 customer support, Cash on Delivery details, and 7-day return assistance at ${brand} Pakistan.`;
+      ogCardTitle = pageTitle;
+      ogCardDesc = pageDesc;
+      pageUrl =
+        contactSection === 'contact'
+          ? `${canonicalRoot}/contact`
+          : `${canonicalRoot}/${contactSection}`;
     } else if (selectedProduct) {
       const pid = getDisplayProductId(selectedProduct);
       const priceText = `Rs.${Math.round(selectedProduct.pricePkr).toLocaleString('en-PK')}`;
       pageTitle = `${selectedProduct.title} — ${priceText} | ${brand}`;
       pageDesc = `Order ${selectedProduct.title} (${pid}) for ${priceText} with nationwide Cash on Delivery in Pakistan from ${brand}. ${selectedProduct.description.slice(0, 90)}`;
-      pageUrl = `${baseUrl}?product=${encodeURIComponent(selectedProduct.id)}&pid=${encodeURIComponent(pid)}`;
-    }
-
-    document.title = pageTitle;
-
-    const setMeta = (selector: string, content: string) => {
-      const el = document.querySelector<HTMLMetaElement>(selector);
-      if (el) el.content = content;
-    };
-
-    setMeta('meta[name="description"]', pageDesc);
-    setMeta('meta[property="og:title"]', pageTitle);
-    setMeta('meta[property="og:description"]', pageDesc);
-    setMeta('meta[property="og:url"]', pageUrl);
-    setMeta('meta[name="twitter:title"]', pageTitle);
-    setMeta('meta[name="twitter:description"]', pageDesc);
-
-    const canonical = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
-    if (canonical) {
-      canonical.href = pageUrl;
-    }
-
-    const ldScriptId = 'zenova-product-jsonld';
-    let ldEl = document.getElementById(ldScriptId) as HTMLScriptElement | null;
-    if (selectedProduct) {
-      const resolvedImage = selectedProduct.imageUrl.startsWith('http')
+      ogCardTitle = pageTitle;
+      ogCardDesc = pageDesc;
+      pageUrl = `${canonicalBase}?product=${encodeURIComponent(selectedProduct.id)}&pid=${encodeURIComponent(pid)}`;
+      ogImage = selectedProduct.imageUrl.startsWith('http')
         ? selectedProduct.imageUrl
         : selectedProduct.imageUrl.startsWith('./')
         ? `${window.location.origin}/${selectedProduct.imageUrl.slice(2)}`
         : selectedProduct.imageUrl.startsWith('/')
         ? `${window.location.origin}${selectedProduct.imageUrl}`
-        : `${window.location.origin}/src/assets/images/product_shoe_washing_bag_1795872664971.jpg`;
+        : ogImage;
+    } else if (activeTab !== 'Recommended') {
+      pageTitle = `${activeTab}${selectedSubcategory ? ` — ${selectedSubcategory}` : ''} | ${brand} Pakistan`;
+      pageDesc = `Shop ${activeTab}${selectedSubcategory ? ` (${selectedSubcategory})` : ''} online in Pakistan at ${brand} with nationwide Cash on Delivery.`;
+      ogCardTitle = pageTitle;
+      ogCardDesc = pageDesc;
+    }
 
+    document.title = pageTitle;
+
+    const upsertMeta = (
+      attr: 'name' | 'property',
+      key: string,
+      content: string
+    ) => {
+      let el = document.querySelector<HTMLMetaElement>(`meta[${attr}="${key}"]`);
+      if (!el) {
+        el = document.createElement('meta');
+        el.setAttribute(attr, key);
+        document.head.appendChild(el);
+      }
+      el.content = content;
+    };
+
+    upsertMeta('name', 'description', pageDesc);
+    upsertMeta('name', 'keywords', siteKeywords);
+    upsertMeta('name', 'robots', robotsDirective);
+    upsertMeta('property', 'og:site_name', siteName);
+    upsertMeta('property', 'og:title', ogCardTitle);
+    upsertMeta('property', 'og:description', ogCardDesc);
+    upsertMeta('property', 'og:image', ogImage);
+    upsertMeta('property', 'og:url', pageUrl);
+    upsertMeta('name', 'twitter:title', ogCardTitle);
+    upsertMeta('name', 'twitter:description', ogCardDesc);
+    upsertMeta('name', 'twitter:image', ogImage);
+
+    let canonical = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
+    if (!canonical) {
+      canonical = document.createElement('link');
+      canonical.rel = 'canonical';
+      document.head.appendChild(canonical);
+    }
+    canonical.href = pageUrl;
+
+    initGa4(storeConfig.gaMeasurementId);
+    trackPageView(`${window.location.pathname}${window.location.search}`, pageTitle);
+
+    const ldScriptId = 'zenova-product-jsonld';
+    let ldEl = document.getElementById(ldScriptId) as HTMLScriptElement | null;
+    if (selectedProduct && viewMode === 'store') {
       const productSchema = {
         '@context': 'https://schema.org',
         '@type': 'Product',
@@ -527,7 +687,7 @@ function ZenovaMartApp() {
           name: selectedProduct.brand || brand,
         },
         category: selectedProduct.category,
-        image: resolvedImage,
+        image: ogImage,
         offers: {
           '@type': 'Offer',
           url: pageUrl,
@@ -560,7 +720,7 @@ function ZenovaMartApp() {
     } else if (ldEl) {
       ldEl.remove();
     }
-  }, [selectedProduct, viewMode, storeConfig.brandName]);
+  }, [selectedProduct, viewMode, contactSection, activeTab, selectedSubcategory, storeConfig]);
 
   const activeCategoryGroup = useMemo(
     () =>
@@ -691,18 +851,20 @@ function ZenovaMartApp() {
     setSelectedProduct(null);
     const params = new URLSearchParams(window.location.search);
     if (params.has('product') || params.has('pid')) {
-      window.history.replaceState(null, '', window.location.pathname);
+      window.history.replaceState(null, '', '/');
     }
   };
 
   const handleSelectProduct = (product: Product) => {
+    setViewMode('store');
     setSelectedProduct(product);
     const displayPid = getDisplayProductId(product);
     window.history.replaceState(
       null,
       '',
-      `?product=${encodeURIComponent(product.id)}&pid=${encodeURIComponent(displayPid)}`
+      `/?product=${encodeURIComponent(product.id)}&pid=${encodeURIComponent(displayPid)}`
     );
+    trackViewItem(product);
     void import('./services/firestoreService').then((m) =>
       m.logAnalyticsEvent({
         eventType: 'view',
@@ -733,6 +895,7 @@ function ZenovaMartApp() {
       return [...prev, { product, quantity, selectedColor: color }];
     });
 
+    trackAddToCart(product, quantity);
     void import('./services/firestoreService').then((m) =>
       m.logAnalyticsEvent({
         eventType: 'cart_add',
@@ -768,6 +931,9 @@ function ZenovaMartApp() {
   const handleSelectCategory = (category: string, subcategory?: string) => {
     setViewMode('store');
     clearProductFromUrl();
+    if (window.location.pathname !== '/') {
+      window.history.pushState(null, '', '/');
+    }
     setSearchQuery('');
     setActiveTab(category === 'Featured' ? 'Recommended' : category);
     setSelectedSubcategory(subcategory || null);
@@ -779,6 +945,9 @@ function ZenovaMartApp() {
   const handleGoHome = () => {
     setViewMode('store');
     clearProductFromUrl();
+    if (window.location.pathname !== '/') {
+      window.history.pushState(null, '', '/');
+    }
     setSearchQuery('');
     setActiveTab('Recommended');
     setSelectedSubcategory(null);
@@ -788,10 +957,24 @@ function ZenovaMartApp() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
-  const openContactView = (section: 'contact' | 'shipping' | 'returns' | 'about' = 'contact') => {
+  const openContactView = (section: ContactSectionType = 'contact') => {
     setContactSection(section);
     clearProductFromUrl();
     setViewMode('contact');
+    const targetPath = section === 'contact' ? '/contact' : `/${section}`;
+    if (window.location.pathname !== targetPath) {
+      window.history.pushState(null, '', targetPath);
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const openLegalView = (section: 'privacy' | 'terms') => {
+    clearProductFromUrl();
+    setViewMode(section);
+    const targetPath = `/${section}`;
+    if (window.location.pathname !== targetPath) {
+      window.history.pushState(null, '', targetPath);
+    }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
@@ -911,13 +1094,72 @@ function ZenovaMartApp() {
         onOpenAccount={() => setAccountOpen(true)}
         onOpenSupport={() => setSupportOpen(true)}
         onOpenContact={() => openContactView('contact')}
-        activeView={viewMode}
+        activeView={viewMode === 'contact' ? 'contact' : 'store'}
         userEmail={user?.email}
         mobileMenuOpen={mobileCategoriesOpen}
         onSetMobileMenuOpen={setMobileCategoriesOpen}
       />
 
-      {viewMode === 'contact' ? (
+      {viewMode === 'not-found' ? (
+        <main className="flex-1 bg-[#F6F6F6] py-12 px-4 flex items-center justify-center">
+          <div className="max-w-lg w-full bg-white border border-neutral-200 rounded-2xl p-6 sm:p-8 text-center space-y-4 shadow-2xs">
+            <span className="inline-flex items-center justify-center w-14 h-14 rounded-2xl bg-orange-50 border border-orange-200 text-[#C94500] font-display text-xl font-extrabold">
+              404
+            </span>
+            <h1 className="font-display text-xl sm:text-2xl font-extrabold text-neutral-950">
+              Page Not Found
+            </h1>
+            <p className="text-xs sm:text-sm text-neutral-600 leading-relaxed">
+              The link you followed may have moved or expired. Browse our top-rated Cash on Delivery
+              deals or return to the Zenova Mart homepage.
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-2.5 pt-2">
+              <button
+                type="button"
+                onClick={handleGoHome}
+                className="px-6 py-2.5 min-h-[44px] rounded-full bg-[#C94500] hover:bg-[#B43C00] text-white text-xs sm:text-sm font-bold cursor-pointer transition-colors"
+              >
+                Back to Homepage
+              </button>
+              <button
+                type="button"
+                onClick={() => openContactView('contact')}
+                className="px-5 py-2.5 min-h-[44px] rounded-full border border-neutral-300 hover:border-neutral-900 text-xs sm:text-sm font-bold text-neutral-900 cursor-pointer transition-colors"
+              >
+                Customer Support
+              </button>
+            </div>
+            <div className="pt-3 border-t border-neutral-100 flex flex-wrap items-center justify-center gap-2 text-[11px]">
+              {['Best-Selling', '5-Star Rated', 'New In'].map((quickTab) => (
+                <button
+                  key={quickTab}
+                  type="button"
+                  onClick={() => handleSelectCategory(quickTab)}
+                  className="px-3 py-1.5 rounded-lg bg-neutral-100 hover:bg-orange-50 hover:text-[#B43C00] font-semibold text-neutral-800 cursor-pointer"
+                >
+                  {quickTab}
+                </button>
+              ))}
+            </div>
+          </div>
+        </main>
+      ) : viewMode === 'privacy' || viewMode === 'terms' ? (
+        <Suspense
+          fallback={
+            <div className="min-h-[60vh] flex items-center justify-center text-sm font-semibold text-neutral-600">
+              Loading Legal Information...
+            </div>
+          }
+        >
+          <LegalPages
+            section={viewMode}
+            storeConfig={storeConfig}
+            onBackToStore={handleGoHome}
+            onOpenContact={() => openContactView('contact')}
+            onSwitchSection={(next) => openLegalView(next)}
+          />
+        </Suspense>
+      ) : viewMode === 'contact' ? (
         <Suspense
           fallback={
             <div className="min-h-[60vh] flex items-center justify-center text-sm font-semibold text-neutral-600">
@@ -928,10 +1170,7 @@ function ZenovaMartApp() {
           <ContactPage
             initialSection={contactSection}
             storeConfig={storeConfig}
-            onBackToStore={() => {
-              setViewMode('store');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
+            onBackToStore={handleGoHome}
             onOpenTrackOrders={() => setAccountOpen(true)}
           />
         </Suspense>
@@ -955,6 +1194,7 @@ function ZenovaMartApp() {
               onOpenShare={(p) => setShareProduct(p)}
               onSelectRelated={(p) => handleSelectProduct(p)}
               onWhatsAppClick={(p, phoneRaw) => {
+                trackLead('whatsapp_product', p.title);
                 void import('./services/firestoreService').then((m) =>
                   m.logAnalyticsEvent({
                     eventType: 'whatsapp_click',
@@ -977,7 +1217,11 @@ function ZenovaMartApp() {
                 <Truck className="w-3.5 h-3.5 shrink-0" />
                 {effectiveShippingBarTitle}
               </span>
-              <span className="text-[#FDE047] shrink-0">{storeConfig.returnsBarTitle}</span>
+              <span className="text-[#FDE047] shrink-0">
+                {storeConfig.returnsBarTitle.toLowerCase().includes('7')
+                  ? storeConfig.returnsBarTitle
+                  : `${storeConfig.returnsBarTitle} · Up to 7 days`}
+              </span>
             </div>
           )}
 
@@ -1016,7 +1260,7 @@ function ZenovaMartApp() {
                       </h1>
                       <p className="text-xs sm:text-[15px] text-orange-50/95 max-w-lg leading-relaxed">
                         {storeConfig.heroSubheadline ||
-                          'Cash on Delivery nationwide with transparent delivery charges, 90-day returns, and 30-day price adjustments across everyday finds.'}
+                          'Cash on Delivery nationwide with transparent delivery charges, 7-day free returns, and 30-day price adjustments across everyday finds.'}
                       </p>
 
                       <div className="flex flex-wrap items-center gap-3 pt-1.5">
@@ -1132,7 +1376,7 @@ function ZenovaMartApp() {
                               <div className="relative aspect-square rounded-lg overflow-hidden bg-neutral-100">
                                 <img
                                   src={item.imageUrl}
-                                  alt=""
+                                  alt={`Photo of ${item.title}`}
                                   width={180}
                                   height={180}
                                   loading="lazy"
@@ -1970,7 +2214,7 @@ function ZenovaMartApp() {
                   className="min-h-[38px] py-1.5 flex items-center gap-2 text-left hover:text-white cursor-pointer"
                 >
                   <ShieldCheck className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                  90-day Return & Refund policy
+                  7-day Return & Refund policy
                 </button>
               </li>
               <li>
@@ -2017,6 +2261,20 @@ function ZenovaMartApp() {
           <div className="max-w-[1440px] mx-auto px-4 py-4 flex flex-col sm:flex-row items-center justify-between gap-3 text-[11px] text-neutral-400">
             <span>© {new Date().getFullYear()} {storeConfig.brandName} Pakistan. All rights reserved.</span>
             <div className="flex flex-wrap items-center justify-center gap-4">
+              <button
+                type="button"
+                onClick={() => openLegalView('privacy')}
+                className="min-h-[36px] py-1.5 px-1.5 text-neutral-300 hover:text-white underline cursor-pointer"
+              >
+                Privacy Policy
+              </button>
+              <button
+                type="button"
+                onClick={() => openLegalView('terms')}
+                className="min-h-[36px] py-1.5 px-1.5 text-neutral-300 hover:text-white underline cursor-pointer"
+              >
+                Terms of Use
+              </button>
               <span className="font-mono-num text-neutral-300">
                 Helpline: {primaryWaDisplay} · {secondaryWaDisplay}
               </span>
@@ -2068,6 +2326,22 @@ function ZenovaMartApp() {
             isOpen={accountOpen}
             user={user}
             onClose={() => setAccountOpen(false)}
+          />
+        </Suspense>
+      )}
+
+      {cookieConsent === null && (
+        <Suspense fallback={null}>
+          <CookieConsentBanner
+            onAcceptAll={() => {
+              setCookieConsent('accepted');
+              setCookieConsentState('accepted');
+            }}
+            onEssentialOnly={() => {
+              setCookieConsent('essential');
+              setCookieConsentState('essential');
+            }}
+            onOpenPrivacy={() => openLegalView('privacy')}
           />
         </Suspense>
       )}

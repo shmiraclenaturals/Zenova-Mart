@@ -28,6 +28,12 @@ import {
   toIntlWhatsApp,
 } from '../utils/whatsapp';
 import { resolveColorGalleryIndex } from '../utils/colorMapping';
+import { trackBeginCheckout, trackLead, trackPurchase } from '../utils/analytics';
+import {
+  checkClientRateLimit,
+  isValidPhoneInput,
+  recordClientSubmission,
+} from '../utils/antiSpam';
 import { WhatsAppIcon } from './WhatsAppIcon';
 
 interface CartCheckoutDrawerProps {
@@ -58,6 +64,7 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
   const [city, setCity] = useState('Lahore');
   const [address, setAddress] = useState('');
   const [notes, setNotes] = useState('');
+  const [honeypot, setHoneypot] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [confirmedOrder, setConfirmedOrder] = useState<{
@@ -112,6 +119,10 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
   };
 
   const validateCustomerFields = (): boolean => {
+    if (honeypot.trim().length > 0) {
+      setErrorMsg('Order submission blocked by anti-spam check.');
+      return false;
+    }
     if (items.length === 0) {
       setErrorMsg('Your cart is empty.');
       return false;
@@ -120,12 +131,17 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
       setErrorMsg('Please enter your full name.');
       return false;
     }
-    if (phone.trim().length < 7) {
+    if (!isValidPhoneInput(phone)) {
       setErrorMsg('Please enter a valid mobile / WhatsApp number (e.g. 03XX-XXXXXXX).');
       return false;
     }
     if (address.trim().length < 5) {
       setErrorMsg('Please enter your complete delivery street address.');
+      return false;
+    }
+    const rl = checkClientRateLimit('cod_order', 5, 10 * 60_000, 15_000);
+    if (!rl.allowed) {
+      setErrorMsg(rl.reason || 'Please wait a moment before placing another order.');
       return false;
     }
     return true;
@@ -139,6 +155,7 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
     if (!validateCustomerFields()) return;
 
     setSubmitting(true);
+    trackBeginCheckout(items, grandTotal);
     try {
       const orderItems = await buildOrderItemsWithImages();
       const { orderCode } = await createCodOrder({
@@ -183,6 +200,11 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
           )
         : undefined;
 
+      recordClientSubmission('cod_order');
+      trackPurchase(orderCode, items, grandTotal, deliveryFee);
+      if (openWhatsAppIntl) {
+        trackLead('whatsapp_cart_order', orderCode);
+      }
       setConfirmedOrder({
         orderCode,
         subtotalPkr: subtotal,
@@ -280,6 +302,9 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
                           <img
                             src={imgSrc}
                             alt={it.product.title}
+                            width={36}
+                            height={36}
+                            decoding="async"
                             referrerPolicy="no-referrer"
                             draggable={false}
                             className="w-9 h-9 rounded-md object-cover border border-neutral-200 bg-white shrink-0"
@@ -438,6 +463,9 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
                     <img
                       src={thumbUrl}
                       alt={item.product.title}
+                      width={80}
+                      height={80}
+                      decoding="async"
                       referrerPolicy="no-referrer"
                       draggable={false}
                       className="w-20 h-20 rounded-lg object-cover bg-neutral-100 shrink-0"
@@ -495,6 +523,16 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
 
               {/* Customer Delivery Details Form (shared for COD & WhatsApp Orders so Admin Panel + WhatsApp receive Photo, Name, Phone & Address) */}
               <form onSubmit={handleSubmitCod} className="space-y-3 border-t border-neutral-200 pt-4">
+                <input
+                  type="text"
+                  name="companyWebsite"
+                  value={honeypot}
+                  onChange={(e) => setHoneypot(e.target.value)}
+                  tabIndex={-1}
+                  autoComplete="off"
+                  aria-hidden="true"
+                  className="hidden"
+                />
                 <div className="flex items-center justify-between">
                   <h3 className="text-sm font-bold text-neutral-900">
                     Delivery Details (Name, Phone &amp; Address)

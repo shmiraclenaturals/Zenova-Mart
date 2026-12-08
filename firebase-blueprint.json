@@ -284,6 +284,24 @@
         "freeDeliveryThresholdPkr": { "type": "number" },
         "defaultPageSize": { "type": "number" },
         "quickTabImages": { "type": "object" },
+        "seoTitle": { "type": "string", "maxLength": 100 },
+        "seoDescription": { "type": "string", "maxLength": 300 },
+        "seoKeywords": { "type": "string", "maxLength": 400 },
+        "ogSiteName": { "type": "string", "maxLength": 60 },
+        "ogTitle": { "type": "string", "maxLength": 100 },
+        "ogDescription": { "type": "string", "maxLength": 300 },
+        "ogImageUrl": { "type": "string", "maxLength": 250000 },
+        "seoCanonicalUrl": { "type": "string", "maxLength": 200 },
+        "seoRobots": {
+          "type": "string",
+          "enum": [
+            "index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1",
+            "index, follow",
+            "noindex, follow",
+            "noindex, nofollow"
+          ]
+        },
+        "gaMeasurementId": { "type": "string", "maxLength": 32 },
         "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
         "updatedAt": { "type": "string", "format": "date-time" }
       },

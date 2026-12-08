@@ -3,15 +3,64 @@
  * safely under target bytes so it persists reliably inside Firestore documents
  * and remains permanently locked once saved.
  */
+const ALLOWED_IMAGE_MIME_TYPES = new Set([
+  'image/png',
+  'image/jpeg',
+  'image/jpg',
+  'image/webp',
+  'image/gif',
+]);
+const MAX_UPLOAD_RAW_BYTES = 12 * 1024 * 1024;
+
+async function validateImageUpload(file: File): Promise<void> {
+  const mime = (file.type || '').toLowerCase();
+  if (!ALLOWED_IMAGE_MIME_TYPES.has(mime)) {
+    throw new Error('Only PNG, JPG, WebP, or GIF image files are allowed.');
+  }
+  if (file.size <= 0 || file.size > MAX_UPLOAD_RAW_BYTES) {
+    throw new Error('Image file size must be between 1 byte and 12 MB.');
+  }
+  const header = new Uint8Array(await file.slice(0, 12).arrayBuffer());
+  const isPng =
+    header.length >= 4 &&
+    header[0] === 0x89 &&
+    header[1] === 0x50 &&
+    header[2] === 0x4e &&
+    header[3] === 0x47;
+  const isJpeg =
+    header.length >= 3 &&
+    header[0] === 0xff &&
+    header[1] === 0xd8 &&
+    header[2] === 0xff;
+  const isGif =
+    header.length >= 4 &&
+    header[0] === 0x47 &&
+    header[1] === 0x49 &&
+    header[2] === 0x46 &&
+    header[3] === 0x38;
+  const isWebp =
+    header.length >= 12 &&
+    header[0] === 0x52 &&
+    header[1] === 0x49 &&
+    header[2] === 0x46 &&
+    header[3] === 0x46 &&
+    header[8] === 0x57 &&
+    header[9] === 0x45 &&
+    header[10] === 0x42 &&
+    header[11] === 0x50;
+
+  if (!isPng && !isJpeg && !isGif && !isWebp) {
+    throw new Error('Uploaded file content is not a valid PNG, JPG, WebP, or GIF image.');
+  }
+}
+
 async function compressImageInternal(
   file: File,
   maxDimension: number,
   targetBytes: number,
   maxAllowedBytes: number
 ): Promise<string> {
-  if (!file.type.startsWith('image/')) {
-    throw new Error('Please upload a valid image file (PNG, JPG, WebP).');
-  }
+  await validateImageUpload(file);
 
   const imageUrl = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();
@@ -92,9 +141,7 @@ export async function compressReviewImage(file: File): Promise<string> {
 }
 
 export async function compressLogoImage(file: File): Promise<string> {
-  if (!file.type.startsWith('image/')) {
-    throw new Error('Please upload a valid logo image file (PNG, JPG, WebP).');
-  }
+  await validateImageUpload(file);
 
   const imageUrl = await new Promise<string>((resolve, reject) => {
     const reader = new FileReader();

@@ -46,10 +46,27 @@ function emailToInviteIdServer(email: string): string {
   return `inv-${safe}`;
 }
 
+const PBKDF2_V2_ITERATIONS = 600000;
+const VAULT_COOKIE_NAME = 'zm_admin_vault';
+const ALLOWED_GOOGLE_API_HOSTS = new Set([
+  'identitytoolkit.googleapis.com',
+  'firestore.googleapis.com',
+]);
+
+function assertSafeGoogleApiUrl(rawUrl: string): URL {
+  const parsed = new URL(rawUrl);
+  if (parsed.protocol !== 'https:' || !ALLOWED_GOOGLE_API_HOSTS.has(parsed.hostname)) {
+    throw new Error('Blocked disallowed outbound request target.');
+  }
+  return parsed;
+}
+
 function hashLockPassword(password: string): string {
   const salt = crypto.randomBytes(16).toString('hex');
-  const derived = crypto.pbkdf2Sync(password, salt, 100000, 32, 'sha256').toString('hex');
-  return `pbkdf2$${salt}$${derived}`;
+  const derived = crypto
+    .pbkdf2Sync(password, salt, PBKDF2_V2_ITERATIONS, 32, 'sha256')
+    .toString('hex');
+  return `pbkdf2v2$${salt}$${derived}`;
 }
 
 function verifyPasswordHash(password: string, stored: string): boolean {
@@ -58,6 +75,12 @@ function verifyPasswordHash(password: string, stored: string): boolean {
   const [alg, salt, hexHash] = parts;
   if (!salt || !hexHash) return false;
   try {
+    if (alg === 'pbkdf2v2') {
+      const derived = crypto.pbkdf2Sync(password, salt, PBKDF2_V2_ITERATIONS, 32, 'sha256');
+      const storedBuf = Buffer.from(hexHash, 'hex');
+      if (derived.length !== storedBuf.length) return false;
+      return crypto.timingSafeEqual(derived, storedBuf);
+    }
     if (alg === 'pbkdf2') {
       const derived = crypto.pbkdf2Sync(password, salt, 100000, 32, 'sha256');
       const storedBuf = Buffer.from(hexHash, 'hex');
@@ -132,8 +155,11 @@ function verifyPreAuthToken(token: string, expectedEmail: string): boolean {
 function signVaultToken(email: string, uid: string): string {
   const payload = Buffer.from(
     JSON.stringify({
+      alg: 'HS256',
       email: email.toLowerCase(),
       uid,
+      jti: crypto.randomBytes(12).toString('hex'),
+      iat: Date.now(),
       exp: Date.now() + 8 * 60 * 60 * 1000,
     })
   ).toString('base64url');
@@ -144,7 +170,7 @@ function signVaultToken(email: string, uid: string): string {
   return `${payload}.${sig}`;
 }
 
-function verifyVaultToken(token: string, expectedUid: string): boolean {
+function verifyVaultToken(token: string, expectedUid: string, expectedEmail?: string): boolean {
   const dot = token.indexOf('.');
   if (dot <= 0) return false;
   const payload = token.slice(0, dot);
@@ -160,13 +186,61 @@ function verifyVaultToken(token: string, expectedUid: string): boolean {
   }
   try {
     const parsed = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as {
+      alg?: string;
       uid?: string;
+      email?: string;
       exp?: number;
     };
-    return parsed.uid === expectedUid && typeof parsed.exp === 'number' && parsed.exp > Date.now();
+    const emailMatches =
+      !expectedEmail ||
+      (typeof parsed.email === 'string' && parsed.email === expectedEmail.toLowerCase());
+    return (
+      parsed.alg === 'HS256' &&
+      parsed.uid === expectedUid &&
+      emailMatches &&
+      typeof parsed.exp === 'number' &&
+      parsed.exp > Date.now()
+    );
   } catch {
     return false;
   }
+}
+
+function readCookieValue(cookieHeader: string | undefined, name: string): string {
+  if (!cookieHeader) return '';
+  for (const part of cookieHeader.split(';')) {
+    const eq = part.indexOf('=');
+    if (eq <= 0) continue;
+    const key = part.slice(0, eq).trim();
+    if (key === name) {
+      try {
+        return decodeURIComponent(part.slice(eq + 1).trim());
+      } catch {
+        return '';
+      }
+    }
+  }
+  return '';
+}
+
+function extractVaultToken(req: express.Request): string {
+  const headerToken = String(req.headers['x-admin-vault-token'] || '').trim();
+  if (headerToken) return headerToken;
+  return readCookieValue(req.headers.cookie, VAULT_COOKIE_NAME);
+}
+
+function setVaultHttpOnlyCookie(res: express.Response, token: string): void {
+  res.append(
+    'Set-Cookie',
+    `${VAULT_COOKIE_NAME}=${encodeURIComponent(token)}; Path=/api; Max-Age=28800; HttpOnly; Secure; SameSite=None; Partitioned`
+  );
+}
+
+function clearVaultHttpOnlyCookie(res: express.Response): void {
+  res.append(
+    'Set-Cookie',
+    `${VAULT_COOKIE_NAME}=; Path=/api; Max-Age=0; HttpOnly; Secure; SameSite=None; Partitioned`
+  );
 }
 
 interface VerifiedFirebaseUser {
@@ -184,15 +258,16 @@ async function authenticateFirebaseBearer(
   if (!idToken || idToken.length > 8192) return null;
 
   try {
-    const res = await fetch(
-      `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(firebaseConfig.apiKey)}`,
-      {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ idToken }),
-        signal: AbortSignal.timeout(4000),
-      }
+    const safeUrl = assertSafeGoogleApiUrl(
+      `https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=${encodeURIComponent(firebaseConfig.apiKey)}`
     );
+    const res = await fetch(safeUrl, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ idToken }),
+      redirect: 'error',
+      signal: AbortSignal.timeout(4000),
+    });
     if (!res.ok) return null;
     const data = (await res.json()) as {
       users?: Array<{ localId?: string; email?: string; emailVerified?: boolean }>;
@@ -461,10 +536,112 @@ interface ResolvedProductMeta {
 
 function escapeHtmlAttr(input: string): string {
   return input
+    .replace(/[\u0000-\u001f\u007f]/g, '')
     .replace(/&/g, '&amp;')
     .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+    .replace(/`/g, '&#96;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;');
+}
+
+function hasUnsafeNoSqlKeys(value: unknown, depth = 0): boolean {
+  if (depth > 8 || value === null || typeof value !== 'object') return false;
+  if (Array.isArray(value)) {
+    return value.some((item) => hasUnsafeNoSqlKeys(item, depth + 1));
+  }
+  for (const key of Object.keys(value as Record<string, unknown>)) {
+    if (
+      key.startsWith('$') ||
+      key === '__proto__' ||
+      key === 'constructor' ||
+      key === 'prototype'
+    ) {
+      return true;
+    }
+    if (hasUnsafeNoSqlKeys((value as Record<string, unknown>)[key], depth + 1)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+const rateLimitBuckets = new Map<string, number[]>();
+
+interface RateLimitOutcome {
+  retryAfter: number;
+  limit: number;
+  remaining: number;
+  resetEpochSec: number;
+}
+
+function checkRateLimitDetailed(
+  bucketKey: string,
+  maxRequests: number,
+  windowMs: number
+): RateLimitOutcome {
+  const now = Date.now();
+  const cutoff = now - windowMs;
+  const existing = (rateLimitBuckets.get(bucketKey) || []).filter((ts) => ts > cutoff);
+  if (existing.length >= maxRequests) {
+    rateLimitBuckets.set(bucketKey, existing);
+    const oldest = existing[0] ?? now;
+    const retryAfter = Math.max(1, Math.ceil((oldest + windowMs - now) / 1000));
+    return {
+      retryAfter,
+      limit: maxRequests,
+      remaining: 0,
+      resetEpochSec: Math.ceil((oldest + windowMs) / 1000),
+    };
+  }
+  existing.push(now);
+  rateLimitBuckets.set(bucketKey, existing);
+  if (rateLimitBuckets.size > 5000) {
+    for (const [k, stamps] of rateLimitBuckets.entries()) {
+      if (stamps.every((ts) => ts <= cutoff)) {
+        rateLimitBuckets.delete(k);
+      }
+    }
+  }
+  const oldestAfter = existing[0] ?? now;
+  return {
+    retryAfter: 0,
+    limit: maxRequests,
+    remaining: Math.max(0, maxRequests - existing.length),
+    resetEpochSec: Math.ceil((oldestAfter + windowMs) / 1000),
+  };
+}
+
+function applyRateLimitHeaders(res: express.Response, outcome: RateLimitOutcome): void {
+  res.setHeader('RateLimit-Limit', String(outcome.limit));
+  res.setHeader('RateLimit-Remaining', String(outcome.remaining));
+  res.setHeader('RateLimit-Reset', String(outcome.resetEpochSec));
+}
+
+function checkRateLimit(bucketKey: string, maxRequests: number, windowMs: number): number {
+  return checkRateLimitDetailed(bucketKey, maxRequests, windowMs).retryAfter;
+}
+
+function verifyWebhookSignature(
+  rawBody: string,
+  signatureHeader: string | undefined,
+  timestampHeader: string | undefined,
+  secret: string
+): boolean {
+  if (!secret || !signatureHeader || !timestampHeader) return false;
+  const tsMs = Number(timestampHeader) * (timestampHeader.length <= 10 ? 1000 : 1);
+  if (!Number.isFinite(tsMs) || Math.abs(Date.now() - tsMs) > 5 * 60 * 1000) {
+    return false;
+  }
+  const cleanSig = signatureHeader.replace(/^sha256=/i, '').trim();
+  if (!/^[0-9a-fA-F]{64}$/.test(cleanSig)) return false;
+  const expected = crypto
+    .createHmac('sha256', secret)
+    .update(`${timestampHeader}.${rawBody}`)
+    .digest('hex');
+  const a = Buffer.from(cleanSig, 'hex');
+  const b = Buffer.from(expected, 'hex');
+  return a.length === b.length && crypto.timingSafeEqual(a, b);
 }
 
 function readStringField(field: unknown): string {
@@ -555,17 +732,20 @@ function sendImageFromSource(res: express.Response, imageUrl: string): boolean {
         ? Buffer.from(raw, 'base64').toString('utf8')
         : decodeURIComponent(raw);
       res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
+      res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'");
+      res.setHeader('X-Content-Type-Options', 'nosniff');
       res.setHeader('Cache-Control', 'public, max-age=86400');
       res.status(200).send(svgText);
       return true;
     }
   }
 
-  const base64Match = /^data:(image\/[a-zA-Z0-9+.-]+);base64,(.+)$/.exec(imageUrl);
+  const base64Match = /^data:(image\/(?:png|jpeg|jpg|webp|gif));base64,(.+)$/.exec(imageUrl);
   if (base64Match) {
     const mimeType = base64Match[1];
     const buffer = Buffer.from(base64Match[2], 'base64');
     res.setHeader('Content-Type', mimeType);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Cache-Control', 'public, max-age=86400');
     res.status(200).send(buffer);
     return true;
@@ -573,12 +753,11 @@ function sendImageFromSource(res: express.Response, imageUrl: string): boolean {
 
   if (imageUrl.startsWith('/assets/') || imageUrl.startsWith('assets/')) {
     const relPath = imageUrl.replace(/^\/+/, '');
-    const candidates = [
-      path.resolve(__dirname, 'public', relPath),
-      path.resolve(__dirname, 'dist', relPath),
-    ];
-    for (const filePath of candidates) {
-      if (fs.existsSync(filePath)) {
+    const baseDirs = [path.resolve(__dirname, 'public'), path.resolve(__dirname, 'dist')];
+    for (const baseDir of baseDirs) {
+      const filePath = path.resolve(baseDir, relPath);
+      if (filePath.startsWith(baseDir + path.sep) && fs.existsSync(filePath)) {
+        res.setHeader('X-Content-Type-Options', 'nosniff');
         res.setHeader('Cache-Control', 'public, max-age=86400');
         res.sendFile(filePath);
         return true;
@@ -588,12 +767,15 @@ function sendImageFromSource(res: express.Response, imageUrl: string): boolean {
 
   if (imageUrl.startsWith('/src/assets/') || imageUrl.startsWith('./src/assets/')) {
     const relPath = imageUrl.replace(/^\.?\//, '');
-    const candidates = [
-      path.resolve(__dirname, relPath),
-      path.resolve(__dirname, 'dist', relPath),
+    const baseDirs = [
+      path.resolve(__dirname, 'src', 'assets'),
+      path.resolve(__dirname, 'dist', 'src', 'assets'),
     ];
-    for (const filePath of candidates) {
-      if (fs.existsSync(filePath)) {
+    const subPath = relPath.replace(/^src\/assets\//, '');
+    for (const baseDir of baseDirs) {
+      const filePath = path.resolve(baseDir, subPath);
+      if (filePath.startsWith(baseDir + path.sep) && fs.existsSync(filePath)) {
+        res.setHeader('X-Content-Type-Options', 'nosniff');
         res.setHeader('Cache-Control', 'public, max-age=86400');
         res.sendFile(filePath);
         return true;
@@ -604,19 +786,156 @@ function sendImageFromSource(res: express.Response, imageUrl: string): boolean {
   return false;
 }
 
-function injectProductOpenGraph(html: string, origin: string, product: ResolvedProductMeta | null): string {
-  const fallbackImg = escapeHtmlAttr(`${origin}/src/assets/images/product_shoe_washing_bag_1795872664971.jpg`);
-  const defaultTitle = 'Zenova Mart — Pakistan Online Shopping & Cash on Delivery';
-  const defaultDesc =
-    'Shop Zenova Mart Pakistan for homeware, smart gadgets, fashion & everyday essentials with fast nationwide Cash on Delivery and WhatsApp order support.';
+interface PublicStoreSeoConfig {
+  brandName: string;
+  seoTitle: string;
+  seoDescription: string;
+  seoKeywords: string;
+  ogSiteName: string;
+  ogTitle: string;
+  ogDescription: string;
+  ogImageUrl: string;
+  seoCanonicalUrl: string;
+  seoRobots: string;
+}
+
+const DEFAULT_PUBLIC_SEO: PublicStoreSeoConfig = {
+  brandName: 'Zenova Mart',
+  seoTitle: 'Zenova Mart — Pakistan Online Shopping & Cash on Delivery',
+  seoDescription:
+    'Shop Zenova Mart Pakistan for homeware, smart gadgets, fashion & everyday essentials with fast nationwide Cash on Delivery and WhatsApp order support.',
+  seoKeywords:
+    'Zenova Mart, Zenova Mart Pakistan, zenovamart.indevs.in, online shopping Pakistan, Cash on Delivery Pakistan, homeware, smart gadgets, lightning deals',
+  ogSiteName: 'Zenova Mart',
+  ogTitle: '',
+  ogDescription: '',
+  ogImageUrl: '',
+  seoCanonicalUrl: '',
+  seoRobots: 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1',
+};
+
+let seoCacheValue: PublicStoreSeoConfig | null = null;
+let seoCacheExpiresAt = 0;
+
+async function fetchPublicStoreSeoConfig(): Promise<PublicStoreSeoConfig> {
+  if (seoCacheValue && Date.now() < seoCacheExpiresAt) {
+    return seoCacheValue;
+  }
+  try {
+    const endpoint = assertSafeGoogleApiUrl(
+      `https://firestore.googleapis.com/v1/projects/${firebaseConfig.projectId}/databases/${firebaseConfig.firestoreDatabaseId}/documents/store_config/main`
+    );
+    const res = await fetch(endpoint, { signal: AbortSignal.timeout(2200) });
+    if (res.ok) {
+      const docJson = (await res.json()) as { fields?: Record<string, unknown> };
+      const f = docJson.fields;
+      if (f) {
+        const next: PublicStoreSeoConfig = {
+          brandName: readStringField(f.brandName) || DEFAULT_PUBLIC_SEO.brandName,
+          seoTitle: readStringField(f.seoTitle) || DEFAULT_PUBLIC_SEO.seoTitle,
+          seoDescription: readStringField(f.seoDescription) || DEFAULT_PUBLIC_SEO.seoDescription,
+          seoKeywords: readStringField(f.seoKeywords) || DEFAULT_PUBLIC_SEO.seoKeywords,
+          ogSiteName: readStringField(f.ogSiteName) || DEFAULT_PUBLIC_SEO.ogSiteName,
+          ogTitle: readStringField(f.ogTitle),
+          ogDescription: readStringField(f.ogDescription),
+          ogImageUrl: readStringField(f.ogImageUrl),
+          seoCanonicalUrl: readStringField(f.seoCanonicalUrl),
+          seoRobots: readStringField(f.seoRobots) || DEFAULT_PUBLIC_SEO.seoRobots,
+        };
+        seoCacheValue = next;
+        seoCacheExpiresAt = Date.now() + 30_000;
+        return next;
+      }
+    }
+  } catch {
+    // Non-blocking fallback to default SEO metadata
+  }
+  return seoCacheValue || DEFAULT_PUBLIC_SEO;
+}
+
+const KNOWN_SPA_PATHS = new Set([
+  '/',
+  '/index.html',
+  '/contact',
+  '/privacy',
+  '/terms',
+  '/admin',
+  '/shipping',
+  '/returns',
+  '/about',
+]);
+
+function normalizePathname(rawPathname: string): string {
+  const clean = rawPathname.replace(/\/+$/, '').toLowerCase();
+  return clean || '/';
+}
+
+function isKnownSpaRoute(rawPathname: string): boolean {
+  return KNOWN_SPA_PATHS.has(normalizePathname(rawPathname));
+}
+
+function injectProductOpenGraph(
+  html: string,
+  origin: string,
+  product: ResolvedProductMeta | null,
+  seo: PublicStoreSeoConfig = DEFAULT_PUBLIC_SEO,
+  pathname = '/'
+): string {
+  const brand = seo.brandName || 'Zenova Mart';
+  const cleanPath = normalizePathname(pathname);
+  const canonicalOrigin = seo.seoCanonicalUrl?.trim().startsWith('https://')
+    ? seo.seoCanonicalUrl.trim().replace(/\/+$/, '')
+    : origin;
+
+  let baseTitle = seo.seoTitle || DEFAULT_PUBLIC_SEO.seoTitle;
+  let baseDesc = seo.seoDescription || DEFAULT_PUBLIC_SEO.seoDescription;
+  let robotsDirective = seo.seoRobots || DEFAULT_PUBLIC_SEO.seoRobots;
+  let pagePathSuffix = '';
+
+  if (cleanPath === '/privacy') {
+    baseTitle = `Privacy Policy | ${brand} Pakistan`;
+    baseDesc = `Read how ${brand} Pakistan protects customer Cash on Delivery details, cookies, analytics consent, and WhatsApp order privacy.`;
+    pagePathSuffix = '/privacy';
+  } else if (cleanPath === '/terms') {
+    baseTitle = `Terms of Use | ${brand} Pakistan`;
+    baseDesc = `Review ${brand} Pakistan terms covering PKR pricing, nationwide Cash on Delivery couriers, 7-day free returns, and 30-day price adjustment.`;
+    pagePathSuffix = '/terms';
+  } else if (cleanPath === '/contact' || cleanPath === '/shipping' || cleanPath === '/returns' || cleanPath === '/about') {
+    baseTitle = `Contact Us & Customer Support | ${brand} Pakistan`;
+    baseDesc = `Get 24/7 customer support, Cash on Delivery details, and 7-day return assistance at ${brand} Pakistan.`;
+    pagePathSuffix = cleanPath;
+  } else if (cleanPath === '/admin') {
+    baseTitle = `Store Admin Portal | ${brand}`;
+    baseDesc = `${brand} administrative catalog, order, and SEO management portal.`;
+    robotsDirective = 'noindex, nofollow';
+    pagePathSuffix = '/admin';
+  } else if (!KNOWN_SPA_PATHS.has(cleanPath)) {
+    baseTitle = `Page Not Found (404) | ${brand} Pakistan`;
+    baseDesc = `The requested page could not be found on ${brand} Pakistan.`;
+    robotsDirective = 'noindex, follow';
+  }
+
+  const configuredOgImg = seo.ogImageUrl?.trim()
+    ? seo.ogImageUrl.trim().startsWith('data:')
+      ? `${origin}/api/seo-og-image`
+      : seo.ogImageUrl.trim().startsWith('/')
+      ? `${origin}${seo.ogImageUrl.trim()}`
+      : seo.ogImageUrl.trim()
+    : `${origin}/src/assets/images/product_shoe_washing_bag_1795872664971.jpg`;
 
   const title = product
     ? escapeHtmlAttr(
         `${product.title} [ID: ${
           product.sku.trim() || `ZM-${product.id.replace(/[^a-zA-Z0-9]/g, '').slice(-6).toUpperCase()}`
-        }] — Rs.${Math.round(product.pricePkr).toLocaleString('en-PK')} | Zenova Mart`
+        }] — Rs.${Math.round(product.pricePkr).toLocaleString('en-PK')} | ${brand}`
       )
-    : escapeHtmlAttr(defaultTitle);
+    : escapeHtmlAttr(baseTitle);
+
+  const ogTitle = product
+    ? title
+    : cleanPath === '/' && seo.ogTitle?.trim()
+    ? escapeHtmlAttr(seo.ogTitle.trim())
+    : title;
 
   const desc = product
     ? escapeHtmlAttr(
@@ -626,40 +945,50 @@ function injectProductOpenGraph(html: string, origin: string, product: ResolvedP
           product.pricePkr
         ).toLocaleString('en-PK')} (Cash on Delivery Pakistan) — ${product.description.slice(0, 125)}`
       )
-    : escapeHtmlAttr(defaultDesc);
+    : escapeHtmlAttr(baseDesc);
+
+  const ogDesc = product
+    ? desc
+    : cleanPath === '/' && seo.ogDescription?.trim()
+    ? escapeHtmlAttr(seo.ogDescription.trim())
+    : desc;
 
   const ogImage = product
     ? escapeHtmlAttr(`${origin}/api/product-image/${encodeURIComponent(product.id)}`)
-    : fallbackImg;
+    : escapeHtmlAttr(configuredOgImg);
 
   const ogUrl = product
     ? escapeHtmlAttr(
-        `${origin}/?product=${encodeURIComponent(product.id)}&pid=${encodeURIComponent(
+        `${canonicalOrigin}/?product=${encodeURIComponent(product.id)}&pid=${encodeURIComponent(
           product.sku.trim() || `ZM-${product.id.replace(/[^a-zA-Z0-9]/g, '').slice(-6).toUpperCase()}`
         )}`
       )
-    : escapeHtmlAttr(origin);
+    : escapeHtmlAttr(`${canonicalOrigin}${pagePathSuffix || '/'}`);
 
-  let updated = html
-    .replace(/__OG_TITLE__/g, title)
-    .replace(/__OG_DESCRIPTION__/g, desc)
+  const keywords = escapeHtmlAttr(seo.seoKeywords || DEFAULT_PUBLIC_SEO.seoKeywords);
+  const siteName = escapeHtmlAttr(seo.ogSiteName || brand);
+  const safeRobots = escapeHtmlAttr(robotsDirective);
+
+  const updated = html
+    .replace(/__OG_TITLE__/g, ogTitle)
+    .replace(/__OG_DESCRIPTION__/g, ogDesc)
     .replace(/__OG_IMAGE__/g, ogImage)
     .replace(/__OG_URL__/g, ogUrl);
 
-  if (product) {
-    updated = updated.replace(/<title>.*?<\/title>/, `<title>${title}</title>`);
-  }
-
   return updated
+    .replace(/<title>.*?<\/title>/is, `<title>${title}</title>`)
     .replace(/<link\s+rel="canonical"\s+href="[^"]*"\s*\/?>/i, `<link rel="canonical" href="${ogUrl}" />`)
-    .replace(/<meta\s+name="description"\s+content="[^"]*"\s*\/?>/i, `<meta name="description" content="${desc}" />`)
-    .replace(/<meta\s+property="og:title"\s+content="[^"]*"\s*\/?>/i, `<meta property="og:title" content="${title}" />`)
-    .replace(/<meta\s+property="og:description"\s+content="[^"]*"\s*\/?>/i, `<meta property="og:description" content="${desc}" />`)
-    .replace(/<meta\s+property="og:image"\s+content="[^"]*"\s*\/?>/i, `<meta property="og:image" content="${ogImage}" />`)
-    .replace(/<meta\s+property="og:url"\s+content="[^"]*"\s*\/?>/i, `<meta property="og:url" content="${ogUrl}" />`)
-    .replace(/<meta\s+name="twitter:title"\s+content="[^"]*"\s*\/?>/i, `<meta name="twitter:title" content="${title}" />`)
-    .replace(/<meta\s+name="twitter:description"\s+content="[^"]*"\s*\/?>/i, `<meta name="twitter:description" content="${desc}" />`)
-    .replace(/<meta\s+name="twitter:image"\s+content="[^"]*"\s*\/?>/i, `<meta name="twitter:image" content="${ogImage}" />`);
+    .replace(/<meta\s+name="description"\s+content="[^"]*"\s*\/?>/is, `<meta name="description" content="${desc}" />`)
+    .replace(/<meta\s+name="keywords"\s+content="[^"]*"\s*\/?>/is, `<meta name="keywords" content="${keywords}" />`)
+    .replace(/<meta\s+name="robots"\s+content="[^"]*"\s*\/?>/is, `<meta name="robots" content="${safeRobots}" />`)
+    .replace(/<meta\s+property="og:site_name"\s+content="[^"]*"\s*\/?>/is, `<meta property="og:site_name" content="${siteName}" />`)
+    .replace(/<meta\s+property="og:title"\s+content="[^"]*"\s*\/?>/is, `<meta property="og:title" content="${ogTitle}" />`)
+    .replace(/<meta\s+property="og:description"\s+content="[^"]*"\s*\/?>/is, `<meta property="og:description" content="${ogDesc}" />`)
+    .replace(/<meta\s+property="og:image"\s+content="[^"]*"\s*\/?>/is, `<meta property="og:image" content="${ogImage}" />`)
+    .replace(/<meta\s+property="og:url"\s+content="[^"]*"\s*\/?>/is, `<meta property="og:url" content="${ogUrl}" />`)
+    .replace(/<meta\s+name="twitter:title"\s+content="[^"]*"\s*\/?>/is, `<meta name="twitter:title" content="${ogTitle}" />`)
+    .replace(/<meta\s+name="twitter:description"\s+content="[^"]*"\s*\/?>/is, `<meta name="twitter:description" content="${ogDesc}" />`)
+    .replace(/<meta\s+name="twitter:image"\s+content="[^"]*"\s*\/?>/is, `<meta name="twitter:image" content="${ogImage}" />`);
 }
 
 function pickCrawlerRasterFallback(productId: string): string {
@@ -684,8 +1013,118 @@ function pickCrawlerRasterFallback(productId: string): string {
 
 async function startServer() {
   const app = express();
+  app.disable('x-powered-by');
+  app.set('trust proxy', 1);
+
+  const explicitTrustedOrigins = new Set(
+    [
+      process.env.APP_URL || '',
+      'https://zenovamart.indevs.in',
+      'https://www.zenovamart.indevs.in',
+      'https://zenova-mart.alijang6629.workers.dev',
+    ]
+      .map((u) => {
+        try {
+          return u ? new URL(u).origin : '';
+        } catch {
+          return '';
+        }
+      })
+      .filter(Boolean)
+  );
+
+  // Force HTTPS in production behind proxy (skip localhost) & enforce HSTS + baseline security headers
+  app.use((req, res, next) => {
+    const forwardedProto = String(req.headers['x-forwarded-proto'] || '').split(',')[0].trim().toLowerCase();
+    const hostHeader = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
+    const isLocalHost =
+      hostHeader.startsWith('localhost') ||
+      hostHeader.startsWith('127.0.0.1') ||
+      hostHeader.startsWith('0.0.0.0');
+
+    if (IS_PROD && forwardedProto === 'http' && hostHeader && !isLocalHost) {
+      res.redirect(301, `https://${hostHeader}${req.originalUrl}`);
+      return;
+    }
+
+    if (IS_PROD || forwardedProto === 'https') {
+      res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains; preload');
+    }
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    next();
+  });
+
+  // Strict CORS, anti-CSRF Origin + custom-header validation, and API rate limiting
+  app.use('/api', (req, res, next) => {
+    const clientIp = req.ip || 'unknown';
+    const rl = checkRateLimitDetailed(`api:${clientIp}`, 120, 60 * 1000);
+    applyRateLimitHeaders(res, rl);
+    if (rl.retryAfter > 0) {
+      res.setHeader('Retry-After', String(rl.retryAfter));
+      res.status(429).json({ error: 'Too many requests. Please wait a moment and try again.' });
+      return;
+    }
+
+    const originHeader = typeof req.headers.origin === 'string' ? req.headers.origin : '';
+    const forwardedHost = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
+    const expectedSameOrigins = new Set<string>();
+    if (forwardedHost) {
+      expectedSameOrigins.add(`https://${forwardedHost}`);
+      expectedSameOrigins.add(`http://${forwardedHost}`);
+    }
+    const isOriginAllowed =
+      !originHeader ||
+      expectedSameOrigins.has(originHeader) ||
+      explicitTrustedOrigins.has(originHeader);
+
+    if (!isOriginAllowed && req.path !== '/webhooks/order-sync') {
+      res.status(403).json({ error: 'Cross-origin request blocked by security policy.' });
+      return;
+    }
+
+    if (originHeader && isOriginAllowed) {
+      res.setHeader('Access-Control-Allow-Origin', originHeader);
+      res.setHeader('Vary', 'Origin');
+      res.setHeader('Access-Control-Allow-Credentials', 'true');
+      res.setHeader(
+        'Access-Control-Allow-Headers',
+        'Content-Type, Authorization, X-Admin-Vault-Token, X-Requested-With'
+      );
+      res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
+    }
+
+    if (req.method === 'OPTIONS') {
+      res.status(204).end();
+      return;
+    }
+
+    if (
+      (req.path.startsWith('/admin-lock') || req.path.startsWith('/admin-team')) &&
+      ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)
+    ) {
+      const hasCustomHeader = req.headers['x-requested-with'] === 'XMLHttpRequest';
+      if (!hasCustomHeader && !originHeader) {
+        res.status(403).json({ error: 'Missing required anti-CSRF request verification.' });
+        return;
+      }
+    }
+
+    next();
+  });
+
   app.use('/api/admin-lock', express.json({ limit: '16kb' }));
   app.use('/api/admin-team', express.json({ limit: '16kb' }));
+
+  // Block NoSQL operators ($) and prototype pollution keys on all admin JSON endpoints
+  app.use(['/api/admin-lock', '/api/admin-team'], (req, res, next) => {
+    if (req.body && hasUnsafeNoSqlKeys(req.body)) {
+      res.status(400).json({ error: 'Malformed or disallowed request payload keys.' });
+      return;
+    }
+    next();
+  });
 
   app.get('/api/admin-lock/public-status', (_req, res) => {
     const envPass = (process.env.ADMIN_PANEL_PASSWORD || '').trim();
@@ -710,8 +1149,8 @@ async function startServer() {
     const envOverride = envPass.length > 0;
     const stored = envOverride ? null : await fetchStoredAdminLock(user.idToken);
     const lockConfigured = envOverride || Boolean(stored?.passwordHash);
-    const vaultToken = String(req.headers['x-admin-vault-token'] || '');
-    const unlocked = vaultToken ? verifyVaultToken(vaultToken, user.uid) : false;
+    const vaultToken = extractVaultToken(req);
+    const unlocked = vaultToken ? verifyVaultToken(vaultToken, user.uid, user.email) : false;
 
     if (user.email === BOOTSTRAPPED_ADMIN_EMAIL) {
       void syncTeamInvitesIntoCache(user.idToken);
@@ -727,10 +1166,25 @@ async function startServer() {
     });
   });
 
+  app.post('/api/admin-lock/logout', (_req, res) => {
+    clearVaultHttpOnlyCookie(res);
+    res.status(200).json({ ok: true });
+  });
+
   app.post('/api/admin-lock/login-credentials', (req, res) => {
     const body = req.body as { email?: unknown; password?: unknown };
     const emailInput = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '';
     const password = typeof body?.password === 'string' ? body.password : '';
+    const authRetry = checkRateLimit(
+      `auth:${req.ip || 'unknown'}:${emailInput.slice(0, 64)}`,
+      15,
+      5 * 60 * 1000
+    );
+    if (authRetry > 0) {
+      res.setHeader('Retry-After', String(authRetry));
+      res.status(429).json({ error: `Too many login attempts. Please wait ${authRetry}s and try again.` });
+      return;
+    }
 
     if (!emailInput || !emailInput.includes('@') || emailInput.length > 160) {
       res.status(400).json({ error: 'Please enter a valid Gmail address.' });
@@ -843,10 +1297,18 @@ async function startServer() {
     if (user.email === BOOTSTRAPPED_ADMIN_EMAIL) {
       void syncTeamInvitesIntoCache(user.idToken);
     }
-    res.status(200).json({ vaultToken: signVaultToken(user.email, user.uid) });
+    const vaultToken = signVaultToken(user.email, user.uid);
+    setVaultHttpOnlyCookie(res, vaultToken);
+    res.status(200).json({ vaultToken });
   });
 
   app.post('/api/admin-lock/setup', async (req, res) => {
+    const setupRetry = checkRateLimit(`setup:${req.ip || 'unknown'}`, 10, 5 * 60 * 1000);
+    if (setupRetry > 0) {
+      res.setHeader('Retry-After', String(setupRetry));
+      res.status(429).json({ error: 'Too many setup attempts. Please try again shortly.' });
+      return;
+    }
     const user = await authenticateFirebaseBearer(req.headers.authorization);
     if (!user) {
       res.status(401).json({ error: 'Authentication required' });
@@ -895,10 +1357,17 @@ async function startServer() {
 
     void syncTeamInvitesIntoCache(user.idToken);
     const vaultToken = signVaultToken(user.email, user.uid);
+    setVaultHttpOnlyCookie(res, vaultToken);
     res.status(200).json({ vaultToken });
   });
 
   app.post('/api/admin-lock/verify', async (req, res) => {
+    const verifyRetry = checkRateLimit(`verify:${req.ip || 'unknown'}`, 15, 5 * 60 * 1000);
+    if (verifyRetry > 0) {
+      res.setHeader('Retry-After', String(verifyRetry));
+      res.status(429).json({ error: `Too many verification attempts. Please wait ${verifyRetry}s.` });
+      return;
+    }
     const user = await authenticateFirebaseBearer(req.headers.authorization);
     if (!user) {
       res.status(401).json({ error: 'Authentication required' });
@@ -926,7 +1395,9 @@ async function startServer() {
           return;
         }
         void syncTeamInvitesIntoCache(user.idToken);
-        res.status(200).json({ vaultToken: signVaultToken(user.email, user.uid) });
+        const vaultToken = signVaultToken(user.email, user.uid);
+        setVaultHttpOnlyCookie(res, vaultToken);
+        res.status(200).json({ vaultToken });
         return;
       }
 
@@ -944,7 +1415,9 @@ async function startServer() {
       }
 
       void syncTeamInvitesIntoCache(user.idToken);
-      res.status(200).json({ vaultToken: signVaultToken(user.email, user.uid) });
+      const vaultToken = signVaultToken(user.email, user.uid);
+      setVaultHttpOnlyCookie(res, vaultToken);
+      res.status(200).json({ vaultToken });
       return;
     }
 
@@ -965,18 +1438,26 @@ async function startServer() {
       return;
     }
 
-    res.status(200).json({ vaultToken: signVaultToken(user.email, user.uid) });
+    const vaultToken = signVaultToken(user.email, user.uid);
+    setVaultHttpOnlyCookie(res, vaultToken);
+    res.status(200).json({ vaultToken });
   });
 
   app.post('/api/admin-lock/change-password', async (req, res) => {
+    const changeRetry = checkRateLimit(`chpwd:${req.ip || 'unknown'}`, 10, 5 * 60 * 1000);
+    if (changeRetry > 0) {
+      res.setHeader('Retry-After', String(changeRetry));
+      res.status(429).json({ error: 'Too many password change attempts. Please wait and retry.' });
+      return;
+    }
     const user = await authenticateFirebaseBearer(req.headers.authorization);
     if (!user || user.email !== BOOTSTRAPPED_ADMIN_EMAIL) {
       res.status(403).json({ error: 'Only the primary owner can change the lock password.' });
       return;
     }
 
-    const vaultToken = String(req.headers['x-admin-vault-token'] || '');
-    if (!vaultToken || !verifyVaultToken(vaultToken, user.uid)) {
+    const vaultToken = extractVaultToken(req);
+    if (!vaultToken || !verifyVaultToken(vaultToken, user.uid, user.email)) {
       res.status(401).json({ error: 'Unlock the Admin Panel before changing the password.' });
       return;
     }
@@ -1008,7 +1489,9 @@ async function startServer() {
       { email: user.email, passwordHash: nextHash, lockEnabled: true },
       false
     );
-    res.status(200).json({ vaultToken: signVaultToken(user.email, user.uid) });
+    const nextVaultToken = signVaultToken(user.email, user.uid);
+    setVaultHttpOnlyCookie(res, nextVaultToken);
+    res.status(200).json({ vaultToken: nextVaultToken });
   });
 
   app.post('/api/admin-team/upsert', async (req, res) => {
@@ -1017,8 +1500,8 @@ async function startServer() {
       res.status(403).json({ error: 'Only the root owner can add or manage team members.' });
       return;
     }
-    const vaultToken = String(req.headers['x-admin-vault-token'] || '');
-    if (!vaultToken || !verifyVaultToken(vaultToken, user.uid)) {
+    const vaultToken = extractVaultToken(req);
+    if (!vaultToken || !verifyVaultToken(vaultToken, user.uid, user.email)) {
       res.status(401).json({ error: 'Unlock the Admin Panel first.' });
       return;
     }
@@ -1120,8 +1603,8 @@ async function startServer() {
       res.status(403).json({ error: 'Only the root owner can remove team members.' });
       return;
     }
-    const vaultToken = String(req.headers['x-admin-vault-token'] || '');
-    if (!vaultToken || !verifyVaultToken(vaultToken, user.uid)) {
+    const vaultToken = extractVaultToken(req);
+    if (!vaultToken || !verifyVaultToken(vaultToken, user.uid, user.email)) {
       res.status(401).json({ error: 'Unlock the Admin Panel first.' });
       return;
     }
@@ -1133,6 +1616,50 @@ async function startServer() {
     res.status(200).json({ ok: true });
   });
 
+  app.post(
+    '/api/webhooks/order-sync',
+    express.raw({ type: 'application/json', limit: '16kb' }),
+    (req, res) => {
+      const secret = (process.env.WEBHOOK_SECRET || '').trim();
+      if (!secret) {
+        res.status(503).json({ error: 'Webhook verification secret is not configured.' });
+        return;
+      }
+      const rawBody = Buffer.isBuffer(req.body) ? req.body.toString('utf8') : '';
+      const signatureHeader = String(req.headers['x-zenova-signature'] || '');
+      const timestampHeader = String(req.headers['x-zenova-timestamp'] || '');
+      if (!verifyWebhookSignature(rawBody, signatureHeader, timestampHeader, secret)) {
+        res.status(401).json({ error: 'Invalid or expired webhook signature.' });
+        return;
+      }
+      try {
+        const payload = JSON.parse(rawBody || '{}') as unknown;
+        if (hasUnsafeNoSqlKeys(payload)) {
+          res.status(400).json({ error: 'Invalid webhook payload.' });
+          return;
+        }
+        res.status(200).json({ received: true });
+      } catch {
+        res.status(400).json({ error: 'Invalid JSON webhook body.' });
+      }
+    }
+  );
+
+  app.get('/api/seo-og-image', async (_req, res) => {
+    const seo = await fetchPublicStoreSeoConfig();
+    if (seo.ogImageUrl && sendImageFromSource(res, seo.ogImageUrl)) {
+      return;
+    }
+    const fallback = path.resolve(__dirname, 'src/assets/images/product_shoe_washing_bag_1795872664971.jpg');
+    if (fs.existsSync(fallback)) {
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cache-Control', 'public, max-age=3600');
+      res.sendFile(fallback);
+      return;
+    }
+    res.status(404).send('OG image not found');
+  });
+
   app.get('/api/product-image/:id', async (req, res) => {
     const product = await resolveProductById(req.params.id);
     const ua = String(req.headers['user-agent'] || '').toLowerCase();
@@ -1141,9 +1668,15 @@ async function startServer() {
     if (product) {
       if (isSocialBot && product.imageUrl.startsWith('data:image/svg+xml')) {
         const rel = pickCrawlerRasterFallback(product.id);
-        const candidates = [path.resolve(__dirname, rel), path.resolve(__dirname, 'dist', rel)];
-        for (const p of candidates) {
-          if (fs.existsSync(p)) {
+        const safeBases = [
+          path.resolve(__dirname, 'src', 'assets', 'images'),
+          path.resolve(__dirname, 'dist', 'src', 'assets', 'images'),
+        ];
+        const fileName = path.basename(rel);
+        for (const baseDir of safeBases) {
+          const p = path.resolve(baseDir, fileName);
+          if (p.startsWith(baseDir + path.sep) && fs.existsSync(p)) {
+            res.setHeader('X-Content-Type-Options', 'nosniff');
             res.setHeader('Cache-Control', 'public, max-age=86400');
             res.sendFile(p);
             return;
@@ -1156,6 +1689,7 @@ async function startServer() {
     }
     const fallback = path.resolve(__dirname, 'src/assets/images/product_shoe_washing_bag_1795872664971.jpg');
     if (fs.existsSync(fallback)) {
+      res.setHeader('X-Content-Type-Options', 'nosniff');
       res.sendFile(fallback);
       return;
     }
@@ -1165,6 +1699,57 @@ async function startServer() {
   // Never let unmatched /api/* routes fall through to SPA HTML
   app.use('/api', (_req, res) => {
     res.status(404).json({ error: 'API route not found' });
+  });
+
+  // Dynamic XML Sitemap combining storefront routes & catalog product URLs
+  app.get('/sitemap.xml', async (req, res) => {
+    const seo = await fetchPublicStoreSeoConfig();
+    const proto = (req.headers['x-forwarded-proto'] as string) || req.protocol || 'https';
+    const host = req.headers.host || 'zenovamart.indevs.in';
+    const baseOrigin = seo.seoCanonicalUrl?.trim().startsWith('https://')
+      ? seo.seoCanonicalUrl.trim().replace(/\/+$/, '')
+      : `${proto}://${host}`;
+    const today = new Date().toISOString().slice(0, 10);
+
+    const urlEntries: Array<{ loc: string; changefreq: string; priority: string }> = [
+      { loc: `${baseOrigin}/`, changefreq: 'daily', priority: '1.0' },
+      { loc: `${baseOrigin}/contact`, changefreq: 'weekly', priority: '0.8' },
+      { loc: `${baseOrigin}/privacy`, changefreq: 'monthly', priority: '0.5' },
+      { loc: `${baseOrigin}/terms`, changefreq: 'monthly', priority: '0.5' },
+    ];
+
+    try {
+      const catalogMod = (await import('./src/data/catalog.ts')) as {
+        INITIAL_SEED_PRODUCTS?: Array<{ id: string; sku?: string }>;
+      };
+      for (const p of (catalogMod.INITIAL_SEED_PRODUCTS || []).slice(0, 80)) {
+        const pid =
+          p.sku?.trim() || `ZM-${p.id.replace(/[^a-zA-Z0-9]/g, '').slice(-6).toUpperCase()}`;
+        urlEntries.push({
+          loc: `${baseOrigin}/?product=${encodeURIComponent(p.id)}&pid=${encodeURIComponent(pid)}`,
+          changefreq: 'weekly',
+          priority: '0.7',
+        });
+      }
+    } catch {
+      // keep static pages if catalog import unavailable
+    }
+
+    const xml =
+      `<?xml version="1.0" encoding="UTF-8"?>\n` +
+      `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n` +
+      urlEntries
+        .map(
+          (entry) =>
+            `  <url>\n    <loc>${escapeHtmlAttr(entry.loc)}</loc>\n    <lastmod>${today}</lastmod>\n    <changefreq>${entry.changefreq}</changefreq>\n    <priority>${entry.priority}</priority>\n  </url>`
+        )
+        .join('\n') +
+      `\n</urlset>\n`;
+
+    res.status(200).set({
+      'Content-Type': 'application/xml; charset=utf-8',
+      'Cache-Control': 'public, max-age=3600',
+    }).send(xml);
   });
 
   if (!IS_PROD) {
@@ -1188,10 +1773,14 @@ async function startServer() {
         const origin = `${proto}://${host}`;
         const parsed = new URL(url, origin);
         const productId = parsed.searchParams.get('product') || '';
-        const product = productId ? await resolveProductById(productId) : null;
+        const [product, seo] = await Promise.all([
+          productId ? resolveProductById(productId) : Promise.resolve(null),
+          fetchPublicStoreSeoConfig(),
+        ]);
 
-        const html = injectProductOpenGraph(template, origin, product);
-        res.status(200).set({ 'Content-Type': 'text/html' }).end(html);
+        const isKnown = isKnownSpaRoute(parsed.pathname);
+        const html = injectProductOpenGraph(template, origin, product, seo, parsed.pathname);
+        res.status(isKnown ? 200 : 404).set({ 'Content-Type': 'text/html' }).end(html);
       } catch (err) {
         vite.ssrFixStacktrace(err as Error);
         next(err);
@@ -1209,10 +1798,14 @@ async function startServer() {
       const origin = `${proto}://${host}`;
       const parsed = new URL(req.originalUrl, origin);
       const productId = parsed.searchParams.get('product') || '';
-      const product = productId ? await resolveProductById(productId) : null;
+      const [product, seo] = await Promise.all([
+        productId ? resolveProductById(productId) : Promise.resolve(null),
+        fetchPublicStoreSeoConfig(),
+      ]);
 
-      const html = injectProductOpenGraph(template, origin, product);
-      res.status(200).set({ 'Content-Type': 'text/html' }).end(html);
+      const isKnown = isKnownSpaRoute(parsed.pathname);
+      const html = injectProductOpenGraph(template, origin, product, seo, parsed.pathname);
+      res.status(isKnown ? 200 : 404).set({ 'Content-Type': 'text/html' }).end(html);
     });
   }
 

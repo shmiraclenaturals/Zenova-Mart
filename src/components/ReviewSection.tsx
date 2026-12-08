@@ -23,6 +23,7 @@ import {
 import { Product, ProductReview, ReviewTag } from '../types';
 import { getColorHex, resolveColorGalleryIndex } from '../utils/colorMapping';
 import { compressReviewImage } from '../utils/imageProcessor';
+import { checkClientRateLimit, recordClientSubmission } from '../utils/antiSpam';
 import { generateDeterministicProductReviews } from '../utils/reviewTemplates';
 
 interface ReviewSectionProps {
@@ -174,6 +175,7 @@ export const ReviewSection: React.FC<ReviewSectionProps> = ({
   const [revColor, setRevColor] = useState(selectedColor || product.colors?.[0] || '');
   const [revComment, setRevComment] = useState('');
   const [revImages, setRevImages] = useState<string[]>([]);
+  const [revHoneypot, setRevHoneypot] = useState('');
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [submittingReview, setSubmittingReview] = useState(false);
   const [reviewError, setReviewError] = useState('');
@@ -403,12 +405,22 @@ export const ReviewSection: React.FC<ReviewSectionProps> = ({
     setReviewError('');
     setReviewSuccess('');
 
+    if (revHoneypot.trim().length > 0) {
+      setReviewError('Review submission blocked by anti-spam check.');
+      return;
+    }
     if (revName.trim().length < 2) {
       setReviewError('Please enter your name (at least 2 characters).');
       return;
     }
     if (revComment.trim().length < 5) {
       setReviewError('Please write a review of at least 5 characters.');
+      return;
+    }
+
+    const rl = checkClientRateLimit('product_review', 4, 10 * 60_000, 15_000);
+    if (!rl.allowed) {
+      setReviewError(rl.reason || 'Please wait a moment before posting another review.');
       return;
     }
 
@@ -426,6 +438,7 @@ export const ReviewSection: React.FC<ReviewSectionProps> = ({
         images: revImages,
         recommend: true,
       });
+      recordClientSubmission('product_review');
       setRevComment('');
       setRevImages([]);
       setRevRating(5);
@@ -599,6 +612,10 @@ export const ReviewSection: React.FC<ReviewSectionProps> = ({
                       <img
                         src={src}
                         alt={`Review by ${rev.author}`}
+                        width={80}
+                        height={80}
+                        loading="lazy"
+                        decoding="async"
                         referrerPolicy="no-referrer"
                         className="w-full h-full object-cover"
                       />
@@ -990,6 +1007,10 @@ export const ReviewSection: React.FC<ReviewSectionProps> = ({
                                 <img
                                   src={src}
                                   alt={`Customer photo by ${rev.author}`}
+                                  width={96}
+                                  height={96}
+                                  loading="lazy"
+                                  decoding="async"
                                   referrerPolicy="no-referrer"
                                   className="w-full h-full object-cover"
                                 />
@@ -1081,6 +1102,9 @@ export const ReviewSection: React.FC<ReviewSectionProps> = ({
                     product.imageUrl
                   }
                   alt={product.title}
+                  width={40}
+                  height={40}
+                  decoding="async"
                   referrerPolicy="no-referrer"
                   className="w-10 h-10 rounded-md object-cover border border-neutral-200 shrink-0"
                 />
@@ -1105,6 +1129,16 @@ export const ReviewSection: React.FC<ReviewSectionProps> = ({
               onSubmit={handleSubmitReview}
               className="p-5 space-y-4 max-h-[82vh] overflow-y-auto"
             >
+              <input
+                type="text"
+                name="companyWebsite"
+                value={revHoneypot}
+                onChange={(e) => setRevHoneypot(e.target.value)}
+                tabIndex={-1}
+                autoComplete="off"
+                aria-hidden="true"
+                className="hidden"
+              />
               {reviewError && (
                 <div className="p-2.5 rounded-lg bg-red-50 border border-red-200 text-xs text-red-700">
                   {reviewError}

@@ -231,6 +231,16 @@ export interface StoreConfig {
   freeDeliveryThresholdPkr: number;
   defaultPageSize: number;
   quickTabImages?: Record<string, string>;
+  seoTitle?: string;
+  seoDescription?: string;
+  seoKeywords?: string;
+  ogSiteName?: string;
+  ogTitle?: string;
+  ogDescription?: string;
+  ogImageUrl?: string;
+  seoCanonicalUrl?: string;
+  seoRobots?: string;
+  gaMeasurementId?: string;
   updatedBy?: string;
   updatedAt?: unknown;
 }
@@ -241,13 +251,13 @@ export const DEFAULT_STORE_CONFIG: StoreConfig = {
   showTopBar: true,
   shippingBarTitle: 'Cash on Delivery Nationwide',
   shippingBarSubtitle: 'Standard Delivery · PostEx, Speedaf & TCS',
-  returnsBarTitle: '90-day returns',
+  returnsBarTitle: 'Free returns',
   priceAdjustLabel: 'Price adjustment',
   showHeroBanner: true,
   heroKicker: 'SEASONAL DEALS · UP TO 65% OFF',
   heroHeadline: 'Shop like a billionaire at factory-direct prices',
   heroSubheadline:
-    'Cash on Delivery nationwide with transparent delivery charges, 90-day returns, and 30-day price adjustments across everyday finds.',
+    'Cash on Delivery nationwide with transparent delivery charges, 7-day free returns, and 30-day price adjustments across everyday finds.',
   heroCtaText: 'Shop Lightning Deals',
   heroTheme: 'orange',
   heroBannerImage: '/assets/hero-banner-studio.jpg',
@@ -269,4 +279,16 @@ export const DEFAULT_STORE_CONFIG: StoreConfig = {
   freeDeliveryThresholdPkr: 0,
   defaultPageSize: 25,
   quickTabImages: {},
+  seoTitle: 'Zenova Mart — Pakistan Online Shopping & Cash on Delivery',
+  seoDescription:
+    'Shop Zenova Mart Pakistan for homeware, smart gadgets, fashion & everyday essentials with fast nationwide Cash on Delivery and WhatsApp order support.',
+  seoKeywords:
+    'Zenova Mart, Zenova Mart Pakistan, online shopping Pakistan, Cash on Delivery Pakistan, homeware, smart gadgets, lightning deals',
+  ogSiteName: 'Zenova Mart',
+  ogTitle: '',
+  ogDescription: '',
+  ogImageUrl: '',
+  seoCanonicalUrl: '',
+  seoRobots: 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1',
+  gaMeasurementId: '',
 };

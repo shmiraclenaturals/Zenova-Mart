@@ -22,11 +22,12 @@ import {
 } from '../data/catalog';
 import { auth, db, getSessionId, handleFirestoreError, OperationType } from '../lib/firebase';
 import { sanitizeColorImageIndexes } from '../utils/colorMapping';
-import { normalizeSocialUrl, safeLogoSrc } from '../utils/whatsapp';
+import { normalizeSocialUrl, safeExternalUrl, safeLogoSrc } from '../utils/whatsapp';
 import {
   fetchStoreConfigFast,
   normalizeStoreConfig,
   readCachedStoreConfig,
+  sanitizeSeoImageUrl,
   writeCachedStoreConfig,
 } from './storeConfigCache';
 import {
@@ -1236,6 +1237,30 @@ export async function saveStoreConfig(input: StoreConfig): Promise<void> {
   const flashDealEndsAt = Number.isFinite(parsedEndsAt)
     ? new Date(parsedEndsAt).toISOString().slice(0, 40)
     : '';
+  const cleanOgImageUrl = sanitizeSeoImageUrl(input.ogImageUrl);
+  let cleanCanonical = '';
+  if (input.seoCanonicalUrl && input.seoCanonicalUrl.trim()) {
+    const parsedCanonical = safeExternalUrl(input.seoCanonicalUrl);
+    if (!parsedCanonical) {
+      throw new Error('Canonical URL must start with https:// or http://');
+    }
+    cleanCanonical = parsedCanonical.slice(0, 200);
+  }
+  const allowedRobots = new Set([
+    'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1',
+    'index, follow',
+    'noindex, follow',
+    'noindex, nofollow',
+  ]);
+  const cleanSeoRobots =
+    input.seoRobots && allowedRobots.has(input.seoRobots)
+      ? input.seoRobots
+      : DEFAULT_STORE_CONFIG.seoRobots || 'index, follow';
+  const rawGaId = (input.gaMeasurementId || '').trim().toUpperCase();
+  if (rawGaId && !/^G-[A-Z0-9]{4,20}$/.test(rawGaId)) {
+    throw new Error('Google Analytics 4 ID must match format G-XXXXXXXXXX (e.g. G-ABC123DEF4).');
+  }
+  const cleanGaMeasurementId = rawGaId.slice(0, 32);
 
   const payload = {
     brandName: clampStr(input.brandName, DEFAULT_STORE_CONFIG.brandName, 2, 60),
@@ -1308,6 +1333,16 @@ export async function saveStoreConfig(input: StoreConfig): Promise<void> {
     freeDeliveryThresholdPkr,
     defaultPageSize: pageSize,
     quickTabImages,
+    seoTitle: (input.seoTitle || '').trim().slice(0, 100),
+    seoDescription: (input.seoDescription || '').trim().slice(0, 300),
+    seoKeywords: (input.seoKeywords || '').trim().slice(0, 400),
+    ogSiteName: (input.ogSiteName || '').trim().slice(0, 60),
+    ogTitle: (input.ogTitle || '').trim().slice(0, 100),
+    ogDescription: (input.ogDescription || '').trim().slice(0, 300),
+    ogImageUrl: cleanOgImageUrl,
+    seoCanonicalUrl: cleanCanonical,
+    seoRobots: cleanSeoRobots,
+    gaMeasurementId: cleanGaMeasurementId,
     updatedBy: user.uid,
     updatedAt: serverTimestamp(),
   };
@@ -1425,4 +1460,790 @@ export async function removeProductReview(reviewId: string): Promise<void> {
   }
 }
 
+// ============================================================================
+// ADMIN WEBSITE BACKUP & RESTORE (Full JSON Export + Validated Recovery)
+// ============================================================================
+
+export interface ZenovaBackupStats {
+  liveProductsCount: number;
+  seedProductsIncluded: number;
+  liveCategoriesCount: number;
+  seedCategoriesIncluded: number;
+  reviewsCount: number;
+  ordersCount: number;
+  ticketsCount: number;
+}
+
+export interface ZenovaBackupPayload {
+  format: 'zenova-mart-backup';
+  version: 1;
+  exportedAt: string;
+  exportedBy: string;
+  brandName: string;
+  storeConfig: StoreConfig;
+  categories: CategoryGroup[];
+  products: Product[];
+  reviews?: ProductReview[];
+  orders?: Order[];
+  supportTickets?: SupportTicket[];
+  stats: ZenovaBackupStats;
+}
+
+export interface ZenovaRestoreOptions {
+  restoreConfig: boolean;
+  restoreCategories: boolean;
+  restoreProducts: boolean;
+  restoreReviews: boolean;
+  replaceExistingCatalog: boolean;
+  onProgress?: (message: string) => void;
+}
+
+export interface ZenovaRestoreResult {
+  restoredConfig: boolean;
+  categoriesRestored: number;
+  productsRestored: number;
+  reviewsRestored: number;
+  deletedCategoriesCount: number;
+  deletedProductsCount: number;
+  warnings: string[];
+}
+
+const VALID_DOC_ID_RE = /^[a-zA-Z0-9_-]{1,128}$/;
+const DISALLOWED_JSON_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
+const MAX_BACKUP_FILE_BYTES = 20 * 1024 * 1024; // 20 MB safety cap
+
+function hasDisallowedKeys(val: unknown, depth = 0): boolean {
+  if (depth > 14) return true;
+  if (val === null || typeof val !== 'object') return false;
+  if (Array.isArray(val)) {
+    for (const item of val) {
+      if (hasDisallowedKeys(item, depth + 1)) return true;
+    }
+    return false;
+  }
+  const obj = val as Record<string, unknown>;
+  for (const key of Object.keys(obj)) {
+    if (DISALLOWED_JSON_KEYS.has(key) || key.startsWith('$')) {
+      return true;
+    }
+    if (hasDisallowedKeys(obj[key], depth + 1)) return true;
+  }
+  return false;
+}
+
+function serializeFirestoreValue(val: unknown, depth = 0): unknown {
+  if (val === null || val === undefined || depth > 10) return val;
+  if (typeof val !== 'object') return val;
+  const maybeTs = val as { toDate?: () => Date; seconds?: number; nanoseconds?: number };
+  if (typeof maybeTs.toDate === 'function') {
+    try {
+      return maybeTs.toDate().toISOString();
+    } catch {
+      return undefined;
+    }
+  }
+  if (typeof maybeTs.seconds === 'number' && typeof maybeTs.nanoseconds === 'number') {
+    try {
+      return new Date(maybeTs.seconds * 1000).toISOString();
+    } catch {
+      return undefined;
+    }
+  }
+  if (Array.isArray(val)) {
+    return val.map((item) => serializeFirestoreValue(item, depth + 1));
+  }
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(val as Record<string, unknown>)) {
+    if (v !== undefined) {
+      out[k] = serializeFirestoreValue(v, depth + 1);
+    }
+  }
+  return out;
+}
+
+function safeDocIdOrSlug(rawId: unknown, prefix: string, fallbackText: string, index: number): string {
+  if (typeof rawId === 'string') {
+    const trimmed = rawId.trim();
+    if (VALID_DOC_ID_RE.test(trimmed)) return trimmed;
+  }
+  return `${slugifyId(prefix, fallbackText || 'item')}-${index + 1}`.slice(0, 128);
+}
+
+/**
+ * Exports full website snapshot (Storefront CMS & SEO Config, Categories, Products,
+ * optional Reviews, and Owner-Only Orders & Complaints archive) as clean JSON.
+ */
+export async function exportStoreBackup(options: {
+  includeSeedDefaults?: boolean;
+  includeReviews?: boolean;
+  includeOrdersAndTickets?: boolean;
+}): Promise<ZenovaBackupPayload> {
+  const user = auth.currentUser;
+  if (!user) throw new Error('Admin login required to export website backup.');
+
+  const includeSeedDefaults = options.includeSeedDefaults !== false;
+  const includeReviews = options.includeReviews !== false;
+  const includeOrdersAndTickets = Boolean(options.includeOrdersAndTickets);
+  const isRootOwner =
+    typeof user.email === 'string' && user.email.toLowerCase() === ADMIN_EMAIL.toLowerCase();
+
+  // 1. Store Config
+  let storeConfig: StoreConfig = { ...DEFAULT_STORE_CONFIG };
+  try {
+    const cfgSnap = await getDoc(doc(db, 'store_config', 'main'));
+    if (cfgSnap.exists()) {
+      storeConfig = normalizeStoreConfig(
+        serializeFirestoreValue(cfgSnap.data()) as Partial<StoreConfig>
+      );
+    }
+  } catch (err) {
+    handleFirestoreError(err, OperationType.GET, 'store_config/main');
+  }
+
+  // 2. Categories
+  const liveCatIds = new Set<string>();
+  const categories: CategoryGroup[] = [];
+  try {
+    const catSnap = await getDocs(collection(db, 'categories'));
+    catSnap.docs.forEach((docSnap) => {
+      liveCatIds.add(docSnap.id);
+      const raw = serializeFirestoreValue(docSnap.data()) as Record<string, unknown>;
+      categories.push({
+        id: docSnap.id,
+        name: String(raw.name || 'Category'),
+        imageUrl: typeof raw.imageUrl === 'string' ? raw.imageUrl : undefined,
+        imageLocked: Boolean(raw.imageLocked),
+        subcategories: Array.isArray(raw.subcategories)
+          ? (raw.subcategories as SubCategoryItem[])
+          : [],
+        sortOrder: typeof raw.sortOrder === 'number' ? raw.sortOrder : 0,
+        isSeedFallback: false,
+      });
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'categories');
+  }
+
+  const liveCategoriesCount = categories.length;
+  let seedCategoriesIncluded = 0;
+  if (includeSeedDefaults) {
+    MEGA_CATEGORIES.forEach((seedCat) => {
+      if (seedCat.id && !liveCatIds.has(seedCat.id)) {
+        seedCategoriesIncluded += 1;
+        categories.push({ ...seedCat, isSeedFallback: false });
+      }
+    });
+  }
+  categories.sort((a, b) => (a.sortOrder ?? 999) - (b.sortOrder ?? 999));
+
+  // 3. Products
+  const liveProdIds = new Set<string>();
+  const products: Product[] = [];
+  try {
+    const prodSnap = await getDocs(collection(db, 'products'));
+    prodSnap.docs.forEach((docSnap) => {
+      liveProdIds.add(docSnap.id);
+      const raw = serializeFirestoreValue(docSnap.data()) as Record<string, unknown>;
+      products.push({
+        ...(raw as unknown as Omit<Product, 'id'>),
+        id: docSnap.id,
+        isSeedFallback: false,
+      });
+    });
+  } catch (err) {
+    handleFirestoreError(err, OperationType.LIST, 'products');
+  }
+
+  const liveProductsCount = products.length;
+  let seedProductsIncluded = 0;
+  if (includeSeedDefaults) {
+    INITIAL_SEED_PRODUCTS.forEach((seedProd) => {
+      if (!liveProdIds.has(seedProd.id)) {
+        seedProductsIncluded += 1;
+        products.push({ ...seedProd, isSeedFallback: false });
+      }
+    });
+  }
+
+  // 4. Reviews (optional)
+  const reviews: ProductReview[] = [];
+  if (includeReviews) {
+    try {
+      const revSnap = await getDocs(query(collection(db, 'product_reviews'), limit(500)));
+      revSnap.docs.forEach((docSnap) => {
+        const raw = serializeFirestoreValue(docSnap.data()) as Record<string, unknown>;
+        reviews.push({
+          ...(raw as unknown as Omit<ProductReview, 'id'>),
+          id: docSnap.id,
+        });
+      });
+    } catch {
+      // Non-fatal if empty or blocked
+    }
+  }
+
+  // 5. Orders & Support Tickets (owner-only archival copy)
+  const orders: Order[] = [];
+  const supportTickets: SupportTicket[] = [];
+  if (includeOrdersAndTickets && isRootOwner) {
+    try {
+      const ordSnap = await getDocs(query(collection(db, 'orders'), limit(500)));
+      ordSnap.docs.forEach((docSnap) => {
+        const raw = serializeFirestoreValue(docSnap.data()) as Record<string, unknown>;
+        orders.push({
+          ...(raw as unknown as Omit<Order, 'id'>),
+          id: docSnap.id,
+        });
+      });
+    } catch {
+      // Owner permission check safeguard
+    }
+
+    try {
+      const tktSnap = await getDocs(query(collection(db, 'support_tickets'), limit(500)));
+      tktSnap.docs.forEach((docSnap) => {
+        const raw = serializeFirestoreValue(docSnap.data()) as Record<string, unknown>;
+        supportTickets.push({
+          ...(raw as unknown as Omit<SupportTicket, 'id'>),
+          id: docSnap.id,
+        });
+      });
+    } catch {
+      // Owner permission check safeguard
+    }
+  }
+
+  return {
+    format: 'zenova-mart-backup',
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    exportedBy: user.email || user.uid,
+    brandName: storeConfig.brandName || DEFAULT_STORE_CONFIG.brandName,
+    storeConfig,
+    categories,
+    products,
+    reviews,
+    ...(orders.length > 0 ? { orders } : {}),
+    ...(supportTickets.length > 0 ? { supportTickets } : {}),
+    stats: {
+      liveProductsCount,
+      seedProductsIncluded,
+      liveCategoriesCount,
+      seedCategoriesIncluded,
+      reviewsCount: reviews.length,
+      ordersCount: orders.length,
+      ticketsCount: supportTickets.length,
+    },
+  };
+}
+
+/**
+ * Validates and sanitizes an uploaded Zenova Mart JSON backup file
+ * against prototype pollution, schema mismatch, and oversized payloads.
+ */
+export function parseAndValidateBackupFile(rawText: string): ZenovaBackupPayload {
+  if (typeof rawText !== 'string' || !rawText.trim()) {
+    throw new Error('Uploaded backup file is empty.');
+  }
+  if (rawText.length > MAX_BACKUP_FILE_BYTES) {
+    throw new Error('Backup file exceeds 20 MB maximum size limit.');
+  }
+
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(rawText);
+  } catch {
+    throw new Error('Invalid JSON file. Please upload a valid Zenova Mart (.json) backup.');
+  }
+
+  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+    throw new Error('Backup root must be a JSON object.');
+  }
+  if (hasDisallowedKeys(parsed)) {
+    throw new Error('Backup file rejected: contains disallowed or unsafe property keys.');
+  }
+
+  const obj = parsed as Record<string, unknown>;
+  if (obj.format !== 'zenova-mart-backup' || obj.version !== 1) {
+    throw new Error(
+      'Unrecognized backup format. Please select a backup downloaded from Zenova Mart Admin Panel.'
+    );
+  }
+
+  if (!obj.storeConfig || typeof obj.storeConfig !== 'object' || Array.isArray(obj.storeConfig)) {
+    throw new Error('Backup file is missing valid storeConfig data.');
+  }
+  if (!Array.isArray(obj.categories)) {
+    throw new Error('Backup file is missing categories array.');
+  }
+  if (!Array.isArray(obj.products)) {
+    throw new Error('Backup file is missing products array.');
+  }
+  if (obj.categories.length > 200) {
+    throw new Error('Backup contains more than 200 categories (exceeds safety limit).');
+  }
+  if (obj.products.length > 1500) {
+    throw new Error('Backup contains more than 1500 products (exceeds safety limit).');
+  }
+
+  const normalizedConfig = normalizeStoreConfig(obj.storeConfig as Partial<StoreConfig>);
+  const categories = obj.categories
+    .filter((c): c is CategoryGroup => Boolean(c && typeof c === 'object' && !Array.isArray(c)))
+    .map((c) => ({
+      ...c,
+      name: String(c.name || '').trim().slice(0, 80),
+      subcategories: Array.isArray(c.subcategories) ? c.subcategories.slice(0, 30) : [],
+    }))
+    .filter((c) => c.name.length >= 2);
+
+  const products = obj.products
+    .filter((p): p is Product => Boolean(p && typeof p === 'object' && !Array.isArray(p)))
+    .filter((p) => typeof p.title === 'string' && p.title.trim().length >= 2);
+
+  const reviews = Array.isArray(obj.reviews)
+    ? obj.reviews.filter(
+        (r): r is ProductReview =>
+          Boolean(
+            r &&
+              typeof r === 'object' &&
+              !Array.isArray(r) &&
+              typeof (r as ProductReview).productId === 'string' &&
+              typeof (r as ProductReview).comment === 'string'
+          )
+      )
+    : [];
+
+  const orders = Array.isArray(obj.orders)
+    ? obj.orders.filter((o): o is Order => Boolean(o && typeof o === 'object'))
+    : [];
+  const supportTickets = Array.isArray(obj.supportTickets)
+    ? obj.supportTickets.filter((t): t is SupportTicket => Boolean(t && typeof t === 'object'))
+    : [];
+
+  return {
+    format: 'zenova-mart-backup',
+    version: 1,
+    exportedAt:
+      typeof obj.exportedAt === 'string' && obj.exportedAt.trim()
+        ? obj.exportedAt.trim()
+        : new Date().toISOString(),
+    exportedBy: typeof obj.exportedBy === 'string' ? obj.exportedBy.slice(0, 160) : 'Admin',
+    brandName: normalizedConfig.brandName,
+    storeConfig: normalizedConfig,
+    categories,
+    products,
+    reviews,
+    orders,
+    supportTickets,
+    stats: {
+      liveProductsCount: products.length,
+      seedProductsIncluded: 0,
+      liveCategoriesCount: categories.length,
+      seedCategoriesIncluded: 0,
+      reviewsCount: reviews.length,
+      ordersCount: orders.length,
+      ticketsCount: supportTickets.length,
+    },
+  };
+}
+
+function sanitizeSpecsMap(raw: unknown): Record<string, string> {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return {};
+  const result: Record<string, string> = {};
+  let count = 0;
+  for (const [k, v] of Object.entries(raw as Record<string, unknown>)) {
+    const cleanKey = k.trim().slice(0, 60);
+    if (!cleanKey || DISALLOWED_JSON_KEYS.has(cleanKey) || cleanKey.startsWith('$')) continue;
+    const cleanVal = String(v ?? '').trim().slice(0, 200);
+    if (!cleanVal) continue;
+    result[cleanKey] = cleanVal;
+    count += 1;
+    if (count >= 15) break;
+  }
+  return result;
+}
+
+const VALID_REVIEW_TAGS = new Set<ReviewTag>(['Practical', 'Quality', 'Value', 'General']);
+
+/**
+ * Restores Storefront Config, Categories, Products, and optional missing Reviews
+ * from a validated backup payload, strictly respecting firestore.rules create/update schemas.
+ */
+export async function restoreStoreBackup(
+  payload: ZenovaBackupPayload,
+  options: ZenovaRestoreOptions
+): Promise<ZenovaRestoreResult> {
+  const user = auth.currentUser;
+  if (!user) throw new Error('Admin login required to restore backup.');
+
+  const warnings: string[] = [];
+  let restoredConfig = false;
+  let categoriesRestored = 0;
+  let productsRestored = 0;
+  let reviewsRestored = 0;
+  let deletedCategoriesCount = 0;
+  let deletedProductsCount = 0;
+
+  // 1. Restore Store Config & SEO
+  if (options.restoreConfig && payload.storeConfig) {
+    options.onProgress?.('Restoring Storefront CMS & SEO settings...');
+    await saveStoreConfig(payload.storeConfig);
+    writeCachedStoreConfig(normalizeStoreConfig(payload.storeConfig));
+    restoredConfig = true;
+  }
+
+  // 2. Restore Categories
+  if (options.restoreCategories) {
+    options.onProgress?.('Checking existing categories...');
+    const existingCatsSnap = await getDocs(collection(db, 'categories'));
+    const existingCatIds = new Set(existingCatsSnap.docs.map((d) => d.id));
+    const restoredCatIds = new Set<string>();
+
+    const catList = payload.categories;
+    const CAT_BATCH_SIZE = 20;
+    for (let i = 0; i < catList.length; i += CAT_BATCH_SIZE) {
+      const slice = catList.slice(i, i + CAT_BATCH_SIZE);
+      const batch = writeBatch(db);
+      let ops = 0;
+
+      slice.forEach((cat, offset) => {
+        const idx = i + offset;
+        const cleanName = String(cat.name || '').trim().slice(0, 80);
+        if (cleanName.length < 2) {
+          warnings.push(`Skipped category #${idx + 1}: invalid name.`);
+          return;
+        }
+        const catId = safeDocIdOrSlug(cat.id, 'cat', cleanName, idx);
+        restoredCatIds.add(catId);
+
+        const cleanSubs: SubCategoryItem[] = (Array.isArray(cat.subcategories) ? cat.subcategories : [])
+          .filter((s): s is SubCategoryItem => Boolean(s && typeof s.name === 'string' && s.name.trim()))
+          .slice(0, 30)
+          .map((s) => ({
+            name: s.name.trim().slice(0, 60),
+            accent:
+              typeof s.accent === 'string' && s.accent.trim()
+                ? s.accent.trim().slice(0, 40)
+                : '#FB7701',
+            ...(typeof s.imageUrl === 'string' && s.imageUrl.trim()
+              ? { imageUrl: s.imageUrl.trim().slice(0, 250000) }
+              : {}),
+            imageLocked: Boolean(s.imageLocked),
+          }));
+
+        const cleanImg =
+          typeof cat.imageUrl === 'string' && cat.imageUrl.trim().length > 0
+            ? cat.imageUrl.trim().slice(0, 250000)
+            : getCategoryDefaultImage(cleanName);
+        const sortOrder = Math.max(0, Math.min(1000, Math.round(Number(cat.sortOrder) || idx)));
+
+        const mutableFields = {
+          name: cleanName,
+          imageUrl: cleanImg,
+          imageLocked: Boolean(cat.imageLocked),
+          subcategories: cleanSubs,
+          sortOrder,
+          updatedAt: serverTimestamp(),
+        };
+
+        const ref = doc(db, 'categories', catId);
+        if (existingCatIds.has(catId)) {
+          batch.update(ref, mutableFields);
+        } else {
+          batch.set(ref, {
+            ...mutableFields,
+            createdBy: user.uid,
+            createdAt: serverTimestamp(),
+          });
+        }
+        ops += 1;
+        categoriesRestored += 1;
+      });
+
+      if (ops > 0) {
+        options.onProgress?.(
+          `Restoring categories (${Math.min(i + slice.length, catList.length)}/${catList.length})...`
+        );
+        try {
+          await batch.commit();
+        } catch (err) {
+          handleFirestoreError(err, OperationType.WRITE, 'categories');
+        }
+      }
+    }
+
+    if (options.replaceExistingCatalog) {
+      const toDelete = existingCatsSnap.docs
+        .map((d) => d.id)
+        .filter((id) => !restoredCatIds.has(id));
+      for (let i = 0; i < toDelete.length; i += 40) {
+        const chunk = toDelete.slice(i, i + 40);
+        const delBatch = writeBatch(db);
+        chunk.forEach((id) => delBatch.delete(doc(db, 'categories', id)));
+        try {
+          await delBatch.commit();
+          deletedCategoriesCount += chunk.length;
+        } catch (err) {
+          handleFirestoreError(err, OperationType.DELETE, 'categories');
+        }
+      }
+    }
+  }
+
+  // 3. Restore Products
+  if (options.restoreProducts) {
+    options.onProgress?.('Checking existing product catalog...');
+    const existingProdsSnap = await getDocs(collection(db, 'products'));
+    const existingProdMap = new Map(existingProdsSnap.docs.map((d) => [d.id, d.data()]));
+    const restoredProdIds = new Set<string>();
+
+    const prodList = payload.products;
+    // Small chunks keep total batch request size well below Firestore's 10 MB RPC cap even with base64 images
+    const PROD_BATCH_SIZE = 12;
+    for (let i = 0; i < prodList.length; i += PROD_BATCH_SIZE) {
+      const slice = prodList.slice(i, i + PROD_BATCH_SIZE);
+      const batch = writeBatch(db);
+      let ops = 0;
+
+      slice.forEach((prod, offset) => {
+        const idx = i + offset;
+        const cleanTitle = String(prod.title || '').trim().slice(0, 180);
+        if (cleanTitle.length < 2) {
+          warnings.push(`Skipped product #${idx + 1}: title too short.`);
+          return;
+        }
+
+        const prodId = safeDocIdOrSlug(prod.id, 'zm', cleanTitle, idx);
+        restoredProdIds.add(prodId);
+
+        const cleanBrand = String(prod.brand || 'ZENOVA').trim().slice(0, 60) || 'ZENOVA';
+        const cleanCategory =
+          String(prod.category || 'Featured').trim().slice(0, 80) || 'Featured';
+        const cleanSubcategory =
+          String(prod.subcategory || cleanCategory).trim().slice(0, 80) || 'General';
+        const rawDesc = String(prod.description || '').trim();
+        const cleanDesc = (rawDesc.length >= 5 ? rawDesc : `${cleanTitle} - Cash on Delivery nationwide.`).slice(
+          0,
+          2000
+        );
+
+        const pricePkr = Math.min(
+          10000000,
+          Math.max(1, Math.round(Number(prod.pricePkr) || 1))
+        );
+        const originalPricePkr = Math.min(
+          20000000,
+          Math.max(pricePkr, Math.round(Number(prod.originalPricePkr) || pricePkr))
+        );
+        const computedDiscount =
+          originalPricePkr > pricePkr
+            ? Math.round(((originalPricePkr - pricePkr) / originalPricePkr) * 100)
+            : 0;
+        const discountPercent = Math.min(
+          99,
+          Math.max(0, Math.round(Number(prod.discountPercent ?? computedDiscount) || 0))
+        );
+
+        const stockStatus: StockStatus =
+          prod.stockStatus === 'low_stock' ||
+          prod.stockStatus === 'out_of_stock' ||
+          prod.stockStatus === 'pre_order'
+            ? prod.stockStatus
+            : 'in_stock';
+        const stock =
+          stockStatus === 'out_of_stock'
+            ? 0
+            : Math.min(1000000, Math.max(0, Math.round(Number(prod.stock) || 0)));
+        const soldCount = Math.min(
+          100000000,
+          Math.max(0, Math.round(Number(prod.soldCount) || 0))
+        );
+        const rating = Math.min(5, Math.max(0, Number(prod.rating) || 4.8));
+        const reviewCount = Math.min(
+          10000000,
+          Math.max(0, Math.round(Number(prod.reviewCount) || 1))
+        );
+
+        const rawGallery = Array.isArray(prod.gallery)
+          ? prod.gallery.filter(
+              (img): img is string =>
+                typeof img === 'string' && img.trim().length >= 5 && img.trim().length <= 250000
+            )
+          : [];
+        const fallbackImg =
+          typeof prod.imageUrl === 'string' && prod.imageUrl.trim().length >= 5
+            ? prod.imageUrl.trim().slice(0, 250000)
+            : '/assets/hero-banner-studio.jpg';
+        const gallery = (rawGallery.length > 0 ? rawGallery : [fallbackImg]).slice(0, 6);
+        const imageUrl = gallery[0] || fallbackImg;
+
+        const colors = Array.isArray(prod.colors)
+          ? prod.colors
+              .filter((c): c is string => typeof c === 'string' && c.trim().length > 0)
+              .map((c) => c.trim().slice(0, 40))
+              .slice(0, 12)
+          : [];
+        const colorImageIndexes = sanitizeColorImageIndexes(
+          colors,
+          prod.colorImageIndexes,
+          gallery.length
+        );
+        const specs = sanitizeSpecsMap(prod.specs);
+        const badgeText = typeof prod.badgeText === 'string' ? prod.badgeText.trim().slice(0, 40) : '';
+        const sku = typeof prod.sku === 'string' ? prod.sku.trim().slice(0, 40) : '';
+
+        const existingData = existingProdMap.get(prodId);
+        const mutableFields = {
+          title: cleanTitle.length >= 2 ? cleanTitle : 'Zenova Item',
+          brand: cleanBrand,
+          category: cleanCategory.length >= 2 ? cleanCategory : 'Featured',
+          subcategory: cleanSubcategory.length >= 1 ? cleanSubcategory : 'General',
+          description: cleanDesc,
+          pricePkr,
+          originalPricePkr,
+          discountPercent,
+          stock,
+          soldCount,
+          rating,
+          reviewCount,
+          imageUrl,
+          gallery,
+          colors,
+          ...(Object.keys(colorImageIndexes).length > 0
+            ? { colorImageIndexes }
+            : {}),
+          ...(Object.keys(specs).length > 0 ? { specs } : {}),
+          badgeText,
+          ...(sku ? { sku } : {}),
+          stockStatus,
+          isAvailable: prod.isAvailable !== false && stockStatus !== 'out_of_stock',
+          isActive: prod.isActive !== false,
+          updatedAt: serverTimestamp(),
+        };
+
+        const ref = doc(db, 'products', prodId);
+        if (existingData) {
+          batch.update(ref, mutableFields);
+        } else {
+          batch.set(ref, {
+            ...mutableFields,
+            imageLocked: true as const,
+            createdBy: user.uid,
+            createdAt: serverTimestamp(),
+          });
+        }
+        ops += 1;
+        productsRestored += 1;
+      });
+
+      if (ops > 0) {
+        options.onProgress?.(
+          `Restoring products (${Math.min(i + slice.length, prodList.length)}/${prodList.length})...`
+        );
+        try {
+          await batch.commit();
+        } catch (err) {
+          handleFirestoreError(err, OperationType.WRITE, 'products');
+        }
+      }
+    }
+
+    if (options.replaceExistingCatalog) {
+      const toDelete = existingProdsSnap.docs
+        .map((d) => d.id)
+        .filter((id) => !restoredProdIds.has(id));
+      for (let i = 0; i < toDelete.length; i += 40) {
+        const chunk = toDelete.slice(i, i + 40);
+        const delBatch = writeBatch(db);
+        chunk.forEach((id) => delBatch.delete(doc(db, 'products', id)));
+        try {
+          await delBatch.commit();
+          deletedProductsCount += chunk.length;
+        } catch (err) {
+          handleFirestoreError(err, OperationType.DELETE, 'products');
+        }
+      }
+    }
+  }
+
+  // 4. Restore missing Product Reviews (create-only per firestore.rules)
+  if (options.restoreReviews && Array.isArray(payload.reviews) && payload.reviews.length > 0) {
+    options.onProgress?.('Restoring missing customer reviews...');
+    try {
+      const existingRevSnap = await getDocs(collection(db, 'product_reviews'));
+      const existingRevIds = new Set(existingRevSnap.docs.map((d) => d.id));
+      const missingReviews = payload.reviews.filter((rev, idx) => {
+        const revId = safeDocIdOrSlug(rev.id, 'rev', rev.productId || 'p', idx);
+        return !existingRevIds.has(revId);
+      });
+
+      for (let i = 0; i < missingReviews.length; i += 20) {
+        const slice = missingReviews.slice(i, i + 20);
+        const batch = writeBatch(db);
+        let ops = 0;
+        slice.forEach((rev, offset) => {
+          const revId = safeDocIdOrSlug(rev.id, 'rev', rev.productId || 'p', i + offset);
+          const cleanPid = String(rev.productId || '').trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128);
+          const cleanAuthor = String(rev.authorName || '').trim().slice(0, 80);
+          const cleanComment = String(rev.comment || '').trim().slice(0, 1000);
+          if (!VALID_DOC_ID_RE.test(cleanPid) || cleanAuthor.length < 2 || cleanComment.length < 5) {
+            return;
+          }
+          const cleanTag: ReviewTag = VALID_REVIEW_TAGS.has(rev.tag) ? rev.tag : 'Quality';
+          const cleanImages = Array.isArray(rev.images)
+            ? rev.images
+                .filter(
+                  (img): img is string =>
+                    typeof img === 'string' && img.length > 10 && img.length <= 135000
+                )
+                .slice(0, 3)
+            : [];
+
+          batch.set(doc(db, 'product_reviews', revId), {
+            productId: cleanPid,
+            userId: user.uid,
+            authorName: cleanAuthor,
+            ...(typeof rev.city === 'string' && rev.city.trim()
+              ? { city: rev.city.trim().slice(0, 60) }
+              : {}),
+            rating: Math.min(5, Math.max(1, Math.round(Number(rev.rating) || 5))),
+            ...(typeof rev.headline === 'string' && rev.headline.trim()
+              ? { headline: rev.headline.trim().slice(0, 120) }
+              : {}),
+            tag: cleanTag,
+            ...(typeof rev.color === 'string' && rev.color.trim()
+              ? { color: rev.color.trim().slice(0, 40) }
+              : {}),
+            comment: cleanComment,
+            ...(cleanImages.length > 0 ? { images: cleanImages } : {}),
+            recommend: rev.recommend !== false,
+            isVerifiedBuyer: Boolean(user.emailVerified),
+            createdAt: serverTimestamp(),
+          });
+          ops += 1;
+          reviewsRestored += 1;
+        });
+
+        if (ops > 0) {
+          await batch.commit();
+        }
+      }
+    } catch (err) {
+      warnings.push(
+        `Some customer reviews could not be restored (${err instanceof Error ? err.message : 'permission error'}).`
+      );
+    }
+  }
+
+  options.onProgress?.('Backup restore complete!');
+  return {
+    restoredConfig,
+    categoriesRestored,
+    productsRestored,
+    reviewsRestored,
+    deletedCategoriesCount,
+    deletedProductsCount,
+    warnings,
+  };
+}
 

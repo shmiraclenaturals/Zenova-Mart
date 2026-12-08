@@ -38,6 +38,12 @@ import {
 import { ProductCard } from './ProductCard';
 import { ReviewSection } from './ReviewSection';
 import { WhatsAppIcon } from './WhatsAppIcon';
+import { trackBeginCheckout, trackLead, trackPurchase } from '../utils/analytics';
+import {
+  checkClientRateLimit,
+  isValidPhoneInput,
+  recordClientSubmission,
+} from '../utils/antiSpam';
 
 interface ProductDetailPageProps {
   product: Product;
@@ -99,6 +105,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   const [waCity, setWaCity] = useState('Lahore');
   const [waAddress, setWaAddress] = useState('');
   const [waNotes, setWaNotes] = useState('');
+  const [waHoneypot, setWaHoneypot] = useState('');
   const [waSubmitting, setWaSubmitting] = useState(false);
   const [waError, setWaError] = useState('');
   const [waConfirmed, setWaConfirmed] = useState<{
@@ -220,6 +227,11 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
     if (!waModalTarget) return;
     setWaError('');
 
+    if (waHoneypot.trim().length > 0) {
+      setWaError('Order submission blocked by anti-spam check.');
+      return;
+    }
+
     const cleanName = waName.trim();
     const cleanPhone = waPhone.trim();
     const cleanAddress = waAddress.trim();
@@ -229,7 +241,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
       setWaError('Please enter your full name.');
       return;
     }
-    if (cleanPhone.length < 7) {
+    if (!isValidPhoneInput(cleanPhone)) {
       setWaError('Please enter a valid mobile / WhatsApp number.');
       return;
     }
@@ -238,7 +250,14 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
       return;
     }
 
+    const rl = checkClientRateLimit('cod_order', 5, 10 * 60_000, 15_000);
+    if (!rl.allowed) {
+      setWaError(rl.reason || 'Please wait a moment before placing another order.');
+      return;
+    }
+
     setWaSubmitting(true);
+    trackBeginCheckout([{ product, quantity }], product.pricePkr * quantity + deliveryFee);
     try {
       const rawSelectedImg = gallery[safeActiveIndex] || product.imageUrl;
       const preferredImg =
@@ -276,6 +295,9 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
         totalPkr: total,
       });
 
+      recordClientSubmission('cod_order');
+      trackPurchase(orderCode, [{ product, quantity }], total, deliveryFee);
+      trackLead('whatsapp_cod_modal', product.title);
       onWhatsAppClick(product, waModalTarget.rawPhone);
 
       const url = buildWhatsAppProductOrderUrl(
@@ -946,6 +968,9 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                 <img
                   src={gallery[activeIndex] || product.imageUrl}
                   alt={product.title}
+                  width={64}
+                  height={64}
+                  decoding="async"
                   referrerPolicy="no-referrer"
                   draggable={false}
                   className="w-16 h-16 rounded-lg object-cover border border-neutral-200 bg-white shrink-0"
@@ -997,6 +1022,16 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                 </div>
               ) : (
                 <form onSubmit={handleSubmitWhatsAppOrder} className="space-y-3">
+                  <input
+                    type="text"
+                    name="companyWebsite"
+                    value={waHoneypot}
+                    onChange={(e) => setWaHoneypot(e.target.value)}
+                    tabIndex={-1}
+                    autoComplete="off"
+                    aria-hidden="true"
+                    className="hidden"
+                  />
                   {waError && (
                     <p className="text-xs font-medium text-red-700 bg-red-50 border border-red-200 rounded-lg p-2.5">
                       {waError}

@@ -1,7 +1,14 @@
-import React, { useState } from 'react';
-import { CheckCircle2, Headphones, Phone, Send, X } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { CheckCircle2, Headphones, Phone, Send, ShieldCheck, X } from 'lucide-react';
 import { createSupportTicket } from '../services/firestoreService';
 import { WHATSAPP_NUMBERS } from '../types';
+import { trackLead } from '../utils/analytics';
+import {
+  checkClientRateLimit,
+  createMathChallenge,
+  isValidPhoneInput,
+  recordClientSubmission,
+} from '../utils/antiSpam';
 import { buildWhatsAppSupportUrl } from '../utils/whatsapp';
 import { WhatsAppIcon } from './WhatsAppIcon';
 
@@ -15,17 +22,56 @@ export const SupportModal: React.FC<SupportModalProps> = ({ isOpen, onClose }) =
   const [phone, setPhone] = useState('');
   const [subject, setSubject] = useState('Order Status / Complaint');
   const [message, setMessage] = useState('');
+  const [honeypot, setHoneypot] = useState('');
+  const [captcha, setCaptcha] = useState(() => createMathChallenge());
+  const [captchaInput, setCaptchaInput] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [ticketCode, setTicketCode] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
+  const openedAtRef = useRef<number>(Date.now());
+
+  useEffect(() => {
+    if (isOpen) {
+      openedAtRef.current = Date.now();
+      setCaptcha(createMathChallenge());
+      setCaptchaInput('');
+      setHoneypot('');
+      setErrorMsg('');
+    }
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErrorMsg('');
-    if (customerName.trim().length < 2 || phone.trim().length < 7 || message.trim().length < 5) {
-      setErrorMsg('Please fill in your name, phone number, and details.');
+
+    if (honeypot.trim().length > 0) {
+      setErrorMsg('Submission rejected by anti-spam verification.');
+      return;
+    }
+    if (Date.now() - openedAtRef.current < 1500) {
+      setErrorMsg('Please review your message briefly before submitting.');
+      return;
+    }
+    if (customerName.trim().length < 2 || message.trim().length < 5) {
+      setErrorMsg('Please fill in your name and message details.');
+      return;
+    }
+    if (!isValidPhoneInput(phone)) {
+      setErrorMsg('Please enter a valid mobile or WhatsApp number.');
+      return;
+    }
+    if (Number(captchaInput.trim()) !== captcha.answer) {
+      setErrorMsg('Incorrect verification answer. Please solve the quick math check.');
+      setCaptcha(createMathChallenge());
+      setCaptchaInput('');
+      return;
+    }
+
+    const rl = checkClientRateLimit('support_form', 3, 10 * 60_000, 20_000);
+    if (!rl.allowed) {
+      setErrorMsg(rl.reason || 'Too many requests. Please try again shortly.');
       return;
     }
 
@@ -37,10 +83,14 @@ export const SupportModal: React.FC<SupportModalProps> = ({ isOpen, onClose }) =
         subject,
         message,
       });
+      recordClientSubmission('support_form');
+      trackLead('support_modal', subject);
       setTicketCode(code);
       setCustomerName('');
       setPhone('');
       setMessage('');
+      setCaptcha(createMathChallenge());
+      setCaptchaInput('');
     } catch (err) {
       setErrorMsg(err instanceof Error ? err.message : 'Unable to submit ticket.');
     } finally {
@@ -70,7 +120,8 @@ export const SupportModal: React.FC<SupportModalProps> = ({ isOpen, onClose }) =
               setTicketCode('');
               onClose();
             }}
-            className="w-8 h-8 rounded-full hover:bg-neutral-100 flex items-center justify-center text-neutral-600 cursor-pointer"
+            aria-label="Close support dialog"
+            className="w-9 h-9 rounded-full hover:bg-neutral-100 flex items-center justify-center text-neutral-600 cursor-pointer"
           >
             <X className="w-4 h-4" />
           </button>
@@ -93,7 +144,7 @@ export const SupportModal: React.FC<SupportModalProps> = ({ isOpen, onClose }) =
                 href={buildWhatsAppSupportUrl(WHATSAPP_NUMBERS.primary.intl, 'Complaint / Support')}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="flex items-center justify-between px-3.5 py-2.5 rounded-lg bg-[#16A34A] hover:bg-[#15803D] text-white text-xs font-bold transition-colors"
+                className="flex items-center justify-between px-3.5 py-2.5 rounded-lg bg-[#15803D] hover:bg-[#166534] text-white text-xs font-bold transition-colors"
               >
                 <span className="inline-flex items-center gap-1.5 font-mono-num">
                   <WhatsAppIcon className="w-4 h-4" />
@@ -130,6 +181,17 @@ export const SupportModal: React.FC<SupportModalProps> = ({ isOpen, onClose }) =
             </div>
           ) : (
             <form onSubmit={handleSubmit} className="space-y-3">
+              <input
+                type="text"
+                name="companyWebsite"
+                value={honeypot}
+                onChange={(e) => setHoneypot(e.target.value)}
+                tabIndex={-1}
+                autoComplete="off"
+                aria-hidden="true"
+                className="hidden"
+              />
+
               <p className="text-xs font-bold text-neutral-900">
                 Or Submit a Written Complaint / Inquiry
               </p>
@@ -179,10 +241,26 @@ export const SupportModal: React.FC<SupportModalProps> = ({ isOpen, onClose }) =
                 className="w-full px-3 py-2 rounded-lg border border-neutral-300 text-xs focus:outline-none focus:border-[#FB7701]"
               />
 
+              <div className="flex items-center justify-between gap-3 p-2.5 rounded-lg bg-neutral-50 border border-neutral-200">
+                <label className="text-xs font-semibold text-neutral-800 flex items-center gap-1.5">
+                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                  <span>Quick check: <strong className="font-mono-num">{captcha.prompt}</strong></span>
+                </label>
+                <input
+                  type="number"
+                  inputMode="numeric"
+                  required
+                  value={captchaInput}
+                  onChange={(e) => setCaptchaInput(e.target.value)}
+                  placeholder="Answer"
+                  className="w-24 px-2.5 py-1.5 rounded-lg border border-neutral-300 bg-white text-xs font-mono-num text-center focus:outline-none focus:border-[#FB7701]"
+                />
+              </div>
+
               <button
                 type="submit"
                 disabled={submitting}
-                className="w-full py-2.5 rounded-full bg-[#FB7701] hover:bg-[#e56a00] text-white text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer"
+                className="w-full py-2.5 min-h-[44px] rounded-full bg-[#C94500] hover:bg-[#B43C00] text-white text-xs font-bold inline-flex items-center justify-center gap-2 cursor-pointer"
               >
                 <Send className="w-3.5 h-3.5" />
                 {submitting ? 'Submitting...' : 'Submit Complaint to Zenova Support'}
