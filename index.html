@@ -19,6 +19,7 @@
       content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1"
     />
     <meta name="theme-color" content="#C94500" />
+    <link rel="icon" href="/favicon.ico" sizes="32x32" />
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <link rel="apple-touch-icon" href="/favicon.svg" />
     <link rel="canonical" href="__OG_URL__" />
@@ -97,10 +98,10 @@
       fetchpriority="high"
     />
     <link
+      id="zenova-gfonts"
       href="https://fonts.googleapis.com/css2?family=Outfit:wght@700;800&family=Plus+Jakarta+Sans:wght@400;600;700&display=optional"
       rel="stylesheet"
       media="print"
-      onload="this.media='all'"
     />
     <noscript>
       <link
@@ -108,20 +109,7 @@
         rel="stylesheet"
       />
     </noscript>
-    <script>
-      try {
-        window.__zenovaFastConfigPromise = fetch(
-          'https://firestore.googleapis.com/v1/projects/zenova-mart-d7467/databases/ai-studio-f0767b9e-49c8-4714-a221-b16e7c44ffc5/documents/store_config/main',
-          { method: 'GET' }
-        )
-          .then(function (r) {
-            return r.ok ? r.json() : null;
-          })
-          .catch(function () {
-            return null;
-          });
-      } catch (e) {}
-    </script>
+    <script src="/boot.js" defer></script>
   </head>
   <body class="bg-[#F6F6F6] text-[#111111] antialiased selection:bg-[#FB7701]/20 selection:text-[#111111]">
     <div id="root"></div>

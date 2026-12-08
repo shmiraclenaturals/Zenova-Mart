@@ -254,8 +254,8 @@ export const DEFAULT_STORE_CONFIG: StoreConfig = {
   returnsBarTitle: 'Free returns',
   priceAdjustLabel: 'Price adjustment',
   showHeroBanner: true,
-  heroKicker: 'SEASONAL DEALS · UP TO 65% OFF',
-  heroHeadline: 'Shop like a billionaire at factory-direct prices',
+  heroKicker: 'Zenova Mart Pakistan · Shop Like a Millionaire',
+  heroHeadline: 'Everyday Essentials, Gadgets & Home Deals — Cash on Delivery',
   heroSubheadline:
     'Cash on Delivery nationwide with transparent delivery charges, 7-day free returns, and 30-day price adjustments across everyday finds.',
   heroCtaText: 'Shop Lightning Deals',

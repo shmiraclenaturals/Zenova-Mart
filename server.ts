@@ -734,7 +734,7 @@ function sendImageFromSource(res: express.Response, imageUrl: string): boolean {
       res.setHeader('Content-Type', 'image/svg+xml; charset=utf-8');
       res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'");
       res.setHeader('X-Content-Type-Options', 'nosniff');
-      res.setHeader('Cache-Control', 'public, max-age=86400');
+      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
       res.status(200).send(svgText);
       return true;
     }
@@ -746,7 +746,7 @@ function sendImageFromSource(res: express.Response, imageUrl: string): boolean {
     const buffer = Buffer.from(base64Match[2], 'base64');
     res.setHeader('Content-Type', mimeType);
     res.setHeader('X-Content-Type-Options', 'nosniff');
-    res.setHeader('Cache-Control', 'public, max-age=86400');
+    res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
     res.status(200).send(buffer);
     return true;
   }
@@ -758,7 +758,7 @@ function sendImageFromSource(res: express.Response, imageUrl: string): boolean {
       const filePath = path.resolve(baseDir, relPath);
       if (filePath.startsWith(baseDir + path.sep) && fs.existsSync(filePath)) {
         res.setHeader('X-Content-Type-Options', 'nosniff');
-        res.setHeader('Cache-Control', 'public, max-age=86400');
+        res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
         res.sendFile(filePath);
         return true;
       }
@@ -776,7 +776,7 @@ function sendImageFromSource(res: express.Response, imageUrl: string): boolean {
       const filePath = path.resolve(baseDir, subPath);
       if (filePath.startsWith(baseDir + path.sep) && fs.existsSync(filePath)) {
         res.setHeader('X-Content-Type-Options', 'nosniff');
-        res.setHeader('Cache-Control', 'public, max-age=86400');
+        res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
         res.sendFile(filePath);
         return true;
       }
@@ -1053,6 +1053,13 @@ async function startServer() {
     res.setHeader('X-Content-Type-Options', 'nosniff');
     res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
     res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    res.setHeader('Cross-Origin-Opener-Policy', 'same-origin-allow-popups');
+    if (IS_PROD && !req.path.startsWith('/api/')) {
+      res.setHeader(
+        'Content-Security-Policy',
+        "default-src 'self'; base-uri 'self'; object-src 'none'; script-src 'self' https://apis.google.com https://accounts.google.com https://*.firebaseapp.com https://www.googletagmanager.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https: https://www.google-analytics.com https://www.googletagmanager.com; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com https://*.firebaseapp.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.google-analytics.com https://*.google-analytics.com https://*.analytics.google.com https://www.googletagmanager.com https://cloudflareinsights.com wss://*.firebaseio.com; frame-src 'self' https://accounts.google.com https://*.firebaseapp.com; frame-ancestors 'self' https://aistudio.google.com https://*.aistudio.google.com https://*.google.com"
+      );
+    }
     next();
   });
 
@@ -1677,7 +1684,7 @@ async function startServer() {
           const p = path.resolve(baseDir, fileName);
           if (p.startsWith(baseDir + path.sep) && fs.existsSync(p)) {
             res.setHeader('X-Content-Type-Options', 'nosniff');
-            res.setHeader('Cache-Control', 'public, max-age=86400');
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
             res.sendFile(p);
             return;
           }

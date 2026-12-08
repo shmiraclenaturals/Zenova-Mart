@@ -257,23 +257,23 @@ export const Header: React.FC<HeaderProps> = ({
           onClick={handleLogoGoHome}
           title="Return to Zenova Mart Homepage"
           aria-label={!logoSrc && !configResolved ? `${storeConfig.brandName} Home` : undefined}
-          className="flex items-center gap-2 shrink-0 cursor-pointer group min-h-[44px]"
+          className="flex items-center justify-center w-9 sm:w-10 h-9 sm:h-10 shrink-0 cursor-pointer group min-h-[44px]"
         >
           {logoSrc ? (
             <img
               src={logoSrc}
               alt={`${storeConfig.brandName} Home`}
-              width={132}
+              width={40}
               height={40}
               loading="eager"
               decoding="sync"
               fetchPriority="high"
               draggable={false}
-              className="h-9 sm:h-10 w-auto max-w-[132px] sm:max-w-[160px] object-contain rounded-md"
+              className="w-9 h-9 sm:w-10 sm:h-10 object-contain rounded-md"
             />
           ) : !configResolved ? (
             <span
-              className="inline-block w-[112px] sm:w-[136px] h-9 sm:h-10 rounded-md bg-neutral-100 animate-pulse"
+              className="inline-block w-9 h-9 sm:w-10 sm:h-10 rounded-lg bg-neutral-100 animate-pulse"
               aria-hidden="true"
             />
           ) : (

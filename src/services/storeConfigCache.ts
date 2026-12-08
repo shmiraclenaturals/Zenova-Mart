@@ -1,5 +1,5 @@
 import firebaseConfig from '../../firebase-applet-config.json';
-import { DEFAULT_STORE_CONFIG, StoreConfig } from '../types';
+import { CategoryRecord, DEFAULT_STORE_CONFIG, Product, StoreConfig } from '../types';
 import { safeExternalUrl, safeLogoSrc } from '../utils/whatsapp';
 
 const STORE_CONFIG_CACHE_KEY = 'zenova_store_config_v1';
@@ -285,6 +285,93 @@ export async function fetchStoreConfigFast(): Promise<StoreConfig | null> {
     const normalized = normalizeStoreConfig(raw);
     writeCachedStoreConfig(normalized);
     return normalized;
+  } catch {
+    return null;
+  }
+}
+
+function normalizeFastAssetUrl(raw: unknown): string {
+  const clean = typeof raw === 'string' ? raw.trim() : '';
+  if (!clean) return '';
+  if (clean.startsWith('./src/assets/')) return `/${clean.slice(2)}`;
+  if (clean.startsWith('src/assets/')) return `/${clean}`;
+  return clean;
+}
+
+export async function fetchPublicCatalogFast(): Promise<{
+  products: Product[];
+  categories: CategoryRecord[];
+} | null> {
+  try {
+    const endpoint = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+      firebaseConfig.projectId
+    )}/databases/${encodeURIComponent(firebaseConfig.firestoreDatabaseId)}/documents:runQuery`;
+
+    const runCollectionQuery = async (collectionId: string, limitNum: number) => {
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          structuredQuery: {
+            from: [{ collectionId }],
+            limit: limitNum,
+          },
+        }),
+      });
+      if (!res.ok) return null;
+      return (await res.json()) as Array<{
+        document?: { name?: string; fields?: Record<string, FirestoreRestValue> };
+      }>;
+    };
+
+    const [prodRows, catRows] = await Promise.all([
+      runCollectionQuery('products', 120),
+      runCollectionQuery('categories', 80),
+    ]);
+
+    if (!prodRows && !catRows) return null;
+
+    const products: Product[] = (prodRows || [])
+      .filter((row) => Boolean(row.document?.name && row.document?.fields))
+      .map((row) => {
+        const docId = String(row.document!.name!).split('/').pop() || '';
+        const raw = decodeFirestoreRestFields(row.document!.fields) as Record<string, unknown>;
+        return {
+          ...(raw as unknown as Omit<Product, 'id'>),
+          id: docId,
+          imageUrl: normalizeFastAssetUrl(raw.imageUrl),
+          gallery: Array.isArray(raw.gallery)
+            ? raw.gallery.map((g) => normalizeFastAssetUrl(g))
+            : [],
+        };
+      })
+      .filter((p) => Boolean(p.id && p.title));
+
+    const categories: CategoryRecord[] = (catRows || [])
+      .filter((row) => Boolean(row.document?.name && row.document?.fields))
+      .map((row) => {
+        const docId = String(row.document!.name!).split('/').pop() || '';
+        const raw = decodeFirestoreRestFields(row.document!.fields) as Record<string, unknown>;
+        const rawSubs = Array.isArray(raw.subcategories) ? raw.subcategories : [];
+        return {
+          ...(raw as unknown as Omit<CategoryRecord, 'id'>),
+          id: docId,
+          imageUrl: normalizeFastAssetUrl(raw.imageUrl),
+          subcategories: rawSubs.map((s) => {
+            const subObj = (s && typeof s === 'object' ? s : {}) as Record<string, unknown>;
+            return {
+              name: String(subObj.name || ''),
+              accent: String(subObj.accent || '#FB7701'),
+              imageUrl: normalizeFastAssetUrl(subObj.imageUrl),
+              imageLocked: Boolean(subObj.imageLocked),
+            };
+          }),
+        };
+      })
+      .filter((c) => Boolean(c.id && c.name))
+      .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
+
+    return { products, categories };
   } catch {
     return null;
   }

@@ -127,6 +127,7 @@ import {
   QUICK_FILTER_TABS,
 } from './data/catalog';
 import {
+  fetchPublicCatalogFast,
   fetchStoreConfigFast,
   hasCachedStoreConfig,
   readCachedStoreConfig,
@@ -250,6 +251,7 @@ function ZenovaMartApp() {
   });
 
   const tabsRef = useRef<HTMLDivElement>(null);
+  const loadLiveBackendRef = useRef<(() => void) | null>(null);
 
   useEffect(() => {
     try {
@@ -276,6 +278,8 @@ function ZenovaMartApp() {
   useEffect(() => {
     let cancelled = false;
     let liveConfigArrived = false;
+    let liveProductsArrived = false;
+    let liveCategoriesArrived = false;
     let unsubAuth: (() => void) | undefined;
     let unsubProducts: (() => void) | undefined;
     let unsubCategories: (() => void) | undefined;
@@ -287,6 +291,17 @@ function ZenovaMartApp() {
         setStoreConfig(fastCfg);
       }
       setConfigResolved(true);
+    });
+
+    void fetchPublicCatalogFast().then((fastCatalog) => {
+      if (cancelled || !fastCatalog) return;
+      if (!liveProductsArrived && fastCatalog.products.length > 0) {
+        setLiveProducts(fastCatalog.products);
+        setProductsLoaded(true);
+      }
+      if (!liveCategoriesArrived && fastCatalog.categories.length > 0) {
+        setLiveCategories(fastCatalog.categories);
+      }
     });
 
     const logoFallbackTimer = window.setTimeout(() => {
@@ -309,6 +324,15 @@ function ZenovaMartApp() {
         unsubAuth = onAuthStateChanged(auth, async (currentUser) => {
           if (cancelled) return;
           setUser(currentUser);
+          try {
+            if (currentUser) {
+              localStorage.setItem('zenova_has_session', '1');
+            } else {
+              localStorage.removeItem('zenova_has_session');
+            }
+          } catch {
+            // ignore storage errors
+          }
           if (!currentUser) {
             setIsAdminUser(false);
             return;
@@ -341,12 +365,14 @@ function ZenovaMartApp() {
 
         unsubProducts = fsSvc.subscribeProducts((items) => {
           if (cancelled) return;
+          liveProductsArrived = true;
           setLiveProducts(items);
           setProductsLoaded(true);
         });
 
         unsubCategories = fsSvc.subscribeCategories((items) => {
           if (cancelled) return;
+          liveCategoriesArrived = true;
           setLiveCategories(items);
         });
 
@@ -359,6 +385,8 @@ function ZenovaMartApp() {
       });
     };
 
+    loadLiveBackendRef.current = loadLiveBackend;
+
     const hasDeepLink = (() => {
       try {
         const sp = new URLSearchParams(window.location.search);
@@ -368,24 +396,38 @@ function ZenovaMartApp() {
       }
     })();
 
+    const hasSessionHint = (() => {
+      try {
+        return localStorage.getItem('zenova_has_session') === '1';
+      } catch {
+        return false;
+      }
+    })();
+
     const triggerImmediateBackend = () => {
       window.removeEventListener('pointerdown', triggerImmediateBackend);
       window.removeEventListener('touchstart', triggerImmediateBackend);
       window.removeEventListener('keydown', triggerImmediateBackend);
-      window.removeEventListener('scroll', triggerImmediateBackend);
+      window.removeEventListener('scroll', handleSignificantScroll);
       loadLiveBackend();
     };
 
-    if (hasDeepLink) {
+    const handleSignificantScroll = () => {
+      if (window.scrollY > 120) {
+        triggerImmediateBackend();
+      }
+    };
+
+    if (hasDeepLink || hasSessionHint || initialRoute.viewMode === 'admin') {
       loadLiveBackend();
     } else {
       window.addEventListener('pointerdown', triggerImmediateBackend, { once: true, passive: true });
       window.addEventListener('touchstart', triggerImmediateBackend, { once: true, passive: true });
       window.addEventListener('keydown', triggerImmediateBackend, { once: true });
-      window.addEventListener('scroll', triggerImmediateBackend, { once: true, passive: true });
+      window.addEventListener('scroll', handleSignificantScroll, { passive: true });
       const scheduleAfterPaint = () => {
         if (cancelled || backendStarted) return;
-        bootTimer = window.setTimeout(loadLiveBackend, 1800);
+        bootTimer = window.setTimeout(loadLiveBackend, 12000);
       };
       if (document.readyState === 'complete') {
         scheduleAfterPaint();
@@ -396,18 +438,31 @@ function ZenovaMartApp() {
 
     return () => {
       cancelled = true;
+      loadLiveBackendRef.current = null;
       window.clearTimeout(logoFallbackTimer);
       if (bootTimer) window.clearTimeout(bootTimer);
       window.removeEventListener('pointerdown', triggerImmediateBackend);
       window.removeEventListener('touchstart', triggerImmediateBackend);
       window.removeEventListener('keydown', triggerImmediateBackend);
-      window.removeEventListener('scroll', triggerImmediateBackend);
+      window.removeEventListener('scroll', handleSignificantScroll);
       unsubAuth?.();
       unsubProducts?.();
       unsubCategories?.();
       unsubConfig?.();
     };
   }, []);
+
+  useEffect(() => {
+    if (
+      viewMode === 'admin' ||
+      cartOpen ||
+      accountOpen ||
+      supportOpen ||
+      selectedProduct !== null
+    ) {
+      loadLiveBackendRef.current?.();
+    }
+  }, [viewMode, cartOpen, accountOpen, supportOpen, selectedProduct]);
 
   useEffect(() => {
     setVisibleLimit(Math.min(storeConfig.defaultPageSize || 15, 15));
@@ -1251,7 +1306,7 @@ function ZenovaMartApp() {
               {storeConfig.showHeroBanner && (
                 <div className={`bg-gradient-to-r ${heroGradientClass} text-white`}>
                   <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-6 sm:py-9 grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-center">
-                    <div className="lg:col-span-5 space-y-3 sm:space-y-4">
+                    <div className="lg:col-span-5 space-y-3 sm:space-y-4 min-h-[168px] sm:min-h-[205px]">
                       <p className="text-[11px] sm:text-xs font-extrabold uppercase tracking-wider text-orange-100">
                         {storeConfig.heroKicker || 'SEASONAL DEALS · UP TO 65% OFF'}
                       </p>
@@ -1286,10 +1341,10 @@ function ZenovaMartApp() {
                     </div>
 
                     <div className="lg:col-span-7">
-                      <div className="rounded-2xl overflow-hidden shadow-2xl bg-orange-950/10 border border-white/15">
+                      <div className="rounded-2xl overflow-hidden shadow-2xl bg-orange-950/10 border border-white/15 aspect-[684/334] max-h-[340px] w-full">
                         {!storeConfig.heroBannerImage?.trim() ||
                         storeConfig.heroBannerImage.trim() === '/assets/hero-banner-studio.jpg' ? (
-                          <picture>
+                          <picture className="block w-full h-full">
                             <source srcSet="/assets/hero-banner-studio.webp" type="image/webp" />
                             <img
                               src="/assets/hero-banner-studio.jpg"
@@ -1300,7 +1355,7 @@ function ZenovaMartApp() {
                               decoding="async"
                               fetchPriority="high"
                               draggable={false}
-                              className="w-full h-auto max-h-[340px] object-cover aspect-[684/334]"
+                              className="w-full h-full object-cover"
                             />
                           </picture>
                         ) : (
@@ -1320,7 +1375,7 @@ function ZenovaMartApp() {
                                 img.src = '/assets/hero-banner-studio.jpg';
                               }
                             }}
-                            className="w-full h-auto max-h-[340px] object-cover aspect-[684/334]"
+                            className="w-full h-full object-cover"
                           />
                         )}
                       </div>
@@ -1366,71 +1421,96 @@ function ZenovaMartApp() {
                       </div>
 
                       <div className="p-2.5 sm:p-3.5 grid grid-flow-col auto-cols-[148px] sm:auto-cols-[176px] lg:grid-flow-row lg:grid-cols-5 gap-2.5 overflow-x-auto lg:overflow-visible no-scrollbar">
-                        {flashDealProducts.slice(0, 5).map((item) => (
-                          <div
-                            key={`flash-${item.id}`}
-                            onClick={() => handleSelectProduct(item)}
-                            className="group border border-neutral-200 hover:border-[#FB7701] rounded-xl p-2 bg-white transition-all cursor-pointer flex flex-col justify-between gap-2"
-                          >
-                            <div>
-                              <div className="relative aspect-square rounded-lg overflow-hidden bg-neutral-100">
-                                <img
-                                  src={item.imageUrl}
-                                  alt={`Photo of ${item.title}`}
-                                  width={180}
-                                  height={180}
-                                  loading="lazy"
-                                  decoding="async"
-                                  referrerPolicy="no-referrer"
-                                  draggable={false}
-                                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                                />
-                                {item.discountPercent > 0 && (
-                                  <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-[#DC2626] text-white text-[10px] font-extrabold font-mono-num shadow-xs">
-                                    -{item.discountPercent}% FLASH
-                                  </span>
-                                )}
-                              </div>
-                              <p className="mt-1.5 text-[11px] sm:text-xs font-semibold text-neutral-900 line-clamp-1">
-                                {item.title}
-                              </p>
-                            </div>
-
-                            <div className="space-y-1.5">
-                              <div className="flex items-center justify-between gap-1">
-                                <div className="flex items-baseline gap-1 min-w-0">
-                                  <span className="font-mono-num text-xs sm:text-sm font-extrabold text-[#B91C1C]">
-                                    {formatPkr(item.pricePkr)}
-                                  </span>
-                                  {item.originalPricePkr > item.pricePkr && (
-                                    <span className="font-mono-num text-[10px] text-neutral-600 line-through truncate">
-                                      {formatPkr(item.originalPricePkr)}
+                        {flashDealProducts.slice(0, 5).map((item) => {
+                          const isLocalFlashJpg =
+                            item.imageUrl.startsWith('/src/assets/images/') &&
+                            item.imageUrl.endsWith('.jpg');
+                          return (
+                            <div
+                              key={`flash-${item.id}`}
+                              onClick={() => handleSelectProduct(item)}
+                              className="group border border-neutral-200 hover:border-[#FB7701] rounded-xl p-2 bg-white transition-all cursor-pointer flex flex-col justify-between gap-2"
+                            >
+                              <div>
+                                <div className="relative aspect-square rounded-lg overflow-hidden bg-neutral-100">
+                                  {isLocalFlashJpg ? (
+                                    <picture>
+                                      <source
+                                        srcSet={item.imageUrl.replace(/\.jpg$/, '.webp')}
+                                        type="image/webp"
+                                      />
+                                      <img
+                                        src={item.imageUrl}
+                                        alt={`Photo of ${item.title}`}
+                                        width={180}
+                                        height={180}
+                                        loading="lazy"
+                                        decoding="async"
+                                        referrerPolicy="no-referrer"
+                                        draggable={false}
+                                        className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                                      />
+                                    </picture>
+                                  ) : (
+                                    <img
+                                      src={item.imageUrl}
+                                      alt={`Photo of ${item.title}`}
+                                      width={180}
+                                      height={180}
+                                      loading="lazy"
+                                      decoding="async"
+                                      referrerPolicy="no-referrer"
+                                      draggable={false}
+                                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                                    />
+                                  )}
+                                  {item.discountPercent > 0 && (
+                                    <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-[#DC2626] text-white text-[10px] font-extrabold font-mono-num shadow-xs">
+                                      -{item.discountPercent}% FLASH
                                     </span>
                                   )}
                                 </div>
-                                <button
-                                  type="button"
-                                  onClick={(e) => {
-                                    e.stopPropagation();
-                                    handleAddToCart(item, 1);
-                                  }}
-                                  aria-label={`Add ${item.title} to cart`}
-                                  className="min-w-[44px] min-h-[44px] sm:min-w-[36px] sm:min-h-[36px] sm:w-9 sm:h-9 rounded-full bg-[#111111] hover:bg-[#C94500] text-white inline-flex items-center justify-center shrink-0 cursor-pointer transition-colors"
-                                >
-                                  <ShoppingCart className="w-3.5 h-3.5" />
-                                </button>
+                                <p className="mt-1.5 text-[11px] sm:text-xs font-semibold text-neutral-900 line-clamp-1 h-4 leading-4">
+                                  {item.title}
+                                </p>
                               </div>
-                              <div className="flex items-center justify-between text-[10px] text-neutral-600">
-                                <span className="text-[#C2410C] font-bold">
-                                  🔥 {item.soldCount}+ sold
-                                </span>
-                                <span className="font-semibold text-emerald-800">
-                                  {freeShipActive ? 'Free Ship' : 'Cash on Delivery'}
-                                </span>
+
+                              <div className="space-y-1.5 min-h-[58px]">
+                                <div className="flex items-center justify-between gap-1">
+                                  <div className="flex items-baseline gap-1 min-w-0">
+                                    <span className="font-mono-num text-xs sm:text-sm font-extrabold text-[#B91C1C]">
+                                      {formatPkr(item.pricePkr)}
+                                    </span>
+                                    {item.originalPricePkr > item.pricePkr && (
+                                      <span className="font-mono-num text-[10px] text-neutral-600 line-through truncate">
+                                        {formatPkr(item.originalPricePkr)}
+                                      </span>
+                                    )}
+                                  </div>
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleAddToCart(item, 1);
+                                    }}
+                                    aria-label={`Add ${item.title} to cart`}
+                                    className="min-w-[44px] min-h-[44px] sm:min-w-[36px] sm:min-h-[36px] sm:w-9 sm:h-9 rounded-full bg-[#111111] hover:bg-[#C94500] text-white inline-flex items-center justify-center shrink-0 cursor-pointer transition-colors"
+                                  >
+                                    <ShoppingCart className="w-3.5 h-3.5" />
+                                  </button>
+                                </div>
+                                <div className="flex items-center justify-between text-[10px] text-neutral-600">
+                                  <span className="text-[#C2410C] font-bold">
+                                    🔥 {item.soldCount}+ sold
+                                  </span>
+                                  <span className="font-semibold text-emerald-800">
+                                    {freeShipActive ? 'Free Ship' : 'Cash on Delivery'}
+                                  </span>
+                                </div>
                               </div>
                             </div>
-                          </div>
-                        ))}
+                          );
+                        })}
                       </div>
                     </div>
                   )}

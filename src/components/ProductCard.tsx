@@ -41,22 +41,40 @@ export const ProductCard: React.FC<ProductCardProps> = ({
       {/* Clean Protected Immutable Product Image */}
       <div className="relative aspect-square bg-[#F5F5F5] overflow-hidden select-none rounded-lg">
         {!imgFailed ? (
-          <img
-            src={product.imageUrl}
-            alt={`${product.title} — ${product.brand || 'Zenova Mart'}`}
-            width={400}
-            height={400}
-            loading={priority ? 'eager' : 'lazy'}
-            decoding="async"
-            fetchPriority={priority ? 'high' : 'low'}
-            referrerPolicy="no-referrer"
-            draggable={false}
-            onContextMenu={(e) => e.preventDefault()}
-            onError={() => setImgFailed(true)}
-            className={`w-full h-full object-cover transition-transform duration-200 group-hover:scale-[1.03] pointer-events-none ${
-              isOutOfStock ? 'opacity-65 grayscale-[30%]' : ''
-            }`}
-          />
+          (() => {
+            const isLocalProductJpg =
+              product.imageUrl.startsWith('/src/assets/images/') &&
+              product.imageUrl.endsWith('.jpg');
+            const imgEl = (
+              <img
+                src={product.imageUrl}
+                alt={`${product.title} — ${product.brand || 'Zenova Mart'}`}
+                width={360}
+                height={360}
+                loading={priority ? 'eager' : 'lazy'}
+                decoding="async"
+                fetchPriority={priority ? 'high' : 'low'}
+                referrerPolicy="no-referrer"
+                draggable={false}
+                onContextMenu={(e) => e.preventDefault()}
+                onError={() => setImgFailed(true)}
+                className={`w-full h-full object-cover transition-transform duration-200 group-hover:scale-[1.03] pointer-events-none ${
+                  isOutOfStock ? 'opacity-65 grayscale-[30%]' : ''
+                }`}
+              />
+            );
+            return isLocalProductJpg ? (
+              <picture>
+                <source
+                  srcSet={product.imageUrl.replace(/\.jpg$/, '.webp')}
+                  type="image/webp"
+                />
+                {imgEl}
+              </picture>
+            ) : (
+              imgEl
+            );
+          })()
         ) : (
           <div className="w-full h-full flex flex-col items-center justify-center p-4 text-center bg-neutral-100 text-neutral-500">
             <Package className="w-8 h-8 mb-2 opacity-60" />
@@ -82,7 +100,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
       </div>
 
       {/* Product Info Matching Temu Video Card Density */}
-      <div className="pt-2 pb-2 px-1 sm:px-1.5 flex flex-col flex-1 justify-between gap-1.5">
+      <div className="pt-2 pb-2 px-1 sm:px-1.5 flex flex-col flex-1 justify-between gap-1.5 min-h-[108px]">
         <div className="space-y-1">
           <h3 className="text-[12.5px] sm:text-[13px] font-normal text-[#222222] leading-snug truncate">
             {product.title}
