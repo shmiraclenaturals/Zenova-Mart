@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://zenova-mart.netlify.app/sitemap.xml
+Sitemap: https://zenovamart.indevs.in/sitemap.xml

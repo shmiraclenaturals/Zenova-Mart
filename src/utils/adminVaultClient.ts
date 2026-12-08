@@ -1,7 +1,7 @@
 import { User } from 'firebase/auth';
 import { doc, getDoc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
 import { db } from '../lib/firebase';
-import { emailToInviteId } from '../services/firestoreService';
+import { emailToInviteId, findActiveInviteForEmail } from '../services/firestoreService';
 import { ADMIN_EMAIL, AdminRole } from '../types';
 
 export interface SafeApiResult<T> {
@@ -22,6 +22,12 @@ export async function safeApiJson<T>(
     const trimmed = rawText.trimStart();
 
     if (
+      res.status === 404 ||
+      res.status === 405 ||
+      res.status === 501 ||
+      res.status === 502 ||
+      res.status === 503 ||
+      res.status === 504 ||
       trimmed.startsWith('<') ||
       (rawText.length > 0 && !contentType.includes('application/json'))
     ) {
@@ -29,7 +35,12 @@ export async function safeApiJson<T>(
     }
 
     if (!trimmed) {
-      return { apiAvailable: true, ok: res.ok, status: res.status, data: null };
+      return {
+        apiAvailable: res.ok && contentType.includes('application/json'),
+        ok: res.ok,
+        status: res.status,
+        data: null,
+      };
     }
 
     try {
@@ -189,7 +200,7 @@ export async function fetchAdminLockStatus(
       lockConfigured: true,
       canConfigureLock: isOwner,
       envOverride: false,
-      unlocked: false,
+      unlocked: Boolean(vaultToken),
     };
   }
 }
@@ -317,13 +328,12 @@ export async function verifyAdminVaultPassword(
   }
 
   const inviteSnap = await getDoc(doc(db, 'team_invites', emailToInviteId(signedEmail)));
-  if (!inviteSnap.exists()) {
+  const invite = inviteSnap.exists()
+    ? (inviteSnap.data() as { status?: string; passwordHash?: string })
+    : await findActiveInviteForEmail(signedEmail);
+  if (!invite) {
     throw new Error('No active Admin/Team authorization found for this Gmail.');
   }
-  const invite = inviteSnap.data() as {
-    status?: string;
-    passwordHash?: string;
-  };
   if (invite.status !== 'Active') {
     throw new Error('This team account has been suspended by the Admin.');
   }

@@ -41,9 +41,9 @@ export default defineConfig(() => {
               )
               .replace(
                 /__OG_IMAGE__/g,
-                'https://zenova-mart.netlify.app/src/assets/images/product_shoe_washing_bag_1795872664971.jpg'
+                'https://zenovamart.indevs.in/src/assets/images/product_shoe_washing_bag_1795872664971.jpg'
               )
-              .replace(/__OG_URL__/g, 'https://zenova-mart.netlify.app/');
+              .replace(/__OG_URL__/g, 'https://zenovamart.indevs.in/');
 
             // Inline Vite CSS bundle to avoid a render-blocking CSS network round-trip on mobile 4G
             const cssLinkMatch = finalHtml.match(
