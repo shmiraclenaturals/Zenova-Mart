@@ -95,9 +95,6 @@ export const Header: React.FC<HeaderProps> = ({
   const primaryWaIntl = toIntlWhatsApp(storeConfig.primaryWhatsapp);
   const secondaryWaDisplay = formatWhatsAppDisplay(storeConfig.secondaryWhatsapp);
   const secondaryWaIntl = toIntlWhatsApp(storeConfig.secondaryWhatsapp);
-  const brandWords = storeConfig.brandName.trim().split(/\s+/);
-  const brandTop = (brandWords[0] || 'ZENOVA').toUpperCase().slice(0, 8);
-  const brandBottom = (brandWords.slice(1).join(' ') || 'MART').toUpperCase().slice(0, 10);
   const logoSrc = safeLogoSrc(storeConfig.logoUrl);
   const effectiveShippingBarTitle =
     !storeConfig.freeShippingEnabled &&
@@ -277,14 +274,17 @@ export const Header: React.FC<HeaderProps> = ({
               aria-hidden="true"
             />
           ) : (
-            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-lg bg-[#C94500] text-white flex flex-col items-center justify-center leading-none shadow-xs group-hover:bg-[#B43C00] transition-colors px-1">
-              <span className="font-display font-extrabold text-[9px] sm:text-[10px] tracking-tighter truncate max-w-full">
-                {brandTop}
-              </span>
-              <span className="font-display font-bold text-[7.5px] sm:text-[8px] tracking-widest opacity-95 mt-0.5 truncate max-w-full">
-                {brandBottom}
-              </span>
-            </div>
+            <img
+              src="/favicon-192x192.png"
+              alt={`${storeConfig.brandName} Home`}
+              width={40}
+              height={40}
+              loading="eager"
+              decoding="sync"
+              fetchPriority="high"
+              draggable={false}
+              className="w-9 h-9 sm:w-10 sm:h-10 object-contain rounded-lg"
+            />
           )}
         </button>
 
