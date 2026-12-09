@@ -623,7 +623,7 @@ function ZenovaMartApp() {
       ? storeConfig.ogImageUrl.trim().startsWith('/')
         ? `${window.location.origin}${storeConfig.ogImageUrl.trim()}`
         : storeConfig.ogImageUrl.trim()
-      : `${window.location.origin}/src/assets/images/product_shoe_washing_bag_1795872664971.jpg`;
+      : `${window.location.origin}/assets/hero-banner-studio.jpg`;
 
     if (viewMode === 'not-found') {
       pageTitle = `Page Not Found (404) | ${brand} Pakistan`;
@@ -705,17 +705,27 @@ function ZenovaMartApp() {
       el.content = content;
     };
 
+    const isProductPage = Boolean(selectedProduct && viewMode === 'store');
+    const ogImageAlt = selectedProduct
+      ? `${selectedProduct.title} — ${brand} Pakistan`
+      : `${brand} Pakistan Online Storefront`;
+
     upsertMeta('name', 'description', pageDesc);
     upsertMeta('name', 'keywords', siteKeywords);
     upsertMeta('name', 'robots', robotsDirective);
+    upsertMeta('property', 'og:type', isProductPage ? 'product' : 'website');
     upsertMeta('property', 'og:site_name', siteName);
     upsertMeta('property', 'og:title', ogCardTitle);
     upsertMeta('property', 'og:description', ogCardDesc);
     upsertMeta('property', 'og:image', ogImage);
+    upsertMeta('property', 'og:image:secure_url', ogImage);
+    upsertMeta('property', 'og:image:alt', ogImageAlt);
     upsertMeta('property', 'og:url', pageUrl);
+    upsertMeta('name', 'twitter:url', pageUrl);
     upsertMeta('name', 'twitter:title', ogCardTitle);
     upsertMeta('name', 'twitter:description', ogCardDesc);
     upsertMeta('name', 'twitter:image', ogImage);
+    upsertMeta('name', 'twitter:image:alt', ogImageAlt);
 
     let canonical = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
     if (!canonical) {

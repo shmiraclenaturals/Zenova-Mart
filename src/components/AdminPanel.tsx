@@ -5200,7 +5200,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             })();
             const resolvedOgPreviewImg =
               (cmsDraft.ogImageUrl || '').trim() ||
-              '/src/assets/images/product_shoe_washing_bag_1795872664971.jpg';
+              '/assets/hero-banner-studio.jpg';
             const titleLen = (cmsDraft.seoTitle || '').trim().length;
             const descLen = (cmsDraft.seoDescription || '').trim().length;
             const keywordList = (cmsDraft.seoKeywords || '')

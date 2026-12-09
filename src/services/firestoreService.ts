@@ -1350,6 +1350,16 @@ export async function saveStoreConfig(input: StoreConfig): Promise<void> {
   try {
     await setDoc(doc(db, 'store_config', 'main'), payload);
   } catch (error) {
+    const msg = error instanceof Error ? error.message.toLowerCase() : String(error || '').toLowerCase();
+    if (msg.includes('permission-denied') || msg.includes('insufficient permissions')) {
+      try {
+        await user.getIdToken(true);
+        await setDoc(doc(db, 'store_config', 'main'), payload);
+        return;
+      } catch (retryError) {
+        handleFirestoreError(retryError, OperationType.WRITE, 'store_config/main');
+      }
+    }
     handleFirestoreError(error, OperationType.WRITE, 'store_config/main');
   }
 }

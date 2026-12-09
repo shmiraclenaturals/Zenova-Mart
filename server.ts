@@ -921,7 +921,7 @@ function injectProductOpenGraph(
       : seo.ogImageUrl.trim().startsWith('/')
       ? `${origin}${seo.ogImageUrl.trim()}`
       : seo.ogImageUrl.trim()
-    : `${origin}/src/assets/images/product_shoe_washing_bag_1795872664971.jpg`;
+    : `${origin}/assets/hero-banner-studio.jpg`;
 
   const title = product
     ? escapeHtmlAttr(
@@ -957,6 +957,11 @@ function injectProductOpenGraph(
     ? escapeHtmlAttr(`${origin}/api/product-image/${encodeURIComponent(product.id)}`)
     : escapeHtmlAttr(configuredOgImg);
 
+  const ogType = product ? 'product' : 'website';
+  const ogImageAlt = product
+    ? escapeHtmlAttr(`${product.title} — ${brand} Pakistan`)
+    : escapeHtmlAttr(`${brand} Pakistan Online Storefront`);
+
   const ogUrl = product
     ? escapeHtmlAttr(
         `${canonicalOrigin}/?product=${encodeURIComponent(product.id)}&pid=${encodeURIComponent(
@@ -981,14 +986,19 @@ function injectProductOpenGraph(
     .replace(/<meta\s+name="description"\s+content="[^"]*"\s*\/?>/is, `<meta name="description" content="${desc}" />`)
     .replace(/<meta\s+name="keywords"\s+content="[^"]*"\s*\/?>/is, `<meta name="keywords" content="${keywords}" />`)
     .replace(/<meta\s+name="robots"\s+content="[^"]*"\s*\/?>/is, `<meta name="robots" content="${safeRobots}" />`)
+    .replace(/<meta\s+property="og:type"\s+content="[^"]*"\s*\/?>/is, `<meta property="og:type" content="${ogType}" />`)
     .replace(/<meta\s+property="og:site_name"\s+content="[^"]*"\s*\/?>/is, `<meta property="og:site_name" content="${siteName}" />`)
     .replace(/<meta\s+property="og:title"\s+content="[^"]*"\s*\/?>/is, `<meta property="og:title" content="${ogTitle}" />`)
     .replace(/<meta\s+property="og:description"\s+content="[^"]*"\s*\/?>/is, `<meta property="og:description" content="${ogDesc}" />`)
     .replace(/<meta\s+property="og:image"\s+content="[^"]*"\s*\/?>/is, `<meta property="og:image" content="${ogImage}" />`)
+    .replace(/<meta\s+property="og:image:secure_url"\s+content="[^"]*"\s*\/?>/is, `<meta property="og:image:secure_url" content="${ogImage}" />`)
+    .replace(/<meta\s+property="og:image:alt"\s+content="[^"]*"\s*\/?>/is, `<meta property="og:image:alt" content="${ogImageAlt}" />`)
     .replace(/<meta\s+property="og:url"\s+content="[^"]*"\s*\/?>/is, `<meta property="og:url" content="${ogUrl}" />`)
+    .replace(/<meta\s+name="twitter:url"\s+content="[^"]*"\s*\/?>/is, `<meta name="twitter:url" content="${ogUrl}" />`)
     .replace(/<meta\s+name="twitter:title"\s+content="[^"]*"\s*\/?>/is, `<meta name="twitter:title" content="${ogTitle}" />`)
     .replace(/<meta\s+name="twitter:description"\s+content="[^"]*"\s*\/?>/is, `<meta name="twitter:description" content="${ogDesc}" />`)
-    .replace(/<meta\s+name="twitter:image"\s+content="[^"]*"\s*\/?>/is, `<meta name="twitter:image" content="${ogImage}" />`);
+    .replace(/<meta\s+name="twitter:image"\s+content="[^"]*"\s*\/?>/is, `<meta name="twitter:image" content="${ogImage}" />`)
+    .replace(/<meta\s+name="twitter:image:alt"\s+content="[^"]*"\s*\/?>/is, `<meta name="twitter:image:alt" content="${ogImageAlt}" />`);
 }
 
 function pickCrawlerRasterFallback(productId: string): string {
@@ -1708,6 +1718,20 @@ async function startServer() {
     res.status(404).json({ error: 'API route not found' });
   });
 
+  // Serve llms.txt cleanly for AI crawlers & LLM discovery
+  app.get('/llms.txt', (_req, res) => {
+    const prodPath = path.resolve(__dirname, 'dist', 'llms.txt');
+    const pubPath = path.resolve(__dirname, 'public', 'llms.txt');
+    const targetPath = fs.existsSync(prodPath) ? prodPath : pubPath;
+    if (!fs.existsSync(targetPath)) {
+      res.status(404).type('text/plain').send('Not found');
+      return;
+    }
+    res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+    res.setHeader('Cache-Control', 'public, max-age=3600');
+    res.sendFile(targetPath);
+  });
+
   // Dynamic XML Sitemap combining storefront routes & catalog product URLs
   app.get('/sitemap.xml', async (req, res) => {
     const seo = await fetchPublicStoreSeoConfig();
@@ -1720,6 +1744,9 @@ async function startServer() {
 
     const urlEntries: Array<{ loc: string; changefreq: string; priority: string }> = [
       { loc: `${baseOrigin}/`, changefreq: 'daily', priority: '1.0' },
+      { loc: `${baseOrigin}/shipping`, changefreq: 'weekly', priority: '0.8' },
+      { loc: `${baseOrigin}/returns`, changefreq: 'weekly', priority: '0.8' },
+      { loc: `${baseOrigin}/about`, changefreq: 'monthly', priority: '0.7' },
       { loc: `${baseOrigin}/contact`, changefreq: 'weekly', priority: '0.8' },
       { loc: `${baseOrigin}/privacy`, changefreq: 'monthly', priority: '0.5' },
       { loc: `${baseOrigin}/terms`, changefreq: 'monthly', priority: '0.5' },
