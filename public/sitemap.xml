@@ -19,10 +19,22 @@
     <priority>0.8</priority>
   </url>
   <url>
+    <loc>https://zenovamart.indevs.in/blog</loc>
+    <lastmod>2026-12-09</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.8</priority>
+  </url>
+  <url>
     <loc>https://zenovamart.indevs.in/about</loc>
     <lastmod>2026-12-09</lastmod>
     <changefreq>monthly</changefreq>
     <priority>0.7</priority>
+  </url>
+  <url>
+    <loc>https://zenovamart.indevs.in/course</loc>
+    <lastmod>2026-12-09</lastmod>
+    <changefreq>weekly</changefreq>
+    <priority>0.8</priority>
   </url>
   <url>
     <loc>https://zenovamart.indevs.in/contact</loc>

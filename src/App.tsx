@@ -28,11 +28,17 @@ import { ProductCard } from './components/ProductCard';
 import { SocialLinksRow } from './components/SocialLinksRow';
 import { WhatsAppIcon } from './components/WhatsAppIcon';
 
+const AboutPage = lazy(() =>
+  import('./components/AboutPage').then((m) => ({ default: m.AboutPage }))
+);
 const AccountOrdersModal = lazy(() =>
   import('./components/AccountOrdersModal').then((m) => ({ default: m.AccountOrdersModal }))
 );
 const AdminPanel = lazy(() =>
   import('./components/AdminPanel').then((m) => ({ default: m.AdminPanel }))
+);
+const BlogPage = lazy(() =>
+  import('./components/BlogPage').then((m) => ({ default: m.BlogPage }))
 );
 const CartCheckoutDrawer = lazy(() =>
   import('./components/CartCheckoutDrawer').then((m) => ({ default: m.CartCheckoutDrawer }))
@@ -42,6 +48,9 @@ const ContactPage = lazy(() =>
 );
 const CookieConsentBanner = lazy(() =>
   import('./components/CookieConsentBanner').then((m) => ({ default: m.CookieConsentBanner }))
+);
+const CoursePage = lazy(() =>
+  import('./components/CoursePage').then((m) => ({ default: m.CoursePage }))
 );
 const LegalPages = lazy(() =>
   import('./components/LegalPages').then((m) => ({ default: m.LegalPages }))
@@ -160,44 +169,62 @@ import {
   toIntlWhatsApp,
 } from './utils/whatsapp';
 
-type AppViewMode = 'store' | 'contact' | 'privacy' | 'terms' | 'admin' | 'not-found';
+type AppViewMode =
+  | 'store'
+  | 'blog'
+  | 'about'
+  | 'course'
+  | 'contact'
+  | 'privacy'
+  | 'terms'
+  | 'admin'
+  | 'not-found';
 type ContactSectionType = 'contact' | 'shipping' | 'returns' | 'about';
 
 function resolveRouteFromLocation(): {
   viewMode: AppViewMode;
   contactSection: ContactSectionType;
+  blogPostSlug: string;
 } {
   if (typeof window === 'undefined') {
-    return { viewMode: 'store', contactSection: 'contact' };
+    return { viewMode: 'store', contactSection: 'contact', blogPostSlug: '' };
   }
   const cleanPath = (window.location.pathname || '/').replace(/\/+$/, '').toLowerCase() || '/';
-  const viewParam = new URLSearchParams(window.location.search).get('view')?.trim().toLowerCase();
+  const params = new URLSearchParams(window.location.search);
+  const viewParam = params.get('view')?.trim().toLowerCase();
+  const postSlug = params.get('post')?.trim() || '';
 
   if (cleanPath === '/privacy' || viewParam === 'privacy') {
-    return { viewMode: 'privacy', contactSection: 'contact' };
+    return { viewMode: 'privacy', contactSection: 'contact', blogPostSlug: '' };
   }
   if (cleanPath === '/terms' || viewParam === 'terms') {
-    return { viewMode: 'terms', contactSection: 'contact' };
+    return { viewMode: 'terms', contactSection: 'contact', blogPostSlug: '' };
   }
   if (cleanPath === '/admin' || viewParam === 'admin') {
-    return { viewMode: 'admin', contactSection: 'contact' };
+    return { viewMode: 'admin', contactSection: 'contact', blogPostSlug: '' };
   }
-  if (cleanPath === '/shipping' || viewParam === 'shipping') {
-    return { viewMode: 'contact', contactSection: 'shipping' };
-  }
-  if (cleanPath === '/returns' || viewParam === 'returns') {
-    return { viewMode: 'contact', contactSection: 'returns' };
+  if (cleanPath === '/blog' || viewParam === 'blog') {
+    return { viewMode: 'blog', contactSection: 'contact', blogPostSlug: postSlug };
   }
   if (cleanPath === '/about' || viewParam === 'about') {
-    return { viewMode: 'contact', contactSection: 'about' };
+    return { viewMode: 'about', contactSection: 'about', blogPostSlug: '' };
+  }
+  if (cleanPath === '/course' || cleanPath === '/courses' || viewParam === 'course') {
+    return { viewMode: 'course', contactSection: 'contact', blogPostSlug: '' };
+  }
+  if (cleanPath === '/shipping' || viewParam === 'shipping') {
+    return { viewMode: 'contact', contactSection: 'shipping', blogPostSlug: '' };
+  }
+  if (cleanPath === '/returns' || viewParam === 'returns') {
+    return { viewMode: 'contact', contactSection: 'returns', blogPostSlug: '' };
   }
   if (cleanPath === '/contact' || viewParam === 'contact') {
-    return { viewMode: 'contact', contactSection: 'contact' };
+    return { viewMode: 'contact', contactSection: 'contact', blogPostSlug: '' };
   }
   if (cleanPath === '/' || cleanPath === '/index.html') {
-    return { viewMode: 'store', contactSection: 'contact' };
+    return { viewMode: 'store', contactSection: 'contact', blogPostSlug: '' };
   }
-  return { viewMode: 'not-found', contactSection: 'contact' };
+  return { viewMode: 'not-found', contactSection: 'contact', blogPostSlug: '' };
 }
 
 function ZenovaMartApp() {
@@ -217,6 +244,7 @@ function ZenovaMartApp() {
   const [contactSection, setContactSection] = useState<ContactSectionType>(
     initialRoute.contactSection
   );
+  const [blogPostSlug, setBlogPostSlug] = useState<string>(initialRoute.blogPostSlug);
   const [cookieConsent, setCookieConsentState] = useState<CookieConsentStatus>(() =>
     getCookieConsent()
   );
@@ -266,6 +294,7 @@ function ZenovaMartApp() {
       const next = resolveRouteFromLocation();
       setViewMode(next.viewMode);
       setContactSection(next.contactSection);
+      setBlogPostSlug(next.blogPostSlug);
       const sp = new URLSearchParams(window.location.search);
       if (!sp.get('product') && !sp.get('pid')) {
         setSelectedProduct(null);
@@ -650,6 +679,24 @@ function ZenovaMartApp() {
       ogCardTitle = pageTitle;
       ogCardDesc = pageDesc;
       pageUrl = `${canonicalRoot}/terms`;
+    } else if (viewMode === 'blog') {
+      pageTitle = `Blog & Shopping Guides | ${brand} Pakistan`;
+      pageDesc = `Explore Cash on Delivery parcel tips, home organization ideas, and smart tech setup guides on the ${brand} Pakistan Blog.`;
+      ogCardTitle = pageTitle;
+      ogCardDesc = pageDesc;
+      pageUrl = `${canonicalRoot}/blog`;
+    } else if (viewMode === 'about') {
+      pageTitle = `About ${brand} Pakistan — Our Mission & COD Standards`;
+      pageDesc = `Learn how ${brand} delivers homeware, smart gadgets, fashion, and everyday essentials across Pakistan with nationwide Cash on Delivery and 7-day returns.`;
+      ogCardTitle = pageTitle;
+      ogCardDesc = pageDesc;
+      pageUrl = `${canonicalRoot}/about`;
+    } else if (viewMode === 'course') {
+      pageTitle = `Courses & Zenova Academy | ${brand} Pakistan`;
+      pageDesc = `Browse free practical courses on Cash on Delivery e-commerce, smart gadgets setup, and home organization at ${brand} Academy.`;
+      ogCardTitle = pageTitle;
+      ogCardDesc = pageDesc;
+      pageUrl = `${canonicalRoot}/course`;
     } else if (viewMode === 'contact') {
       const sectionLabel =
         contactSection === 'shipping'
@@ -1022,6 +1069,35 @@ function ZenovaMartApp() {
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
+  const openBlogView = (slug = '') => {
+    clearProductFromUrl();
+    setBlogPostSlug(slug);
+    setViewMode('blog');
+    const targetUrl = slug ? `/blog?post=${encodeURIComponent(slug)}` : '/blog';
+    if (`${window.location.pathname}${window.location.search}` !== targetUrl) {
+      window.history.pushState(null, '', targetUrl);
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const openAboutView = () => {
+    clearProductFromUrl();
+    setViewMode('about');
+    if (window.location.pathname !== '/about') {
+      window.history.pushState(null, '', '/about');
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const openCourseView = () => {
+    clearProductFromUrl();
+    setViewMode('course');
+    if (window.location.pathname !== '/course') {
+      window.history.pushState(null, '', '/course');
+    }
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
   const openContactView = (section: ContactSectionType = 'contact') => {
     setContactSection(section);
     clearProductFromUrl();
@@ -1149,6 +1225,9 @@ function ZenovaMartApp() {
         onSelectNavFilter={(f) => {
           setViewMode('store');
           clearProductFromUrl();
+          if (window.location.pathname !== '/') {
+            window.history.pushState(null, '', '/');
+          }
           setActiveTab(f);
           setSelectedSubcategory(null);
         }}
@@ -1158,8 +1237,18 @@ function ZenovaMartApp() {
         onOpenCart={() => setCartOpen(true)}
         onOpenAccount={() => setAccountOpen(true)}
         onOpenSupport={() => setSupportOpen(true)}
+        onOpenBlog={() => openBlogView()}
+        onOpenAbout={openAboutView}
+        onOpenCourse={openCourseView}
         onOpenContact={() => openContactView('contact')}
-        activeView={viewMode === 'contact' ? 'contact' : 'store'}
+        activeView={
+          viewMode === 'blog' ||
+          viewMode === 'about' ||
+          viewMode === 'course' ||
+          viewMode === 'contact'
+            ? viewMode
+            : 'store'
+        }
         userEmail={user?.email}
         mobileMenuOpen={mobileCategoriesOpen}
         onSetMobileMenuOpen={setMobileCategoriesOpen}
@@ -1222,6 +1311,54 @@ function ZenovaMartApp() {
             onBackToStore={handleGoHome}
             onOpenContact={() => openContactView('contact')}
             onSwitchSection={(next) => openLegalView(next)}
+          />
+        </Suspense>
+      ) : viewMode === 'blog' ? (
+        <Suspense
+          fallback={
+            <div className="min-h-[60vh] flex items-center justify-center text-sm font-semibold text-neutral-600">
+              Loading Blog...
+            </div>
+          }
+        >
+          <BlogPage
+            storeConfig={storeConfig}
+            initialPostSlug={blogPostSlug}
+            onBackToStore={handleGoHome}
+            onShopCategory={(cat) => handleSelectCategory(cat)}
+            onOpenContact={() => openContactView('contact')}
+          />
+        </Suspense>
+      ) : viewMode === 'about' ? (
+        <Suspense
+          fallback={
+            <div className="min-h-[60vh] flex items-center justify-center text-sm font-semibold text-neutral-600">
+              Loading About Page...
+            </div>
+          }
+        >
+          <AboutPage
+            storeConfig={storeConfig}
+            onBackToStore={handleGoHome}
+            onOpenContact={() => openContactView('contact')}
+            onOpenBlog={() => openBlogView()}
+            onOpenCourse={openCourseView}
+            onOpenTrackOrders={() => setAccountOpen(true)}
+          />
+        </Suspense>
+      ) : viewMode === 'course' ? (
+        <Suspense
+          fallback={
+            <div className="min-h-[60vh] flex items-center justify-center text-sm font-semibold text-neutral-600">
+              Loading Courses...
+            </div>
+          }
+        >
+          <CoursePage
+            storeConfig={storeConfig}
+            onBackToStore={handleGoHome}
+            onShopCategory={(cat) => handleSelectCategory(cat)}
+            onOpenContact={() => openContactView('contact')}
           />
         </Suspense>
       ) : viewMode === 'contact' ? (
@@ -2208,15 +2345,33 @@ function ZenovaMartApp() {
                 className="h-9 w-auto max-w-[150px] object-contain rounded bg-white/95 p-1"
               />
             )}
-            <p className="font-bold text-white text-sm">Company info</p>
+            <p className="font-bold text-white text-sm">Company &amp; Learning</p>
             <ul className="space-y-1 text-neutral-400">
               <li>
                 <button
                   type="button"
-                  onClick={() => openContactView('about')}
+                  onClick={openAboutView}
                   className="min-h-[38px] py-1.5 inline-flex items-center text-left hover:text-white cursor-pointer"
                 >
-                  About Zenova Mart Pakistan
+                  About Zenova Mart
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={() => openBlogView()}
+                  className="min-h-[38px] py-1.5 inline-flex items-center text-left hover:text-white cursor-pointer"
+                >
+                  Blog &amp; Shopping Guides
+                </button>
+              </li>
+              <li>
+                <button
+                  type="button"
+                  onClick={openCourseView}
+                  className="min-h-[38px] py-1.5 inline-flex items-center text-left hover:text-white cursor-pointer"
+                >
+                  Zenova Academy Courses
                 </button>
               </li>
               <li>
@@ -2225,7 +2380,7 @@ function ZenovaMartApp() {
                   onClick={() => openContactView('contact')}
                   className="min-h-[38px] py-1.5 inline-flex items-center text-left hover:text-white cursor-pointer"
                 >
-                  Contact Us & Support Center
+                  Contact Us &amp; Support Center
                 </button>
               </li>
               <li>

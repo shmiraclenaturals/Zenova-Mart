@@ -7,10 +7,12 @@ Zenova Mart operates at https://zenovamart.indevs.in/ (and https://zenova-mart.a
 ## Main Storefront Pages
 
 - [Zenova Mart Storefront](https://zenovamart.indevs.in/): Browse lightning deals, best-selling products, categories, and multi-color product galleries with nationwide Cash on Delivery.
+- [Zenova Mart Blog](https://zenovamart.indevs.in/blog): Shopping guides, Cash on Delivery verification checklists, home organization tips, and gadget care articles.
+- [About Zenova Mart](https://zenovamart.indevs.in/about): Store mission, quality standards, and direct-to-consumer value across Pakistan.
+- [Zenova Academy Courses](https://zenovamart.indevs.in/course): Free practical mini-courses covering Pakistan COD e-commerce, smart tech setup, and home organization.
+- [Contact & WhatsApp Support](https://zenovamart.indevs.in/contact): 24/7 customer care and order tracking help via WhatsApp and support tickets.
 - [Shipping & Cash on Delivery Policy](https://zenovamart.indevs.in/shipping): Nationwide COD shipping coverage across Pakistan via PostEx, Speedaf, and TCS with transparent Rs. 250 standard delivery.
 - [7-Day Free Returns & Refunds](https://zenovamart.indevs.in/returns): Hassle-free returns and exchanges within 7 days of delivery plus 30-day price adjustment protection.
-- [About Zenova Mart](https://zenovamart.indevs.in/about): Store mission, quality standards, and direct-to-consumer value across Pakistan.
-- [Contact & WhatsApp Support](https://zenovamart.indevs.in/contact): 24/7 customer care and order tracking help via WhatsApp and support tickets.
 - [Privacy Policy](https://zenovamart.indevs.in/privacy): Customer order privacy, data handling, and cookie consent practices.
 - [Terms of Use](https://zenovamart.indevs.in/terms): Terms covering PKR pricing, Cash on Delivery, 7-day returns, and 30-day price adjustment.
 

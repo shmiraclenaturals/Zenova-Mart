@@ -10,6 +10,7 @@ import {
   query,
   serverTimestamp,
   setDoc,
+  Timestamp,
   updateDoc,
   where,
   writeBatch,
@@ -965,6 +966,61 @@ export function subscribeSupportTicketsAdmin(
       onError?.(error instanceof Error ? error : new Error(String(error)));
     }
   );
+}
+
+export async function fetchAdminDateRangeBioData(
+  startDate: Date,
+  endDate: Date
+): Promise<{
+  orders: Order[];
+  events: AnalyticsEvent[];
+  tickets: SupportTicket[];
+}> {
+  const startTs = Timestamp.fromDate(startDate);
+  const endTs = Timestamp.fromDate(endDate);
+
+  const ordersQ = query(
+    collection(db, 'orders'),
+    where('createdAt', '>=', startTs),
+    where('createdAt', '<=', endTs),
+    orderBy('createdAt', 'desc'),
+    limit(500)
+  );
+  const eventsQ = query(
+    collection(db, 'analytics_events'),
+    where('createdAt', '>=', startTs),
+    where('createdAt', '<=', endTs),
+    orderBy('createdAt', 'desc'),
+    limit(1000)
+  );
+  const ticketsQ = query(
+    collection(db, 'support_tickets'),
+    where('createdAt', '>=', startTs),
+    where('createdAt', '<=', endTs),
+    orderBy('createdAt', 'desc'),
+    limit(300)
+  );
+
+  const [ordersSnap, eventsSnap, ticketsSnap] = await Promise.all([
+    getDocs(ordersQ),
+    getDocs(eventsQ),
+    getDocs(ticketsQ),
+  ]);
+
+  return {
+    orders: ordersSnap.docs.map((d) => ({
+      id: d.id,
+      ...(d.data() as Omit<Order, 'id'>),
+    })),
+    events: eventsSnap.docs.map((d) => ({
+      id: d.id,
+      ...(d.data() as Omit<AnalyticsEvent, 'id'>),
+    })),
+    tickets: ticketsSnap.docs.map((d) => ({
+      id: d.id,
+      ...(d.data() as Omit<SupportTicket, 'id'>),
+    })),
+  };
 }
 
 export async function updateSupportTicketStatus(

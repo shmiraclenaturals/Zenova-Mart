@@ -1,10 +1,13 @@
 import React, { useState, useRef, useEffect } from 'react';
 import {
   BadgePercent,
+  BookOpen,
   ChevronDown,
   ChevronRight,
   Flame,
+  GraduationCap,
   Headphones,
+  Info,
   LayoutGrid,
   Menu,
   Package,
@@ -43,8 +46,11 @@ interface HeaderProps {
   onOpenCart: () => void;
   onOpenAccount: () => void;
   onOpenSupport: () => void;
+  onOpenBlog: () => void;
+  onOpenAbout: () => void;
+  onOpenCourse: () => void;
   onOpenContact: () => void;
-  activeView?: 'store' | 'contact' | 'admin';
+  activeView?: 'store' | 'blog' | 'about' | 'course' | 'contact' | 'admin';
   userEmail?: string | null;
   mobileMenuOpen?: boolean;
   onSetMobileMenuOpen?: (open: boolean) => void;
@@ -64,6 +70,9 @@ export const Header: React.FC<HeaderProps> = ({
   onOpenCart,
   onOpenAccount,
   onOpenSupport,
+  onOpenBlog,
+  onOpenAbout,
+  onOpenCourse,
   onOpenContact,
   activeView = 'store',
   userEmail,
@@ -289,7 +298,7 @@ export const Header: React.FC<HeaderProps> = ({
         </button>
 
         {/* Primary Nav Links */}
-        <nav className="hidden xl:flex items-center gap-3.5 text-[13px] font-semibold text-neutral-800 shrink-0">
+        <nav className="hidden xl:flex items-center gap-2.5 2xl:gap-3.5 text-[12.5px] 2xl:text-[13px] font-semibold text-neutral-800 shrink-0">
           <button
             type="button"
             onClick={() => onSelectNavFilter('Best-Selling')}
@@ -309,7 +318,7 @@ export const Header: React.FC<HeaderProps> = ({
             }`}
           >
             <Star className="w-3.5 h-3.5" />
-            5-Star Rated
+            5-Star
           </button>
 
           <button
@@ -470,17 +479,47 @@ export const Header: React.FC<HeaderProps> = ({
 
           <button
             type="button"
-            onClick={onOpenContact}
+            onClick={onOpenBlog}
             className={`whitespace-nowrap shrink-0 hover:text-[#C2410C] transition-colors cursor-pointer ${
-              activeView === 'contact' ? 'text-[#C2410C]' : ''
+              activeView === 'blog' ? 'text-[#C2410C] font-bold' : ''
             }`}
           >
-            Contact Us
+            Blog
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenAbout}
+            className={`whitespace-nowrap shrink-0 hover:text-[#C2410C] transition-colors cursor-pointer ${
+              activeView === 'about' ? 'text-[#C2410C] font-bold' : ''
+            }`}
+          >
+            About
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenCourse}
+            className={`whitespace-nowrap shrink-0 hover:text-[#C2410C] transition-colors cursor-pointer ${
+              activeView === 'course' ? 'text-[#C2410C] font-bold' : ''
+            }`}
+          >
+            Course
+          </button>
+
+          <button
+            type="button"
+            onClick={onOpenContact}
+            className={`whitespace-nowrap shrink-0 hover:text-[#C2410C] transition-colors cursor-pointer ${
+              activeView === 'contact' ? 'text-[#C2410C] font-bold' : ''
+            }`}
+          >
+            Contact
           </button>
         </nav>
 
         {/* Rounded Search Bar */}
-        <div className="flex-1 min-w-0 max-w-xl">
+        <div className="flex-1 min-w-[160px] max-w-md 2xl:max-w-xl">
           <div className="relative flex items-center">
             <input
               type="text"
@@ -860,6 +899,75 @@ export const Header: React.FC<HeaderProps> = ({
                       </div>
                     );
                   })}
+                </div>
+              </div>
+
+              {/* Pages & Guides */}
+              <div className="space-y-2">
+                <p className="text-[11px] font-bold uppercase tracking-wider text-neutral-600">
+                  Pages &amp; Learning
+                </p>
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onOpenBlog();
+                      setMobileMenuOpen(false);
+                    }}
+                    className={`min-h-[44px] px-3 py-2 rounded-xl border text-xs font-semibold flex items-center gap-2 cursor-pointer ${
+                      activeView === 'blog'
+                        ? 'bg-[#111111] text-white border-[#111111]'
+                        : 'bg-neutral-50 text-neutral-800 border-neutral-200 hover:border-[#C94500]'
+                    }`}
+                  >
+                    <BookOpen className="w-4 h-4 text-[#C2410C] shrink-0" />
+                    <span>Blog</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onOpenAbout();
+                      setMobileMenuOpen(false);
+                    }}
+                    className={`min-h-[44px] px-3 py-2 rounded-xl border text-xs font-semibold flex items-center gap-2 cursor-pointer ${
+                      activeView === 'about'
+                        ? 'bg-[#111111] text-white border-[#111111]'
+                        : 'bg-neutral-50 text-neutral-800 border-neutral-200 hover:border-[#C94500]'
+                    }`}
+                  >
+                    <Info className="w-4 h-4 text-[#C2410C] shrink-0" />
+                    <span>About</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onOpenCourse();
+                      setMobileMenuOpen(false);
+                    }}
+                    className={`min-h-[44px] px-3 py-2 rounded-xl border text-xs font-semibold flex items-center gap-2 cursor-pointer ${
+                      activeView === 'course'
+                        ? 'bg-[#111111] text-white border-[#111111]'
+                        : 'bg-neutral-50 text-neutral-800 border-neutral-200 hover:border-[#C94500]'
+                    }`}
+                  >
+                    <GraduationCap className="w-4 h-4 text-[#C2410C] shrink-0" />
+                    <span>Course</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onOpenContact();
+                      setMobileMenuOpen(false);
+                    }}
+                    className={`min-h-[44px] px-3 py-2 rounded-xl border text-xs font-semibold flex items-center gap-2 cursor-pointer ${
+                      activeView === 'contact'
+                        ? 'bg-[#111111] text-white border-[#111111]'
+                        : 'bg-neutral-50 text-neutral-800 border-neutral-200 hover:border-[#C94500]'
+                    }`}
+                  >
+                    <Headphones className="w-4 h-4 text-[#C2410C] shrink-0" />
+                    <span>Contact</span>
+                  </button>
                 </div>
               </div>
 

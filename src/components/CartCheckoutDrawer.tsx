@@ -34,6 +34,7 @@ import {
   isValidPhoneInput,
   recordClientSubmission,
 } from '../utils/antiSpam';
+import { CodNotificationTriggerCard } from './CodNotificationTriggerCard';
 import { WhatsAppIcon } from './WhatsAppIcon';
 
 interface CartCheckoutDrawerProps {
@@ -282,6 +283,23 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
                   when your parcel arrives in {confirmedOrder.city}.
                 </p>
               </div>
+
+              <CodNotificationTriggerCard
+                payload={{
+                  orderCode: confirmedOrder.orderCode,
+                  customerName: confirmedOrder.name,
+                  phone: confirmedOrder.phone,
+                  city: confirmedOrder.city,
+                  address: confirmedOrder.address,
+                  subtotalPkr: confirmedOrder.subtotalPkr,
+                  deliveryFeePkr: confirmedOrder.deliveryFeePkr,
+                  totalPkr: confirmedOrder.totalPkr,
+                  itemCount: confirmedOrder.items.reduce((sum, it) => sum + it.quantity, 0),
+                  primaryItemTitle:
+                    confirmedOrder.items[0]?.product.title || 'Zenova Mart Order',
+                  storeConfig,
+                }}
+              />
 
               <div className="p-4 rounded-xl border border-neutral-200 bg-neutral-50 space-y-2 text-xs">
                 <p className="font-bold text-neutral-900">Delivery Details</p>

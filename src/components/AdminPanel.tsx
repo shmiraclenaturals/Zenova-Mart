@@ -1,7 +1,6 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { signInWithPopup, signOut, User } from 'firebase/auth';
 import {
-  Activity,
   AlertTriangle,
   ArrowLeft,
   BarChart3,
@@ -36,7 +35,6 @@ import {
   Sparkles,
   Star,
   Trash2,
-  TrendingUp,
   Truck,
   Upload,
   UserPlus,
@@ -126,6 +124,7 @@ import {
   parseFirebaseAuthError,
 } from '../utils/firebaseErrors';
 import { formatPkr, getDisplayProductId, safeLogoSrc } from '../utils/whatsapp';
+import { AdminAnalyticsDashboard } from './AdminAnalyticsDashboard';
 import { FirebaseAuthErrorBanner } from './FirebaseAuthErrorBanner';
 import { FacebookSvg, InstagramSvg, TikTokSvg } from './SocialLinksRow';
 import { WhatsAppIcon } from './WhatsAppIcon';
@@ -681,33 +680,6 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     () => categories.filter((c) => c.isSeedFallback).length,
     [categories]
   );
-
-  // Analytics Aggregations
-  const analyticsSummary = useMemo(() => {
-    const totalRevenue = orders
-      .filter((o) => o.status !== 'Cancelled')
-      .reduce((acc, o) => acc + o.totalPkr, 0);
-    const pendingOrders = orders.filter((o) => o.status === 'Pending').length;
-    const views = events.filter((e) => e.eventType === 'view').length;
-    const cartAdds = events.filter((e) => e.eventType === 'cart_add').length;
-    const whatsappClicks = events.filter((e) => e.eventType === 'whatsapp_click').length;
-    const shareClicks = events.filter((e) => e.eventType === 'share_click').length;
-    const codCheckouts = events.filter((e) => e.eventType === 'cod_checkout').length;
-    const uniqueSessions = new Set(events.map((e) => e.sessionId)).size;
-    const openTickets = tickets.filter((t) => t.status !== 'Resolved').length;
-
-    return {
-      totalRevenue,
-      pendingOrders,
-      views,
-      cartAdds,
-      whatsappClicks,
-      shareClicks,
-      codCheckouts,
-      uniqueSessions,
-      openTickets,
-    };
-  }, [orders, events, tickets]);
 
   const inventoryHealth = useMemo(() => {
     let lowOrOut = 0;
@@ -2432,15 +2404,6 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     );
   }
 
-  const funnelBars = [
-    { label: 'Product Views', value: analyticsSummary.views, color: '#0F172A' },
-    { label: 'Cart Additions', value: analyticsSummary.cartAdds, color: '#2563EB' },
-    { label: 'WhatsApp Orders', value: analyticsSummary.whatsappClicks, color: '#16A34A' },
-    { label: 'Social Shares', value: analyticsSummary.shareClicks, color: '#7C3AED' },
-    { label: 'COD Checkouts', value: analyticsSummary.codCheckouts, color: '#FB7701' },
-  ];
-  const maxFunnel = Math.max(1, ...funnelBars.map((b) => b.value));
-
   return (
     <div className="min-h-screen bg-[#F5F6F8] flex flex-col lg:flex-row text-[#111111]">
       {toast && (
@@ -2757,236 +2720,19 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             </div>
           )}
           {activeTab === 'analytics' && isOwnerAdmin && (
-            <>
-              <div className="grid grid-cols-2 md:grid-cols-3 xl:grid-cols-6 gap-4">
-                <div className="bg-white border border-neutral-200 rounded-xl p-4">
-                  <p className="text-xs text-neutral-500 mb-1">COD Revenue</p>
-                  <p className="font-mono-num text-xl font-bold text-neutral-900">
-                    {formatPkr(analyticsSummary.totalRevenue)}
-                  </p>
-                </div>
-                <div className="bg-white border border-neutral-200 rounded-xl p-4">
-                  <p className="text-xs text-neutral-500 mb-1">Total Orders</p>
-                  <p className="font-mono-num text-xl font-bold text-neutral-900">
-                    {orders.length}
-                  </p>
-                  <p className="text-[11px] text-amber-600 font-medium mt-0.5 font-mono-num">
-                    {analyticsSummary.pendingOrders} pending
-                  </p>
-                </div>
-                <div className="bg-white border border-neutral-200 rounded-xl p-4">
-                  <p className="text-xs text-neutral-500 mb-1">Product Views</p>
-                  <p className="font-mono-num text-xl font-bold text-neutral-900">
-                    {analyticsSummary.views}
-                  </p>
-                  <p className="text-[11px] text-neutral-500 mt-0.5 font-mono-num">
-                    {analyticsSummary.uniqueSessions} sessions
-                  </p>
-                </div>
-                <div className="bg-white border border-neutral-200 rounded-xl p-4">
-                  <p className="text-xs text-neutral-500 mb-1">WhatsApp Clicks</p>
-                  <p className="font-mono-num text-xl font-bold text-emerald-700">
-                    {analyticsSummary.whatsappClicks}
-                  </p>
-                </div>
-                <div className="bg-white border border-neutral-200 rounded-xl p-4">
-                  <p className="text-xs text-neutral-500 mb-1">Social Shares</p>
-                  <p className="font-mono-num text-xl font-bold text-indigo-700">
-                    {analyticsSummary.shareClicks}
-                  </p>
-                </div>
-                <div className="bg-white border border-neutral-200 rounded-xl p-4">
-                  <p className="text-xs text-neutral-500 mb-1">Open Complaints</p>
-                  <p className="font-mono-num text-xl font-bold text-[#FB7701]">
-                    {analyticsSummary.openTickets}
-                  </p>
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-                <div className="lg:col-span-7 bg-white border border-neutral-200 rounded-xl p-5 space-y-4">
-                  <div className="flex items-center justify-between">
-                    <h2 className="text-sm font-bold text-neutral-900 flex items-center gap-2">
-                      <TrendingUp className="w-4 h-4 text-[#FB7701]" />
-                      Real-Time Shopper Funnel
-                    </h2>
-                    <span className="text-xs text-neutral-500">Live Firestore Stream</span>
-                  </div>
-
-                  <div className="space-y-3.5 pt-2">
-                    {funnelBars.map((bar) => (
-                      <div key={bar.label} className="space-y-1">
-                        <div className="flex items-center justify-between text-xs">
-                          <span className="font-medium text-neutral-700">{bar.label}</span>
-                          <span className="font-mono-num font-bold text-neutral-900">
-                            {bar.value}
-                          </span>
-                        </div>
-                        <div className="h-3 w-full bg-neutral-100 rounded-full overflow-hidden">
-                          <div
-                            className="h-full rounded-full transition-all duration-300"
-                            style={{
-                              width: `${Math.max(4, Math.round((bar.value / maxFunnel) * 100))}%`,
-                              backgroundColor: bar.color,
-                            }}
-                          />
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-
-                <div className="lg:col-span-5 bg-white border border-neutral-200 rounded-xl p-5 space-y-4">
-                  <div className="flex items-center justify-between">
-                    <h2 className="text-sm font-bold text-neutral-900 flex items-center gap-2">
-                      <Activity className="w-4 h-4 text-emerald-600" />
-                      Live User Events
-                    </h2>
-                    <span className="text-xs text-neutral-500 font-mono-num">
-                      Last {Math.min(events.length, 15)}
-                    </span>
-                  </div>
-
-                  {events.length === 0 ? (
-                    <div className="py-10 text-center text-xs text-neutral-500">
-                      Shopper views, shares, WhatsApp clicks, and COD orders appear here in
-                      real-time.
-                    </div>
-                  ) : (
-                    <div className="divide-y divide-neutral-100 max-h-72 overflow-y-auto">
-                      {events.slice(0, 15).map((ev) => {
-                        const matchedProd = findMatchingCatalogProduct(ev.productId, ev.productTitle);
-                        const evImg = normalizeAdminImgSrc(matchedProd?.imageUrl);
-                        return (
-                          <div
-                            key={ev.id}
-                            className="py-2.5 flex items-center justify-between gap-3 text-xs"
-                          >
-                            <div className="flex items-center gap-2.5 min-w-0">
-                              <OrderItemThumb
-                                primaryUrl={evImg}
-                                title={ev.productTitle}
-                                sizeClass="w-9 h-9"
-                                onZoom={(url, title) => setPreviewOrderPhoto({ url, title })}
-                              />
-                              <div className="min-w-0">
-                                <p className="font-semibold text-neutral-900 truncate">
-                                  {ev.productTitle}
-                                </p>
-                                <p className="text-[11px] text-neutral-500">
-                                  {ev.eventType.replace('_', ' ')} · {ev.category}
-                                  {ev.platform ? ` · ${ev.platform}` : ''}
-                                </p>
-                              </div>
-                            </div>
-                            <span className="shrink-0 text-[11px] font-mono-num text-neutral-500">
-                              {ev.eventType === 'view' && <Eye className="w-3.5 h-3.5 inline" />}
-                              {ev.eventType === 'share_click' && (
-                                <Share2 className="w-3.5 h-3.5 inline text-indigo-600" />
-                              )}
-                              {ev.eventType === 'whatsapp_click' && (
-                                <WhatsAppIcon className="w-3.5 h-3.5 inline text-emerald-600" />
-                              )}
-                              {ev.eventType === 'cod_checkout' && (
-                                <ShoppingBag className="w-3.5 h-3.5 inline text-[#FB7701]" />
-                              )}
-                            </span>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {/* Recent Online Customer Orders Preview (With Product Photo, Name, Phone & Address) */}
-              <div className="bg-white border border-neutral-200 rounded-xl overflow-hidden">
-                <div className="px-5 py-4 border-b border-neutral-200 flex items-center justify-between gap-3">
-                  <div className="flex items-center gap-2">
-                    <ShoppingBag className="w-4 h-4 text-[#FB7701]" />
-                    <h2 className="text-sm font-bold text-neutral-900">
-                      Recent Customer Orders ({orders.length})
-                    </h2>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('orders')}
-                    className="text-xs font-bold text-[#FB7701] hover:underline cursor-pointer"
-                  >
-                    Manage All Orders →
-                  </button>
-                </div>
-
-                {ordersLoadError ? (
-                  <div className="p-4 text-xs text-red-700 bg-red-50">{ordersLoadError}</div>
-                ) : orders.length === 0 ? (
-                  <div className="p-8 text-center text-xs text-neutral-500">
-                    New online COD &amp; WhatsApp customer orders with product photos appear here automatically.
-                  </div>
-                ) : (
-                  <div className="divide-y divide-neutral-100">
-                    {orders.slice(0, 5).map((ord) => {
-                      const firstItem = ord.items[0];
-                      const photos = firstItem
-                        ? resolveOrderItemPhoto(firstItem)
-                        : { primary: '', fallback: '' };
-                      return (
-                        <div
-                          key={ord.id}
-                          className="p-4 flex flex-wrap items-center justify-between gap-3 hover:bg-neutral-50/70"
-                        >
-                          <div className="flex items-center gap-3 min-w-0 flex-1">
-                            <OrderItemThumb
-                              primaryUrl={photos.primary}
-                              fallbackUrl={photos.fallback}
-                              title={firstItem?.title || ord.orderCode}
-                              sizeClass="w-14 h-14"
-                              onZoom={(url, title) => setPreviewOrderPhoto({ url, title })}
-                            />
-                            <div className="min-w-0 space-y-0.5 text-xs">
-                              <div className="flex items-center gap-2 flex-wrap">
-                                <span className="font-mono-num font-extrabold text-neutral-900">
-                                  {ord.orderCode}
-                                </span>
-                                <span className="font-bold text-neutral-800">{ord.customerName}</span>
-                                <span className="font-mono-num text-emerald-700 font-semibold">
-                                  {ord.phone}
-                                </span>
-                              </div>
-                              <p className="font-medium text-neutral-900 truncate">
-                                {firstItem ? `${firstItem.quantity}x ${firstItem.title}` : 'Order items'}
-                                {ord.items.length > 1 ? ` (+${ord.items.length - 1} more)` : ''}
-                              </p>
-                              <p className="text-[11px] text-neutral-600 truncate">
-                                {ord.city}: {ord.address}
-                              </p>
-                            </div>
-                          </div>
-
-                          <div className="flex items-center gap-3 shrink-0">
-                            <div className="text-right">
-                              <p className="font-mono-num text-sm font-extrabold text-[#FB7701]">
-                                {formatPkr(ord.totalPkr)}
-                              </p>
-                              <p className="text-[11px] font-semibold text-neutral-600">
-                                {ord.status}
-                              </p>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() => setActiveTab('orders')}
-                              className="px-3 py-1.5 rounded-lg border border-neutral-300 hover:border-[#FB7701] text-xs font-semibold cursor-pointer"
-                            >
-                              View
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })}
-                  </div>
-                )}
-              </div>
-            </>
+            <AdminAnalyticsDashboard
+              orders={orders}
+              events={events}
+              tickets={tickets}
+              products={products}
+              ordersLoadError={ordersLoadError}
+              onOpenOrdersTab={() => setActiveTab('orders')}
+              onOpenComplaintsTab={() => setActiveTab('complaints')}
+              onZoomOrderPhoto={(url, title) => setPreviewOrderPhoto({ url, title })}
+              findMatchingCatalogProduct={findMatchingCatalogProduct}
+              resolveOrderItemPhoto={resolveOrderItemPhoto}
+              showToast={showToast}
+            />
           )}
 
           {/* TAB 2: INVENTORY MANAGEMENT */}

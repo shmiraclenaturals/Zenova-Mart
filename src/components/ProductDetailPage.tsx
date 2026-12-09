@@ -35,6 +35,7 @@ import {
   isFreeShippingActive,
   toIntlWhatsApp,
 } from '../utils/whatsapp';
+import { CodNotificationTriggerCard } from './CodNotificationTriggerCard';
 import { ProductCard } from './ProductCard';
 import { ReviewSection } from './ReviewSection';
 import { WhatsAppIcon } from './WhatsAppIcon';
@@ -112,6 +113,12 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
     orderCode: string;
     url: string;
     totalPkr: number;
+    subtotalPkr: number;
+    deliveryFeePkr: number;
+    customerName: string;
+    phone: string;
+    city: string;
+    address: string;
   } | null>(null);
 
   const displayPid = getDisplayProductId(product);
@@ -317,7 +324,17 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
         }
       );
 
-      setWaConfirmed({ orderCode, url, totalPkr: total });
+      setWaConfirmed({
+        orderCode,
+        url,
+        totalPkr: total,
+        subtotalPkr: subtotal,
+        deliveryFeePkr: deliveryFee,
+        customerName: cleanName,
+        phone: cleanPhone,
+        city: waCity,
+        address: cleanAddress,
+      });
       window.open(url, '_blank', 'noopener,noreferrer');
     } catch (err) {
       setWaError(
@@ -990,7 +1007,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
               </div>
 
               {waConfirmed ? (
-                <div className="space-y-4 text-center py-2">
+                <div className="space-y-4 text-center py-1">
                   <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 space-y-1.5">
                     <CheckCircle2 className="w-9 h-9 text-emerald-600 mx-auto" />
                     <p className="text-sm font-extrabold text-emerald-950">
@@ -1001,6 +1018,23 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                       complete sending on WhatsApp:
                     </p>
                   </div>
+
+                  <CodNotificationTriggerCard
+                    compact
+                    payload={{
+                      orderCode: waConfirmed.orderCode,
+                      customerName: waConfirmed.customerName,
+                      phone: waConfirmed.phone,
+                      city: waConfirmed.city,
+                      address: waConfirmed.address,
+                      subtotalPkr: waConfirmed.subtotalPkr,
+                      deliveryFeePkr: waConfirmed.deliveryFeePkr,
+                      totalPkr: waConfirmed.totalPkr,
+                      itemCount: quantity,
+                      primaryItemTitle: product.title,
+                      storeConfig,
+                    }}
+                  />
 
                   <a
                     href={waConfirmed.url}

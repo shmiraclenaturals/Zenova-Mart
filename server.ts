@@ -856,13 +856,16 @@ async function fetchPublicStoreSeoConfig(): Promise<PublicStoreSeoConfig> {
 const KNOWN_SPA_PATHS = new Set([
   '/',
   '/index.html',
+  '/blog',
+  '/about',
+  '/course',
+  '/courses',
   '/contact',
   '/privacy',
   '/terms',
   '/admin',
   '/shipping',
   '/returns',
-  '/about',
 ]);
 
 function normalizePathname(rawPathname: string): string {
@@ -900,7 +903,19 @@ function injectProductOpenGraph(
     baseTitle = `Terms of Use | ${brand} Pakistan`;
     baseDesc = `Review ${brand} Pakistan terms covering PKR pricing, nationwide Cash on Delivery couriers, 7-day free returns, and 30-day price adjustment.`;
     pagePathSuffix = '/terms';
-  } else if (cleanPath === '/contact' || cleanPath === '/shipping' || cleanPath === '/returns' || cleanPath === '/about') {
+  } else if (cleanPath === '/blog') {
+    baseTitle = `Blog & Shopping Guides | ${brand} Pakistan`;
+    baseDesc = `Explore Cash on Delivery parcel tips, home organization ideas, and smart tech setup guides on the ${brand} Pakistan Blog.`;
+    pagePathSuffix = '/blog';
+  } else if (cleanPath === '/about') {
+    baseTitle = `About ${brand} Pakistan — Our Mission & COD Standards`;
+    baseDesc = `Learn how ${brand} delivers homeware, smart gadgets, fashion, and everyday essentials across Pakistan with nationwide Cash on Delivery and 7-day returns.`;
+    pagePathSuffix = '/about';
+  } else if (cleanPath === '/course' || cleanPath === '/courses') {
+    baseTitle = `Courses & Zenova Academy | ${brand} Pakistan`;
+    baseDesc = `Browse free practical courses on Cash on Delivery e-commerce, smart gadgets setup, and home organization at ${brand} Academy.`;
+    pagePathSuffix = cleanPath;
+  } else if (cleanPath === '/contact' || cleanPath === '/shipping' || cleanPath === '/returns') {
     baseTitle = `Contact Us & Customer Support | ${brand} Pakistan`;
     baseDesc = `Get 24/7 customer support, Cash on Delivery details, and 7-day return assistance at ${brand} Pakistan.`;
     pagePathSuffix = cleanPath;
@@ -1744,10 +1759,12 @@ async function startServer() {
 
     const urlEntries: Array<{ loc: string; changefreq: string; priority: string }> = [
       { loc: `${baseOrigin}/`, changefreq: 'daily', priority: '1.0' },
+      { loc: `${baseOrigin}/blog`, changefreq: 'weekly', priority: '0.8' },
+      { loc: `${baseOrigin}/about`, changefreq: 'monthly', priority: '0.7' },
+      { loc: `${baseOrigin}/course`, changefreq: 'weekly', priority: '0.8' },
+      { loc: `${baseOrigin}/contact`, changefreq: 'weekly', priority: '0.8' },
       { loc: `${baseOrigin}/shipping`, changefreq: 'weekly', priority: '0.8' },
       { loc: `${baseOrigin}/returns`, changefreq: 'weekly', priority: '0.8' },
-      { loc: `${baseOrigin}/about`, changefreq: 'monthly', priority: '0.7' },
-      { loc: `${baseOrigin}/contact`, changefreq: 'weekly', priority: '0.8' },
       { loc: `${baseOrigin}/privacy`, changefreq: 'monthly', priority: '0.5' },
       { loc: `${baseOrigin}/terms`, changefreq: 'monthly', priority: '0.5' },
     ];
