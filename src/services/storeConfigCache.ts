@@ -1,5 +1,12 @@
 import firebaseConfig from '../../firebase-applet-config.json';
-import { CategoryRecord, DEFAULT_STORE_CONFIG, Product, StoreConfig } from '../types';
+import {
+  AeoFaqItem,
+  CategoryRecord,
+  DEFAULT_STORE_CONFIG,
+  GeoCitationPolicy,
+  Product,
+  StoreConfig,
+} from '../types';
 import { safeExternalUrl, safeLogoSrc } from '../utils/whatsapp';
 
 const STORE_CONFIG_CACHE_KEY = 'zenova_store_config_v1';
@@ -44,6 +51,28 @@ function sanitizeProductIdList(raw: unknown, maxItems: number): string[] {
     if (result.length >= maxItems) break;
   }
   return result;
+}
+
+export function sanitizeAeoFaqs(raw: unknown): AeoFaqItem[] {
+  if (!Array.isArray(raw)) {
+    return DEFAULT_STORE_CONFIG.aeoFaqs ? [...DEFAULT_STORE_CONFIG.aeoFaqs] : [];
+  }
+  const cleaned: AeoFaqItem[] = [];
+  for (const entry of raw) {
+    if (!entry || typeof entry !== 'object') continue;
+    const obj = entry as Record<string, unknown>;
+    const q = typeof obj.question === 'string' ? obj.question.trim().slice(0, 180) : '';
+    const a = typeof obj.answer === 'string' ? obj.answer.trim().slice(0, 500) : '';
+    if (!q || !a) continue;
+    cleaned.push({ question: q, answer: a });
+    if (cleaned.length >= 8) break;
+  }
+  return cleaned;
+}
+
+function sanitizeGeoCitationPolicy(raw: unknown): GeoCitationPolicy {
+  if (raw === 'allow' || raw === 'summary_only' || raw === 'restrict') return raw;
+  return 'allow';
 }
 
 function sanitizeQuickTabImages(raw: unknown): Record<string, string> {
@@ -188,6 +217,42 @@ export function normalizeStoreConfig(data: Partial<StoreConfig>): StoreConfig {
       typeof data.gaMeasurementId === 'string' && /^G-[A-Z0-9]{4,20}$/.test(data.gaMeasurementId.trim().toUpperCase())
         ? data.gaMeasurementId.trim().toUpperCase()
         : '',
+    aeoEnabled:
+      typeof data.aeoEnabled === 'boolean'
+        ? data.aeoEnabled
+        : DEFAULT_STORE_CONFIG.aeoEnabled !== false,
+    aeoDirectAnswerTitle:
+      typeof data.aeoDirectAnswerTitle === 'string' && data.aeoDirectAnswerTitle.trim()
+        ? data.aeoDirectAnswerTitle.trim().slice(0, 120)
+        : DEFAULT_STORE_CONFIG.aeoDirectAnswerTitle,
+    aeoSummarySnippet:
+      typeof data.aeoSummarySnippet === 'string' && data.aeoSummarySnippet.trim()
+        ? data.aeoSummarySnippet.trim().slice(0, 400)
+        : DEFAULT_STORE_CONFIG.aeoSummarySnippet,
+    aeoFaqs: Array.isArray(data.aeoFaqs)
+      ? sanitizeAeoFaqs(data.aeoFaqs)
+      : DEFAULT_STORE_CONFIG.aeoFaqs,
+    geoEnabled:
+      typeof data.geoEnabled === 'boolean'
+        ? data.geoEnabled
+        : DEFAULT_STORE_CONFIG.geoEnabled !== false,
+    geoEntitySummary:
+      typeof data.geoEntitySummary === 'string' && data.geoEntitySummary.trim()
+        ? data.geoEntitySummary.trim().slice(0, 500)
+        : DEFAULT_STORE_CONFIG.geoEntitySummary,
+    geoServiceRegions:
+      typeof data.geoServiceRegions === 'string' && data.geoServiceRegions.trim()
+        ? data.geoServiceRegions.trim().slice(0, 300)
+        : DEFAULT_STORE_CONFIG.geoServiceRegions,
+    geoTrustSignals:
+      typeof data.geoTrustSignals === 'string' && data.geoTrustSignals.trim()
+        ? data.geoTrustSignals.trim().slice(0, 300)
+        : DEFAULT_STORE_CONFIG.geoTrustSignals,
+    geoAiCitationPolicy: sanitizeGeoCitationPolicy(data.geoAiCitationPolicy),
+    showDiscoveryOnStorefront:
+      typeof data.showDiscoveryOnStorefront === 'boolean'
+        ? data.showDiscoveryOnStorefront
+        : DEFAULT_STORE_CONFIG.showDiscoveryOnStorefront !== false,
   };
 }
 

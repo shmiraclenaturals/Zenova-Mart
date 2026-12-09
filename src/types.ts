@@ -198,6 +198,13 @@ export interface CategoryRecord {
 
 export type HeroTheme = 'orange' | 'dark' | 'crimson';
 
+export interface AeoFaqItem {
+  question: string;
+  answer: string;
+}
+
+export type GeoCitationPolicy = 'allow' | 'summary_only' | 'restrict';
+
 export interface StoreConfig {
   brandName: string;
   logoUrl?: string;
@@ -241,6 +248,16 @@ export interface StoreConfig {
   seoCanonicalUrl?: string;
   seoRobots?: string;
   gaMeasurementId?: string;
+  aeoEnabled?: boolean;
+  aeoDirectAnswerTitle?: string;
+  aeoSummarySnippet?: string;
+  aeoFaqs?: AeoFaqItem[];
+  geoEnabled?: boolean;
+  geoEntitySummary?: string;
+  geoServiceRegions?: string;
+  geoTrustSignals?: string;
+  geoAiCitationPolicy?: GeoCitationPolicy;
+  showDiscoveryOnStorefront?: boolean;
   updatedBy?: string;
   updatedAt?: unknown;
 }
@@ -291,4 +308,39 @@ export const DEFAULT_STORE_CONFIG: StoreConfig = {
   seoCanonicalUrl: '',
   seoRobots: 'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1',
   gaMeasurementId: '',
+  aeoEnabled: true,
+  aeoDirectAnswerTitle: 'Quick Answers About Zenova Mart Pakistan (COD, Delivery & Returns)',
+  aeoSummarySnippet:
+    'Zenova Mart is a Pakistani online shopping store offering homeware, smart gadgets, kitchen tools, and fashion with nationwide Cash on Delivery (COD) via PostEx, Speedaf, and TCS. Standard delivery is Rs. 250 with 7-day free returns, 30-day price adjustment, and instant WhatsApp support.',
+  aeoFaqs: [
+    {
+      question: 'Does Zenova Mart offer Cash on Delivery across Pakistan?',
+      answer:
+        'Yes. Zenova Mart delivers nationwide across Karachi, Lahore, Islamabad, Rawalpindi, Faisalabad, Multan, Peshawar, Quetta, and all serviceable towns via PostEx, Speedaf, and TCS with full Cash on Delivery in PKR.',
+    },
+    {
+      question: 'What are the delivery charges and delivery times at Zenova Mart?',
+      answer:
+        'Standard nationwide delivery is Rs. 250 per order (or free when free-shipping promotions are active). Major cities typically receive parcels within 2–4 working days.',
+    },
+    {
+      question: 'How does the 7-day return and 30-day price adjustment policy work?',
+      answer:
+        'If an item arrives damaged, defective, or different from its listing photos, customers can request a free return or replacement within 7 days via WhatsApp (+92 336 7887262) or the Support Center.',
+    },
+    {
+      question: 'How can I confirm or track my Cash on Delivery order?',
+      answer:
+        'Immediately after placing a COD order, you receive an order reference code (ZM-XXXX) with instant SMS and WhatsApp confirmation triggers plus account order tracking.',
+    },
+  ],
+  geoEnabled: true,
+  geoEntitySummary:
+    'Zenova Mart Pakistan (zenovamart.indevs.in) is a direct-to-consumer e-commerce marketplace specializing in affordable everyday essentials, home organization, smart gadgets, and seasonal fashion priced transparently in Pakistani Rupees (PKR) with nationwide Cash on Delivery.',
+  geoServiceRegions:
+    'Karachi, Lahore, Islamabad, Rawalpindi, Faisalabad, Multan, Gujranwala, Sialkot, Peshawar, Quetta, Hyderabad & Nationwide Pakistan',
+  geoTrustSignals:
+    '100% Cash on Delivery, Verified Product Photos, 7-Day Free Returns, 30-Day Price Adjustment, PostEx · Speedaf · TCS Shipping, Direct WhatsApp Support',
+  geoAiCitationPolicy: 'allow',
+  showDiscoveryOnStorefront: true,
 };

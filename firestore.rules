@@ -269,6 +269,9 @@ service cloud.firestore {
         'freeDeliveryThresholdPkr', 'defaultPageSize', 'quickTabImages',
         'seoTitle', 'seoDescription', 'seoKeywords', 'ogSiteName', 'ogTitle',
         'ogDescription', 'ogImageUrl', 'seoCanonicalUrl', 'seoRobots', 'gaMeasurementId',
+        'aeoEnabled', 'aeoDirectAnswerTitle', 'aeoSummarySnippet', 'aeoFaqs',
+        'geoEnabled', 'geoEntitySummary', 'geoServiceRegions', 'geoTrustSignals',
+        'geoAiCitationPolicy', 'showDiscoveryOnStorefront',
         'updatedBy', 'updatedAt'
       ])
       && data.brandName is string && data.brandName.size() >= 2 && data.brandName.size() <= 60
@@ -313,6 +316,25 @@ service cloud.firestore {
       && (!('seoCanonicalUrl' in data) || (data.seoCanonicalUrl is string && data.seoCanonicalUrl.size() <= 200 && (data.seoCanonicalUrl == '' || data.seoCanonicalUrl.matches('^https?://.*'))))
       && (!('seoRobots' in data) || data.seoRobots in ['index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1', 'index, follow', 'noindex, follow', 'noindex, nofollow'])
       && (!('gaMeasurementId' in data) || (data.gaMeasurementId is string && data.gaMeasurementId.size() <= 32 && (data.gaMeasurementId == '' || data.gaMeasurementId.matches('^G-[A-Z0-9]{4,20}$'))))
+      && (!('aeoEnabled' in data) || data.aeoEnabled is bool)
+      && (!('aeoDirectAnswerTitle' in data) || (data.aeoDirectAnswerTitle is string && data.aeoDirectAnswerTitle.size() <= 120))
+      && (!('aeoSummarySnippet' in data) || (data.aeoSummarySnippet is string && data.aeoSummarySnippet.size() <= 400))
+      && (!('aeoFaqs' in data) || (
+        data.aeoFaqs is list
+        && data.aeoFaqs.size() <= 8
+        && (data.aeoFaqs.size() == 0 || (
+          data.aeoFaqs[0] is map
+          && data.aeoFaqs[0].keys().hasOnly(['question', 'answer'])
+          && data.aeoFaqs[0].question is string && data.aeoFaqs[0].question.size() <= 180
+          && data.aeoFaqs[0].answer is string && data.aeoFaqs[0].answer.size() <= 500
+        ))
+      ))
+      && (!('geoEnabled' in data) || data.geoEnabled is bool)
+      && (!('geoEntitySummary' in data) || (data.geoEntitySummary is string && data.geoEntitySummary.size() <= 500))
+      && (!('geoServiceRegions' in data) || (data.geoServiceRegions is string && data.geoServiceRegions.size() <= 300))
+      && (!('geoTrustSignals' in data) || (data.geoTrustSignals is string && data.geoTrustSignals.size() <= 300))
+      && (!('geoAiCitationPolicy' in data) || data.geoAiCitationPolicy in ['allow', 'summary_only', 'restrict'])
+      && (!('showDiscoveryOnStorefront' in data) || data.showDiscoveryOnStorefront is bool)
       && data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128
       && data.updatedAt is timestamp;
     }

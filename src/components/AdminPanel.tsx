@@ -27,7 +27,6 @@ import {
   Plus,
   RotateCcw,
   Search,
-  Share2,
   Shield,
   ShieldAlert,
   ShieldCheck,
@@ -125,6 +124,7 @@ import {
 } from '../utils/firebaseErrors';
 import { formatPkr, getDisplayProductId, safeLogoSrc } from '../utils/whatsapp';
 import { AdminAnalyticsDashboard } from './AdminAnalyticsDashboard';
+import { AdminSeoAeoGeoStudio } from './AdminSeoAeoGeoStudio';
 import { FirebaseAuthErrorBanner } from './FirebaseAuthErrorBanner';
 import { FacebookSvg, InstagramSvg, TikTokSvg } from './SocialLinksRow';
 import { WhatsAppIcon } from './WhatsAppIcon';
@@ -1276,8 +1276,18 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       ogImageUrl: DEFAULT_STORE_CONFIG.ogImageUrl,
       seoCanonicalUrl: DEFAULT_STORE_CONFIG.seoCanonicalUrl,
       seoRobots: DEFAULT_STORE_CONFIG.seoRobots,
+      aeoEnabled: DEFAULT_STORE_CONFIG.aeoEnabled,
+      aeoDirectAnswerTitle: DEFAULT_STORE_CONFIG.aeoDirectAnswerTitle,
+      aeoSummarySnippet: DEFAULT_STORE_CONFIG.aeoSummarySnippet,
+      aeoFaqs: DEFAULT_STORE_CONFIG.aeoFaqs ? [...DEFAULT_STORE_CONFIG.aeoFaqs] : [],
+      geoEnabled: DEFAULT_STORE_CONFIG.geoEnabled,
+      geoEntitySummary: DEFAULT_STORE_CONFIG.geoEntitySummary,
+      geoServiceRegions: DEFAULT_STORE_CONFIG.geoServiceRegions,
+      geoTrustSignals: DEFAULT_STORE_CONFIG.geoTrustSignals,
+      geoAiCitationPolicy: DEFAULT_STORE_CONFIG.geoAiCitationPolicy,
+      showDiscoveryOnStorefront: DEFAULT_STORE_CONFIG.showDiscoveryOnStorefront,
     }));
-    showToast('SEO & OpenGraph fields reset to defaults. Click Save & Publish to apply.');
+    showToast('SEO, AEO & GEO fields reset to defaults. Click Save & Publish to apply.');
   };
 
   const handleCreateProduct = async (e: React.FormEvent) => {
@@ -2551,7 +2561,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             >
               <span className="flex items-center gap-2.5">
                 <Search className="w-4 h-4" />
-                SEO Metadata
+                SEO · AEO · GEO
               </span>
               <span className="text-[10px] px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 font-bold">
                 Live
@@ -4923,507 +4933,21 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             </form>
           )}
 
-          {/* TAB: SEO METADATA & OPENGRAPH MANAGER */}
-          {activeTab === 'seo' && (() => {
-            const resolvedTitle =
-              (cmsDraft.seoTitle || '').trim() ||
-              `${cmsDraft.brandName || 'Zenova Mart'} — Pakistan Online Shopping & Cash on Delivery`;
-            const resolvedDesc =
-              (cmsDraft.seoDescription || '').trim() ||
-              'Shop Zenova Mart Pakistan for homeware, smart gadgets, fashion & everyday essentials with fast nationwide Cash on Delivery and WhatsApp order support.';
-            const resolvedSiteName =
-              (cmsDraft.ogSiteName || '').trim() || cmsDraft.brandName || 'Zenova Mart';
-            const resolvedOgTitle = (cmsDraft.ogTitle || '').trim() || resolvedTitle;
-            const resolvedOgDesc = (cmsDraft.ogDescription || '').trim() || resolvedDesc;
-            const resolvedCanonical =
-              (cmsDraft.seoCanonicalUrl || '').trim() || 'https://zenovamart.indevs.in/';
-            const resolvedDomainLabel = (() => {
-              try {
-                return new URL(resolvedCanonical).hostname.toUpperCase();
-              } catch {
-                return 'ZENOVAMART.INDEVS.IN';
-              }
-            })();
-            const resolvedOgPreviewImg =
-              (cmsDraft.ogImageUrl || '').trim() ||
-              '/assets/hero-banner-studio.jpg';
-            const titleLen = (cmsDraft.seoTitle || '').trim().length;
-            const descLen = (cmsDraft.seoDescription || '').trim().length;
-            const keywordList = (cmsDraft.seoKeywords || '')
-              .split(',')
-              .map((k) => k.trim())
-              .filter(Boolean);
-            const suggestedKeywords = [
-              'Online Shopping Pakistan',
-              'Cash on Delivery Pakistan',
-              'Zenova Mart Pakistan',
-              'Homeware & Kitchen',
-              'Smart Gadgets',
-              'Factory Direct Deals',
-              'Fast Nationwide Delivery',
-              'WhatsApp Order Support',
-            ];
-
-            return (
-              <form onSubmit={handleSaveCmsConfig} className="space-y-6">
-                <div className="bg-white border border-neutral-200 rounded-xl p-5 flex flex-wrap items-center justify-between gap-4">
-                  <div>
-                    <h2 className="text-base font-bold text-neutral-900 flex items-center gap-2">
-                      <Search className="w-5 h-5 text-[#FB7701]" />
-                      SEO Metadata &amp; OpenGraph Manager
-                    </h2>
-                    <p className="text-xs text-neutral-500 mt-0.5">
-                      Dynamically update site-wide Google Search meta titles, descriptions,
-                      keywords, robots directives, and social share cards without code changes.
-                    </p>
-                  </div>
-
-                  <div className="flex items-center gap-2.5">
-                    <button
-                      type="button"
-                      onClick={handleResetSeoDefaults}
-                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-neutral-300 hover:border-neutral-900 text-xs font-semibold text-neutral-800 cursor-pointer"
-                    >
-                      <RotateCcw className="w-3.5 h-3.5" />
-                      Reset SEO Defaults
-                    </button>
-                    <button
-                      type="submit"
-                      disabled={savingCms || uploadingOgImage}
-                      className="inline-flex items-center gap-1.5 px-5 py-2 rounded-lg bg-[#FB7701] hover:bg-[#e56a00] text-white text-xs font-bold cursor-pointer shadow-xs disabled:opacity-60"
-                    >
-                      <Sparkles className="w-3.5 h-3.5" />
-                      {savingCms ? 'Publishing...' : 'Save & Publish SEO Metadata'}
-                    </button>
-                  </div>
-                </div>
-
-                {cmsError && (
-                  <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg p-3">
-                    {cmsError}
-                  </p>
-                )}
-
-                {/* Live Search & Social Previews */}
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                  {/* Google SERP Snippet Preview */}
-                  <div className="bg-white border border-neutral-200 rounded-xl p-5 space-y-3">
-                    <div className="flex items-center justify-between border-b border-neutral-100 pb-3">
-                      <span className="text-xs font-bold text-neutral-900 flex items-center gap-1.5">
-                        <Eye className="w-4 h-4 text-[#FB7701]" />
-                        Live Google Search Preview
-                      </span>
-                      <span
-                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                          (cmsDraft.seoRobots || '').startsWith('noindex')
-                            ? 'bg-red-50 text-red-700 border border-red-200'
-                            : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                        }`}
-                      >
-                        {(cmsDraft.seoRobots || '').startsWith('noindex')
-                          ? 'Hidden from Search (NoIndex)'
-                          : 'Search Indexed'}
-                      </span>
-                    </div>
-
-                    <div className="p-4 rounded-xl bg-neutral-50 border border-neutral-200 space-y-1.5">
-                      <div className="flex items-center gap-2 text-xs text-neutral-700">
-                        <span className="w-5 h-5 rounded-full bg-[#FB7701] text-white font-extrabold text-[9px] flex items-center justify-center shrink-0">
-                          ZM
-                        </span>
-                        <div className="min-w-0 leading-tight">
-                          <p className="text-[11px] font-semibold text-neutral-900 truncate">
-                            {resolvedSiteName}
-                          </p>
-                          <p className="text-[10px] text-neutral-500 truncate">
-                            {resolvedCanonical}
-                          </p>
-                        </div>
-                      </div>
-                      <p className="text-sm sm:text-[15px] font-semibold text-[#1a0dab] leading-snug line-clamp-2">
-                        {resolvedTitle}
-                      </p>
-                      <p className="text-xs text-neutral-600 leading-relaxed line-clamp-3">
-                        {resolvedDesc}
-                      </p>
-                    </div>
-
-                    <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-neutral-500">
-                      <span>
-                        Title:{' '}
-                        <strong
-                          className={
-                            titleLen >= 30 && titleLen <= 65
-                              ? 'text-emerald-700'
-                              : 'text-amber-700'
-                          }
-                        >
-                          {titleLen}/100 chars
-                        </strong>{' '}
-                        (Best: 30–60)
-                      </span>
-                      <span>
-                        Description:{' '}
-                        <strong
-                          className={
-                            descLen >= 110 && descLen <= 165
-                              ? 'text-emerald-700'
-                              : 'text-amber-700'
-                          }
-                        >
-                          {descLen}/300 chars
-                        </strong>{' '}
-                        (Best: 120–160)
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* OpenGraph / WhatsApp Social Card Preview */}
-                  <div className="bg-white border border-neutral-200 rounded-xl p-5 space-y-3">
-                    <div className="flex items-center justify-between border-b border-neutral-100 pb-3">
-                      <span className="text-xs font-bold text-neutral-900 flex items-center gap-1.5">
-                        <Share2 className="w-4 h-4 text-[#FB7701]" />
-                        Live OpenGraph &amp; WhatsApp Share Card
-                      </span>
-                      <span className="text-[10px] font-semibold text-neutral-500">
-                        {resolvedSiteName}
-                      </span>
-                    </div>
-
-                    <div className="rounded-xl border border-neutral-200 overflow-hidden bg-white shadow-2xs">
-                      <div className="h-36 bg-neutral-100 overflow-hidden flex items-center justify-center">
-                        <img
-                          src={resolvedOgPreviewImg}
-                          alt="OpenGraph share card preview"
-                          className="w-full h-full object-cover"
-                        />
-                      </div>
-                      <div className="p-3 bg-neutral-50 border-t border-neutral-200 space-y-1">
-                        <p className="text-[10px] font-bold tracking-wider uppercase text-neutral-500 truncate">
-                          {resolvedDomainLabel}
-                        </p>
-                        <p className="text-xs font-bold text-neutral-900 line-clamp-1">
-                          {resolvedOgTitle}
-                        </p>
-                        <p className="text-[11px] text-neutral-600 line-clamp-2">
-                          {resolvedOgDesc}
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-                </div>
-
-                {/* SEO & OpenGraph Editable Controls */}
-                <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-                  {/* Section 1: Search Meta Tags */}
-                  <div className="bg-white border border-neutral-200 rounded-xl p-5 space-y-4">
-                    <h3 className="text-sm font-bold text-neutral-900 border-b border-neutral-100 pb-3">
-                      1. Search Engine Meta Tags (&lt;title&gt;, Description &amp; Keywords)
-                    </h3>
-
-                    <div>
-                      <div className="flex items-center justify-between mb-1">
-                        <label className="text-xs font-semibold text-neutral-700">
-                          Site-Wide SEO Meta Title
-                        </label>
-                        <span className="text-[10px] font-mono-num text-neutral-500">
-                          {titleLen}/100
-                        </span>
-                      </div>
-                      <input
-                        type="text"
-                        maxLength={100}
-                        value={cmsDraft.seoTitle || ''}
-                        onChange={(e) =>
-                          setCmsDraft((p) => ({ ...p, seoTitle: e.target.value }))
-                        }
-                        placeholder="Zenova Mart — Pakistan Online Shopping & Cash on Delivery"
-                        className="w-full px-3 py-2 rounded-lg border border-neutral-300 text-xs"
-                      />
-                    </div>
-
-                    <div>
-                      <div className="flex items-center justify-between mb-1">
-                        <label className="text-xs font-semibold text-neutral-700">
-                          Meta Description
-                        </label>
-                        <span className="text-[10px] font-mono-num text-neutral-500">
-                          {descLen}/300
-                        </span>
-                      </div>
-                      <textarea
-                        rows={3}
-                        maxLength={300}
-                        value={cmsDraft.seoDescription || ''}
-                        onChange={(e) =>
-                          setCmsDraft((p) => ({ ...p, seoDescription: e.target.value }))
-                        }
-                        placeholder="Shop Zenova Mart Pakistan for homeware, smart gadgets, fashion & everyday essentials with fast nationwide Cash on Delivery..."
-                        className="w-full px-3 py-2 rounded-lg border border-neutral-300 text-xs"
-                      />
-                    </div>
-
-                    <div className="space-y-2">
-                      <div className="flex items-center justify-between">
-                        <label className="text-xs font-semibold text-neutral-700">
-                          Meta Keywords (Comma-Separated)
-                        </label>
-                        <span className="text-[10px] font-mono-num text-neutral-500">
-                          {(cmsDraft.seoKeywords || '').length}/400
-                        </span>
-                      </div>
-                      <textarea
-                        rows={2}
-                        maxLength={400}
-                        value={cmsDraft.seoKeywords || ''}
-                        onChange={(e) =>
-                          setCmsDraft((p) => ({ ...p, seoKeywords: e.target.value }))
-                        }
-                        placeholder="Zenova Mart, online shopping Pakistan, Cash on Delivery, smart gadgets"
-                        className="w-full px-3 py-2 rounded-lg border border-neutral-300 text-xs"
-                      />
-                      <div className="flex flex-wrap gap-1.5">
-                        {suggestedKeywords.map((kw) => {
-                          const exists = keywordList.some(
-                            (k) => k.toLowerCase() === kw.toLowerCase()
-                          );
-                          return (
-                            <button
-                              key={kw}
-                              type="button"
-                              onClick={() => {
-                                setCmsDraft((p) => {
-                                  const existing = (p.seoKeywords || '')
-                                    .split(',')
-                                    .map((item) => item.trim())
-                                    .filter(Boolean);
-                                  if (
-                                    existing.some(
-                                      (item) => item.toLowerCase() === kw.toLowerCase()
-                                    )
-                                  ) {
-                                    return p;
-                                  }
-                                  const nextStr = [...existing, kw].join(', ').slice(0, 400);
-                                  return { ...p, seoKeywords: nextStr };
-                                });
-                              }}
-                              disabled={exists}
-                              className={`px-2 py-1 rounded-md text-[10px] font-semibold border transition-colors ${
-                                exists
-                                  ? 'bg-emerald-50 border-emerald-200 text-emerald-700 cursor-default'
-                                  : 'bg-neutral-50 border-neutral-200 text-neutral-700 hover:border-[#FB7701] hover:text-[#FB7701] cursor-pointer'
-                              }`}
-                            >
-                              {exists ? '✓ ' : '+ '}
-                              {kw}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div>
-                        <label className="block text-xs font-semibold text-neutral-700 mb-1">
-                          Canonical URL Override (optional)
-                        </label>
-                        <input
-                          type="url"
-                          maxLength={200}
-                          value={cmsDraft.seoCanonicalUrl || ''}
-                          onChange={(e) =>
-                            setCmsDraft((p) => ({ ...p, seoCanonicalUrl: e.target.value }))
-                          }
-                          placeholder="https://zenovamart.indevs.in/"
-                          className="w-full px-3 py-2 rounded-lg border border-neutral-300 text-xs"
-                        />
-                        <p className="text-[10px] text-neutral-500 mt-1">
-                          Must start with https:// or leave blank to use current domain.
-                        </p>
-                      </div>
-
-                      <div>
-                        <label className="block text-xs font-semibold text-neutral-700 mb-1">
-                          Search Robots Directive
-                        </label>
-                        <select
-                          value={
-                            cmsDraft.seoRobots ||
-                            'index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1'
-                          }
-                          onChange={(e) =>
-                            setCmsDraft((p) => ({ ...p, seoRobots: e.target.value }))
-                          }
-                          className="w-full px-3 py-2 rounded-lg border border-neutral-300 bg-white text-xs"
-                        >
-                          <option value="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1">
-                            Index &amp; Follow — Large Previews (Recommended)
-                          </option>
-                          <option value="index, follow">Index &amp; Follow — Standard</option>
-                          <option value="noindex, follow">NoIndex, Follow (Hide Page)</option>
-                          <option value="noindex, nofollow">NoIndex, NoFollow (Private)</option>
-                        </select>
-                      </div>
-                    </div>
-
-                    <div className="pt-1 border-t border-neutral-100">
-                      <div className="flex items-center justify-between mb-1">
-                        <label className="text-xs font-semibold text-neutral-700">
-                          Google Analytics 4 (GA4) Measurement ID
-                        </label>
-                        <span className="text-[10px] font-semibold text-emerald-700">
-                          Day-1 Event Tracking
-                        </span>
-                      </div>
-                      <input
-                        type="text"
-                        maxLength={32}
-                        value={cmsDraft.gaMeasurementId || ''}
-                        onChange={(e) =>
-                          setCmsDraft((p) => ({
-                            ...p,
-                            gaMeasurementId: e.target.value.toUpperCase().replace(/[^A-Z0-9-]/g, ''),
-                          }))
-                        }
-                        placeholder="G-XXXXXXXXXX"
-                        className="w-full px-3 py-2 rounded-lg border border-neutral-300 text-xs font-mono-num"
-                      />
-                      <p className="text-[10px] text-neutral-500 mt-1">
-                        Format: <span className="font-mono-num">G-XXXXXXXXXX</span>. Enables GA4 page views, product views, add-to-cart, COD checkout &amp; WhatsApp lead tracking with Cookie Consent Mode.
-                      </p>
-                    </div>
-                  </div>
-
-                  {/* Section 2: OpenGraph & Social Share Tags */}
-                  <div className="bg-white border border-neutral-200 rounded-xl p-5 space-y-4">
-                    <h3 className="text-sm font-bold text-neutral-900 border-b border-neutral-100 pb-3">
-                      2. OpenGraph (Facebook / WhatsApp) &amp; Twitter Card Tags
-                    </h3>
-
-                    <div>
-                      <div className="flex items-center justify-between mb-1">
-                        <label className="text-xs font-semibold text-neutral-700">
-                          OG Site Name (og:site_name)
-                        </label>
-                        <span className="text-[10px] font-mono-num text-neutral-500">
-                          {(cmsDraft.ogSiteName || '').length}/60
-                        </span>
-                      </div>
-                      <input
-                        type="text"
-                        maxLength={60}
-                        value={cmsDraft.ogSiteName || ''}
-                        onChange={(e) =>
-                          setCmsDraft((p) => ({ ...p, ogSiteName: e.target.value }))
-                        }
-                        placeholder="Zenova Mart"
-                        className="w-full px-3 py-2 rounded-lg border border-neutral-300 text-xs"
-                      />
-                    </div>
-
-                    <div>
-                      <div className="flex items-center justify-between mb-1">
-                        <label className="text-xs font-semibold text-neutral-700">
-                          OpenGraph Title (og:title · twitter:title)
-                        </label>
-                        <span className="text-[10px] font-mono-num text-neutral-500">
-                          {(cmsDraft.ogTitle || '').length}/100
-                        </span>
-                      </div>
-                      <input
-                        type="text"
-                        maxLength={100}
-                        value={cmsDraft.ogTitle || ''}
-                        onChange={(e) =>
-                          setCmsDraft((p) => ({ ...p, ogTitle: e.target.value }))
-                        }
-                        placeholder="Leave blank to reuse Site-Wide SEO Meta Title"
-                        className="w-full px-3 py-2 rounded-lg border border-neutral-300 text-xs"
-                      />
-                    </div>
-
-                    <div>
-                      <div className="flex items-center justify-between mb-1">
-                        <label className="text-xs font-semibold text-neutral-700">
-                          OpenGraph Description (og:description · twitter:description)
-                        </label>
-                        <span className="text-[10px] font-mono-num text-neutral-500">
-                          {(cmsDraft.ogDescription || '').length}/300
-                        </span>
-                      </div>
-                      <textarea
-                        rows={3}
-                        maxLength={300}
-                        value={cmsDraft.ogDescription || ''}
-                        onChange={(e) =>
-                          setCmsDraft((p) => ({ ...p, ogDescription: e.target.value }))
-                        }
-                        placeholder="Leave blank to reuse SEO Meta Description"
-                        className="w-full px-3 py-2 rounded-lg border border-neutral-300 text-xs"
-                      />
-                    </div>
-
-                    <div className="space-y-2.5 pt-1">
-                      <div className="flex items-center justify-between">
-                        <label className="text-xs font-semibold text-neutral-700">
-                          Default Social Share Banner Image (og:image)
-                        </label>
-                        {(cmsDraft.ogImageUrl || '').trim() && (
-                          <button
-                            type="button"
-                            onClick={() => setCmsDraft((p) => ({ ...p, ogImageUrl: '' }))}
-                            className="inline-flex items-center gap-1 text-[11px] font-semibold text-red-600 hover:underline cursor-pointer"
-                          >
-                            <X className="w-3 h-3" />
-                            Reset to Default Image
-                          </button>
-                        )}
-                      </div>
-
-                      <div className="flex flex-col sm:flex-row gap-2">
-                        <label className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#111111] hover:bg-[#FB7701] text-white text-xs font-bold cursor-pointer transition-colors shrink-0">
-                          <Upload className="w-3.5 h-3.5" />
-                          {uploadingOgImage ? 'Uploading...' : 'Upload Share Banner'}
-                          <input
-                            type="file"
-                            accept="image/png,image/jpeg,image/webp,image/gif"
-                            onChange={handleOgImageUpload}
-                            className="hidden"
-                          />
-                        </label>
-
-                        {(cmsDraft.ogImageUrl || '').startsWith('data:') ? (
-                          <div className="flex-1 flex items-center justify-between px-3 py-2 rounded-lg bg-emerald-50 border border-emerald-200 text-xs text-emerald-800">
-                            <span className="flex items-center gap-1.5 font-semibold">
-                              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
-                              Custom OG image uploaded &amp; ready
-                            </span>
-                          </div>
-                        ) : (
-                          <input
-                            type="text"
-                            maxLength={400}
-                            value={cmsDraft.ogImageUrl || ''}
-                            onChange={(e) =>
-                              setCmsDraft((p) => ({ ...p, ogImageUrl: e.target.value }))
-                            }
-                            placeholder="https://... or /assets/hero-banner-studio.jpg"
-                            className="flex-1 px-3 py-2 rounded-lg border border-neutral-300 text-xs"
-                          />
-                        )}
-                      </div>
-                      <p className="text-[10px] text-neutral-500">
-                        Recommended: 1200×630 or 760×760 PNG/JPG/WebP. Applies to homepage &amp;
-                        category links; individual product links automatically use their own
-                        product photo.
-                      </p>
-                    </div>
-                  </div>
-                </div>
-              </form>
-            );
-          })()}
+          {/* TAB: SEO · AEO · GEO STUDIO */}
+          {activeTab === 'seo' && (
+            <AdminSeoAeoGeoStudio
+              cmsDraft={cmsDraft}
+              setCmsDraft={setCmsDraft}
+              products={products}
+              savingCms={savingCms}
+              uploadingOgImage={uploadingOgImage}
+              cmsError={cmsError}
+              onSaveCmsConfig={handleSaveCmsConfig}
+              onResetSeoDefaults={handleResetSeoDefaults}
+              onOgImageUpload={handleOgImageUpload}
+              showToast={showToast}
+            />
+          )}
 
           {/* TAB 5: COMPLAINTS & SUPPORT */}
           {activeTab === 'complaints' && !isOwnerAdmin && (

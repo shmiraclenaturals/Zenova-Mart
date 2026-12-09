@@ -8,6 +8,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Copy,
+  HelpCircle,
   MapPin,
   Share2,
   Star,
@@ -874,6 +875,36 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
               <p className="text-xs sm:text-sm text-neutral-700 leading-relaxed">
                 {product.description}
               </p>
+
+              {/* Compact Product-Level AEO & GEO Quick Answers */}
+              {storeConfig.showDiscoveryOnStorefront !== false && (
+                <div className="p-3.5 rounded-xl bg-neutral-50 border border-neutral-200 space-y-2 text-xs">
+                  <p className="font-bold text-neutral-900 flex items-center gap-1.5">
+                    <HelpCircle className="w-3.5 h-3.5 text-[#C94500]" />
+                    Quick Answers &amp; Nationwide COD Coverage (AEO · GEO)
+                  </p>
+                  <div className="space-y-1.5 text-neutral-700 leading-relaxed">
+                    <p>
+                      <strong className="text-neutral-900">Price &amp; Payment:</strong>{' '}
+                      {formatPkr(product.pricePkr)} payable via Cash on Delivery (COD) on arrival
+                      {freeShipActive
+                        ? ' with Free Shipping active.'
+                        : ` plus ${formatPkr(deliveryFee)} standard delivery.`}
+                    </p>
+                    <p>
+                      <strong className="text-neutral-900">Delivery Areas:</strong>{' '}
+                      {storeConfig.geoServiceRegions ||
+                        DEFAULT_STORE_CONFIG.geoServiceRegions}{' '}
+                      via PostEx, Speedaf &amp; TCS.
+                    </p>
+                    <p>
+                      <strong className="text-neutral-900">Return Guarantee:</strong> Covered by
+                      7-day free returns and 30-day price adjustment via WhatsApp ({primaryWaDisplay}
+                      ).
+                    </p>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         </div>

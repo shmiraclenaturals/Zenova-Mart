@@ -302,6 +302,16 @@
           ]
         },
         "gaMeasurementId": { "type": "string", "maxLength": 32 },
+        "aeoEnabled": { "type": "boolean" },
+        "aeoDirectAnswerTitle": { "type": "string", "maxLength": 120 },
+        "aeoSummarySnippet": { "type": "string", "maxLength": 400 },
+        "aeoFaqs": { "type": "array" },
+        "geoEnabled": { "type": "boolean" },
+        "geoEntitySummary": { "type": "string", "maxLength": 500 },
+        "geoServiceRegions": { "type": "string", "maxLength": 300 },
+        "geoTrustSignals": { "type": "string", "maxLength": 300 },
+        "geoAiCitationPolicy": { "type": "string", "enum": ["allow", "summary_only", "restrict"] },
+        "showDiscoveryOnStorefront": { "type": "boolean" },
         "updatedBy": { "type": "string", "minLength": 1, "maxLength": 128 },
         "updatedAt": { "type": "string", "format": "date-time" }
       },

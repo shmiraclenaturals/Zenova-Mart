@@ -28,6 +28,7 @@ import {
   fetchStoreConfigFast,
   normalizeStoreConfig,
   readCachedStoreConfig,
+  sanitizeAeoFaqs,
   sanitizeSeoImageUrl,
   writeCachedStoreConfig,
 } from './storeConfigCache';
@@ -1399,6 +1400,19 @@ export async function saveStoreConfig(input: StoreConfig): Promise<void> {
     seoCanonicalUrl: cleanCanonical,
     seoRobots: cleanSeoRobots,
     gaMeasurementId: cleanGaMeasurementId,
+    aeoEnabled: input.aeoEnabled !== false,
+    aeoDirectAnswerTitle: (input.aeoDirectAnswerTitle || '').trim().slice(0, 120),
+    aeoSummarySnippet: (input.aeoSummarySnippet || '').trim().slice(0, 400),
+    aeoFaqs: sanitizeAeoFaqs(input.aeoFaqs),
+    geoEnabled: input.geoEnabled !== false,
+    geoEntitySummary: (input.geoEntitySummary || '').trim().slice(0, 500),
+    geoServiceRegions: (input.geoServiceRegions || '').trim().slice(0, 300),
+    geoTrustSignals: (input.geoTrustSignals || '').trim().slice(0, 300),
+    geoAiCitationPolicy:
+      input.geoAiCitationPolicy === 'summary_only' || input.geoAiCitationPolicy === 'restrict'
+        ? input.geoAiCitationPolicy
+        : ('allow' as const),
+    showDiscoveryOnStorefront: input.showDiscoveryOnStorefront !== false,
     updatedBy: user.uid,
     updatedAt: serverTimestamp(),
   };

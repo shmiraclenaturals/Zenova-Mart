@@ -61,6 +61,9 @@ const ProductDetailPage = lazy(() =>
 const ShareModal = lazy(() =>
   import('./components/ShareModal').then((m) => ({ default: m.ShareModal }))
 );
+const StoreDiscoveryHub = lazy(() =>
+  import('./components/StoreDiscoveryHub').then((m) => ({ default: m.StoreDiscoveryHub }))
+);
 const SupportModal = lazy(() =>
   import('./components/SupportModal').then((m) => ({ default: m.SupportModal }))
 );
@@ -160,6 +163,10 @@ import {
   trackPageView,
   trackViewItem,
 } from './utils/analytics';
+import {
+  buildAeoFaqJsonLd,
+  buildGeoKnowledgeGraphJsonLd,
+} from './utils/seoAeoGeo';
 import {
   buildWhatsAppSupportUrl,
   formatPkr,
@@ -831,6 +838,52 @@ function ZenovaMartApp() {
       ldEl.textContent = JSON.stringify(productSchema);
     } else if (ldEl) {
       ldEl.remove();
+    }
+
+    // AEO (FAQPage JSON-LD) & GEO (OnlineStore + Regional Coverage JSON-LD + AI Citation Policy)
+    const aiPolicy = storeConfig.geoAiCitationPolicy || 'allow';
+    const aiPolicyDirective =
+      aiPolicy === 'restrict'
+        ? 'noai, noimageai'
+        : aiPolicy === 'summary_only'
+        ? 'allow-summary-citations'
+        : 'allow-indexing-and-citations';
+    upsertMeta('name', 'ai-content-declaration', aiPolicyDirective);
+
+    const aeoScriptId = 'zenova-aeo-jsonld';
+    let aeoEl = document.getElementById(aeoScriptId) as HTMLScriptElement | null;
+    const aeoPayload =
+      viewMode !== 'admin' && viewMode !== 'not-found'
+        ? buildAeoFaqJsonLd(storeConfig, canonicalBase)
+        : null;
+    if (aeoPayload) {
+      if (!aeoEl) {
+        aeoEl = document.createElement('script');
+        aeoEl.id = aeoScriptId;
+        aeoEl.type = 'application/ld+json';
+        document.head.appendChild(aeoEl);
+      }
+      aeoEl.textContent = JSON.stringify(aeoPayload);
+    } else if (aeoEl) {
+      aeoEl.remove();
+    }
+
+    const geoScriptId = 'zenova-geo-jsonld';
+    let geoEl = document.getElementById(geoScriptId) as HTMLScriptElement | null;
+    const geoPayload =
+      viewMode !== 'admin' && viewMode !== 'not-found'
+        ? buildGeoKnowledgeGraphJsonLd(storeConfig, canonicalBase)
+        : null;
+    if (geoPayload) {
+      if (!geoEl) {
+        geoEl = document.createElement('script');
+        geoEl.id = geoScriptId;
+        geoEl.type = 'application/ld+json';
+        document.head.appendChild(geoEl);
+      }
+      geoEl.textContent = JSON.stringify(geoPayload);
+    } else if (geoEl) {
+      geoEl.remove();
     }
   }, [selectedProduct, viewMode, contactSection, activeTab, selectedSubcategory, storeConfig]);
 
@@ -2207,6 +2260,21 @@ function ZenovaMartApp() {
               </div>
             )}
           </main>
+
+          <Suspense fallback={null}>
+            <StoreDiscoveryHub
+              storeConfig={storeConfig}
+              onSearchTopic={(kw) => {
+                setActiveTab('Recommended');
+                setSelectedSubcategory(null);
+                setSearchQuery(kw);
+              }}
+              onOpenBlog={() => openBlogView()}
+              onOpenAbout={openAboutView}
+              onOpenCourse={openCourseView}
+              onOpenContact={openContactView}
+            />
+          </Suspense>
         </>
       )}
 
