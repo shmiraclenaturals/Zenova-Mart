@@ -22,7 +22,7 @@ import {
   User,
   X,
 } from 'lucide-react';
-import { CategoryGroup, DEFAULT_STORE_CONFIG, StoreConfig } from '../types';
+import { CategoryGroup, DEFAULT_STORE_CONFIG, StoreConfig, WHATSAPP_NUMBERS } from '../types';
 import { getCategoryDefaultImage } from '../data/catalog';
 import {
   buildWhatsAppSupportUrl,
@@ -104,6 +104,9 @@ export const Header: React.FC<HeaderProps> = ({
   const primaryWaIntl = toIntlWhatsApp(storeConfig.primaryWhatsapp);
   const secondaryWaDisplay = formatWhatsAppDisplay(storeConfig.secondaryWhatsapp);
   const secondaryWaIntl = toIntlWhatsApp(storeConfig.secondaryWhatsapp);
+  const tertiaryWaRaw = storeConfig.tertiaryWhatsapp || WHATSAPP_NUMBERS.tertiary.raw;
+  const tertiaryWaDisplay = formatWhatsAppDisplay(tertiaryWaRaw);
+  const tertiaryWaIntl = toIntlWhatsApp(tertiaryWaRaw);
   const logoSrc = safeLogoSrc(storeConfig.logoUrl);
   const effectiveShippingBarTitle =
     !storeConfig.freeShippingEnabled &&
@@ -625,6 +628,20 @@ export const Header: React.FC<HeaderProps> = ({
                   </span>
                   <WhatsAppIcon className="w-4 h-4 text-[#15803D]" />
                 </a>
+                <a
+                  href={buildWhatsAppSupportUrl(
+                    tertiaryWaIntl,
+                    'Direct Order Inquiry'
+                  )}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full px-3 py-2 rounded-lg hover:bg-emerald-50 text-xs text-neutral-800 flex items-center justify-between"
+                >
+                  <span className="font-medium font-mono-num">
+                    WA 3: {tertiaryWaDisplay}
+                  </span>
+                  <WhatsAppIcon className="w-4 h-4 text-[#15803D]" />
+                </a>
                 <button
                   type="button"
                   onClick={() => {
@@ -1052,6 +1069,15 @@ export const Header: React.FC<HeaderProps> = ({
                 >
                   <WhatsAppIcon className="w-4 h-4 text-[#25D366] shrink-0" />
                   {secondaryWaDisplay}
+                </a>
+                <a
+                  href={buildWhatsAppSupportUrl(tertiaryWaIntl, 'Direct Order Inquiry')}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="col-span-2 min-h-[42px] px-2.5 py-2 rounded-xl bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 text-emerald-900 text-[11px] font-bold font-mono-num flex items-center justify-center gap-1.5"
+                >
+                  <WhatsAppIcon className="w-4 h-4 text-[#15803D] shrink-0" />
+                  Order Helpline: {tertiaryWaDisplay}
                 </a>
               </div>
               <SocialLinksRow

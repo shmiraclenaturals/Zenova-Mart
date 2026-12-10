@@ -166,6 +166,18 @@ export function normalizeStoreConfig(data: Partial<StoreConfig>): StoreConfig {
         ? data.flashDealEndsAt.trim().slice(0, 40)
         : '',
     flashDealProductIds: sanitizeProductIdList(data.flashDealProductIds, 12),
+    primaryWhatsapp:
+      typeof data.primaryWhatsapp === 'string' && data.primaryWhatsapp.trim().length >= 7
+        ? data.primaryWhatsapp.trim().slice(0, 20)
+        : DEFAULT_STORE_CONFIG.primaryWhatsapp,
+    secondaryWhatsapp:
+      typeof data.secondaryWhatsapp === 'string' && data.secondaryWhatsapp.trim().length >= 7
+        ? data.secondaryWhatsapp.trim().slice(0, 20)
+        : DEFAULT_STORE_CONFIG.secondaryWhatsapp,
+    tertiaryWhatsapp:
+      typeof data.tertiaryWhatsapp === 'string' && data.tertiaryWhatsapp.trim().length >= 7
+        ? data.tertiaryWhatsapp.trim().slice(0, 20)
+        : DEFAULT_STORE_CONFIG.tertiaryWhatsapp,
     facebookUrl: data.facebookUrl || '',
     tiktokUrl: data.tiktokUrl || '',
     instagramUrl: data.instagramUrl || '',

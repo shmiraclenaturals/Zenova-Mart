@@ -24,6 +24,7 @@ import {
   OrderChannel,
   Product,
   StoreConfig,
+  WHATSAPP_NUMBERS,
 } from '../types';
 import { getColorHex, resolveColorGalleryIndex } from '../utils/colorMapping';
 import {
@@ -55,6 +56,7 @@ interface ProductDetailPageProps {
   canModerateReviews?: boolean;
   onBack: () => void;
   onAddToCart: (product: Product, quantity: number, color: string) => void;
+  onOrderNow?: (product: Product, quantity: number, color: string) => void;
   onOpenShare: (product: Product) => void;
   onSelectRelated: (product: Product) => void;
   onWhatsAppClick: (product: Product, phoneRaw: string) => void;
@@ -70,6 +72,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   canModerateReviews = false,
   onBack,
   onAddToCart,
+  onOrderNow,
   onOpenShare,
   onSelectRelated,
   onWhatsAppClick,
@@ -78,6 +81,9 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   const primaryWaIntl = toIntlWhatsApp(storeConfig.primaryWhatsapp);
   const secondaryWaDisplay = formatWhatsAppDisplay(storeConfig.secondaryWhatsapp);
   const secondaryWaIntl = toIntlWhatsApp(storeConfig.secondaryWhatsapp);
+  const tertiaryWaRaw = storeConfig.tertiaryWhatsapp || WHATSAPP_NUMBERS.tertiary.raw;
+  const tertiaryWaDisplay = formatWhatsAppDisplay(tertiaryWaRaw);
+  const tertiaryWaIntl = toIntlWhatsApp(tertiaryWaRaw);
   const gallery =
     product.gallery && product.gallery.length > 0 ? product.gallery : [product.imageUrl];
   const initialColor = product.colors?.[0] || 'Standard';
@@ -180,6 +186,14 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
     onAddToCart(product, quantity, selectedColor);
     setAddedFeedback(true);
     setTimeout(() => setAddedFeedback(false), 1800);
+  };
+
+  const handleDirectOrderNow = () => {
+    if (onOrderNow) {
+      onOrderNow(product, quantity, selectedColor);
+    } else {
+      onAddToCart(product, quantity, selectedColor);
+    }
   };
 
   const handleReviewStatsChange = useCallback(
@@ -703,40 +717,53 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                       )}
                     </div>
 
-                    {/* Giant Orange Pill CTA */}
-                    <button
-                      type="button"
-                      disabled={isOutOfStock}
-                      onClick={handleAdd}
-                      className="w-full py-3.5 px-6 rounded-full bg-[#FB7701] hover:bg-[#e56a00] disabled:bg-neutral-300 disabled:text-neutral-600 text-white font-bold text-base flex items-center justify-center gap-2 transition-colors shadow-sm cursor-pointer disabled:cursor-not-allowed"
-                    >
-                      {isOutOfStock ? (
-                        'Out of Stock — Contact WhatsApp to Restock'
-                      ) : addedFeedback ? (
-                        <>
-                          <Check className="w-5 h-5" />
-                          Added to cart!
-                        </>
-                      ) : isPreOrder ? (
-                        'Pre-Order Now!'
-                      ) : (
-                        <>
-                          {product.discountPercent > 0
-                            ? `-${product.discountPercent}% now! Add to cart!`
-                            : 'Add to cart!'}
-                        </>
-                      )}
-                    </button>
+                    {/* Primary Action Row: Order Now + Add to Cart */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                      <button
+                        type="button"
+                        disabled={isOutOfStock}
+                        onClick={handleDirectOrderNow}
+                        className="w-full py-3.5 px-5 rounded-full bg-[#C94500] hover:bg-[#B43C00] disabled:bg-neutral-300 disabled:text-neutral-600 text-white font-extrabold text-sm sm:text-base flex items-center justify-center gap-2 transition-colors shadow-sm cursor-pointer disabled:cursor-not-allowed"
+                      >
+                        {isOutOfStock
+                          ? 'Out of Stock'
+                          : isPreOrder
+                          ? 'Pre-Order Now!'
+                          : 'Order Now (COD)'}
+                      </button>
+
+                      <button
+                        type="button"
+                        disabled={isOutOfStock}
+                        onClick={handleAdd}
+                        className="w-full py-3.5 px-5 rounded-full border-2 border-[#111111] bg-white hover:bg-[#111111] hover:text-white disabled:border-neutral-300 disabled:bg-neutral-100 disabled:text-neutral-500 text-[#111111] font-extrabold text-sm sm:text-base flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:cursor-not-allowed"
+                      >
+                        {isOutOfStock ? (
+                          'Unavailable'
+                        ) : addedFeedback ? (
+                          <>
+                            <Check className="w-5 h-5" />
+                            Added to cart!
+                          </>
+                        ) : (
+                          <>
+                            {product.discountPercent > 0
+                              ? `-${product.discountPercent}% · Add to cart`
+                              : 'Add to cart!'}
+                          </>
+                        )}
+                      </button>
+                    </div>
                   </>
                 );
               })()}
 
-              {/* Direct WhatsApp Order (Both Numbers) & Cash on Delivery */}
+              {/* Direct WhatsApp Order (All 3 Official Numbers) & Cash on Delivery */}
               <div className="p-3.5 rounded-xl border border-emerald-200 bg-emerald-50/70 space-y-2">
                 <p className="text-xs font-bold text-emerald-950">
                   Order on WhatsApp (Cash on Delivery Pakistan)
                 </p>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   <button
                     type="button"
                     onClick={() =>
@@ -747,7 +774,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                         'whatsapp_03367887262'
                       )
                     }
-                    className="px-4 py-3 rounded-xl bg-[#25D366] hover:bg-[#1EBE5D] text-white text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-colors shadow-xs cursor-pointer"
+                    className="px-3 py-3 rounded-xl bg-[#15803D] hover:bg-[#166534] text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors shadow-xs cursor-pointer"
                   >
                     <WhatsAppIcon className="w-4 h-4 shrink-0 text-white" />
                     <span className="font-mono-num">WA 1 · {primaryWaDisplay}</span>
@@ -762,10 +789,25 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                         'whatsapp_03214883442'
                       )
                     }
-                    className="px-4 py-3 rounded-xl bg-[#111111] hover:bg-neutral-800 text-white text-xs sm:text-sm font-bold flex items-center justify-center gap-2 transition-colors cursor-pointer"
+                    className="px-3 py-3 rounded-xl bg-[#111111] hover:bg-neutral-800 text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
                   >
                     <WhatsAppIcon className="w-4 h-4 shrink-0 text-[#25D366]" />
                     <span className="font-mono-num">WA 2 · {secondaryWaDisplay}</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleOpenWaModal(
+                        tertiaryWaRaw,
+                        tertiaryWaIntl,
+                        tertiaryWaDisplay,
+                        'whatsapp_03314425942'
+                      )
+                    }
+                    className="px-3 py-3 rounded-xl bg-[#0F766E] hover:bg-[#115E59] text-white text-xs font-bold flex items-center justify-center gap-1.5 transition-colors shadow-xs cursor-pointer"
+                  >
+                    <WhatsAppIcon className="w-4 h-4 shrink-0 text-white" />
+                    <span className="font-mono-num">WA 3 · {tertiaryWaDisplay}</span>
                   </button>
                 </div>
               </div>
@@ -899,8 +941,8 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                     </p>
                     <p>
                       <strong className="text-neutral-900">Return Guarantee:</strong> Covered by
-                      7-day free returns and 30-day price adjustment via WhatsApp ({primaryWaDisplay}
-                      ).
+                      7-day free returns and 30-day price adjustment via WhatsApp ({primaryWaDisplay},{' '}
+                      {secondaryWaDisplay}, {tertiaryWaDisplay}).
                     </p>
                   </div>
                 </div>
@@ -922,6 +964,11 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                   product={rel}
                   onSelect={onSelectRelated}
                   onAddToCart={(p) => onAddToCart(p, 1, p.colors?.[0] || 'Standard')}
+                  onOrderNow={(p) =>
+                    onOrderNow
+                      ? onOrderNow(p, 1, p.colors?.[0] || 'Standard')
+                      : onAddToCart(p, 1, p.colors?.[0] || 'Standard')
+                  }
                 />
               ))}
             </div>
@@ -944,14 +991,14 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
           type="button"
           onClick={() =>
             handleOpenWaModal(
-              storeConfig.primaryWhatsapp,
-              primaryWaIntl,
-              primaryWaDisplay,
-              'whatsapp_03367887262'
+              tertiaryWaRaw,
+              tertiaryWaIntl,
+              tertiaryWaDisplay,
+              'whatsapp_03314425942'
             )
           }
           aria-label="Order via WhatsApp"
-          className="h-11 px-3.5 rounded-full bg-[#25D366] hover:bg-[#1EBE5D] active:scale-95 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shrink-0 shadow-sm transition-all cursor-pointer"
+          className="h-11 px-3.5 rounded-full bg-[#15803D] hover:bg-[#166534] active:scale-95 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shrink-0 shadow-sm transition-all cursor-pointer"
         >
           <WhatsAppIcon className="w-4 h-4 shrink-0 text-white" />
           <span>WhatsApp</span>
@@ -960,21 +1007,10 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
         <button
           type="button"
           disabled={isOutOfStock}
-          onClick={handleAdd}
-          className="flex-1 h-11 px-3.5 rounded-full bg-[#FB7701] hover:bg-[#e56a00] disabled:bg-neutral-300 disabled:text-neutral-600 text-white font-extrabold text-xs sm:text-sm flex items-center justify-center gap-1.5 cursor-pointer shadow-sm"
+          onClick={handleDirectOrderNow}
+          className="flex-1 h-11 px-3.5 rounded-full bg-[#C94500] hover:bg-[#B43C00] disabled:bg-neutral-300 disabled:text-neutral-600 text-white font-extrabold text-xs sm:text-sm flex items-center justify-center gap-1.5 cursor-pointer shadow-sm"
         >
-          {isOutOfStock ? (
-            'Out of Stock'
-          ) : addedFeedback ? (
-            <>
-              <Check className="w-4 h-4" />
-              Added!
-            </>
-          ) : isPreOrder ? (
-            'Pre-Order!'
-          ) : (
-            'Order Now / Cart'
-          )}
+          {isOutOfStock ? 'Out of Stock' : isPreOrder ? 'Pre-Order!' : 'Order Now'}
         </button>
       </div>
 

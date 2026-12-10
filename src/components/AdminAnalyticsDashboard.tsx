@@ -11,6 +11,7 @@ import {
   Eye,
   FileJson,
   FileSpreadsheet,
+  Filter,
   Headphones,
   MapPin,
   Package,
@@ -88,6 +89,7 @@ export const AdminAnalyticsDashboard: React.FC<AdminAnalyticsDashboardProps> = (
 
   const [bioTab, setBioTab] = useState<BioDataTab>('orders');
   const [chartMetric, setChartMetric] = useState<ChartMetric>('revenue');
+  const [bioOrderStatusFilter, setBioOrderStatusFilter] = useState<string>('All');
   const [bioSearch, setBioSearch] = useState('');
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
 
@@ -221,6 +223,7 @@ export const AdminAnalyticsDashboard: React.FC<AdminAnalyticsDashboardProps> = (
       checkout_cod: 0,
       whatsapp_03367887262: 0,
       whatsapp_03214883442: 0,
+      whatsapp_03314425942: 0,
     };
 
     for (const ord of scopedOrders) {
@@ -325,21 +328,50 @@ export const AdminAnalyticsDashboard: React.FC<AdminAnalyticsDashboardProps> = (
   ];
   const maxFunnel = Math.max(1, ...funnelBars.map((b) => b.value));
 
-  // Filter Bio-Data Explorer rows by search query
+  // Filter Bio-Data Explorer rows by search query & order status
   const searchLower = bioSearch.trim().toLowerCase();
 
+  const bioOrderStatusCounts = useMemo(() => {
+    const counts = {
+      All: scopedOrders.length,
+      Pending: 0,
+      Confirmed: 0,
+      Dispatched: 0,
+      Delivered: 0,
+      Cancelled: 0,
+    };
+    for (const o of scopedOrders) {
+      if (o.status === 'Pending') counts.Pending += 1;
+      else if (o.status === 'Confirmed') counts.Confirmed += 1;
+      else if (o.status === 'Dispatched' || String(o.status) === 'Shipped') counts.Dispatched += 1;
+      else if (o.status === 'Delivered') counts.Delivered += 1;
+      else if (o.status === 'Cancelled') counts.Cancelled += 1;
+    }
+    return counts;
+  }, [scopedOrders]);
+
   const filteredOrders = useMemo(() => {
-    if (!searchLower) return scopedOrders;
-    return scopedOrders.filter(
-      (o) =>
+    return scopedOrders.filter((o) => {
+      const matchStatus =
+        bioOrderStatusFilter === 'All' ||
+        o.status === bioOrderStatusFilter ||
+        (bioOrderStatusFilter === 'Dispatched' && String(o.status) === 'Shipped');
+      if (!matchStatus) return false;
+      if (!searchLower) return true;
+      return (
         o.orderCode.toLowerCase().includes(searchLower) ||
         o.customerName.toLowerCase().includes(searchLower) ||
         o.phone.toLowerCase().includes(searchLower) ||
         o.city.toLowerCase().includes(searchLower) ||
         o.address.toLowerCase().includes(searchLower) ||
-        o.items.some((i) => i.title.toLowerCase().includes(searchLower))
-    );
-  }, [scopedOrders, searchLower]);
+        o.items.some(
+          (i) =>
+            i.title.toLowerCase().includes(searchLower) ||
+            i.productId.toLowerCase().includes(searchLower)
+        )
+      );
+    });
+  }, [scopedOrders, bioOrderStatusFilter, searchLower]);
 
   const filteredCustomers = useMemo(() => {
     if (!searchLower) return customers;
@@ -846,7 +878,7 @@ export const AdminAnalyticsDashboard: React.FC<AdminAnalyticsDashboardProps> = (
             <h3 className="text-xs font-bold uppercase tracking-wider text-neutral-600">
               Order Channels
             </h3>
-            <div className="grid grid-cols-3 gap-2 text-center">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
               <div className="p-2.5 rounded-lg bg-neutral-50 border border-neutral-200">
                 <p className="font-mono-num text-base font-extrabold text-neutral-900">
                   {kpis.channelStats.checkout_cod}
@@ -864,6 +896,12 @@ export const AdminAnalyticsDashboard: React.FC<AdminAnalyticsDashboardProps> = (
                   {kpis.channelStats.whatsapp_03214883442}
                 </p>
                 <p className="text-[11px] text-neutral-600">WA 2</p>
+              </div>
+              <div className="p-2.5 rounded-lg bg-neutral-50 border border-neutral-200">
+                <p className="font-mono-num text-base font-extrabold text-emerald-800">
+                  {kpis.channelStats.whatsapp_03314425942}
+                </p>
+                <p className="text-[11px] text-neutral-600">WA 3</p>
               </div>
             </div>
           </div>
@@ -1038,26 +1076,54 @@ export const AdminAnalyticsDashboard: React.FC<AdminAnalyticsDashboardProps> = (
             </button>
           </div>
 
-          <div className="relative w-full md:w-72">
-            <Search className="w-4 h-4 text-neutral-400 absolute left-3 top-2.5" />
-            <input
-              type="text"
-              value={bioSearch}
-              onChange={(e) => setBioSearch(e.target.value)}
-              placeholder="Search name, phone, city, order #..."
-              aria-label="Filter date bio-data"
-              className="w-full h-9 pl-9 pr-8 rounded-lg border border-neutral-300 text-xs focus:outline-none focus:border-[#FB7701]"
-            />
-            {bioSearch && (
-              <button
-                type="button"
-                onClick={() => setBioSearch('')}
-                aria-label="Clear filter"
-                className="absolute right-2.5 top-2 text-neutral-400 hover:text-neutral-800 cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
+          <div className="flex flex-wrap items-center gap-2 w-full md:w-auto">
+            {bioTab === 'orders' && (
+              <div className="flex items-center gap-1.5">
+                <label
+                  htmlFor="dashboard-order-status-filter"
+                  className="text-xs font-bold text-neutral-700 inline-flex items-center gap-1"
+                >
+                  <Filter className="w-3.5 h-3.5 text-[#FB7701]" />
+                  Status:
+                </label>
+                <select
+                  id="dashboard-order-status-filter"
+                  aria-label="Filter orders by status"
+                  value={bioOrderStatusFilter}
+                  onChange={(e) => setBioOrderStatusFilter(e.target.value)}
+                  className="h-9 px-3 rounded-lg border border-neutral-300 bg-white text-xs font-semibold text-neutral-900 focus:outline-none focus:border-[#FB7701] cursor-pointer"
+                >
+                  <option value="All">All ({bioOrderStatusCounts.All})</option>
+                  <option value="Pending">Pending ({bioOrderStatusCounts.Pending})</option>
+                  <option value="Confirmed">Confirmed ({bioOrderStatusCounts.Confirmed})</option>
+                  <option value="Dispatched">Shipped ({bioOrderStatusCounts.Dispatched})</option>
+                  <option value="Delivered">Delivered ({bioOrderStatusCounts.Delivered})</option>
+                  <option value="Cancelled">Cancelled ({bioOrderStatusCounts.Cancelled})</option>
+                </select>
+              </div>
             )}
+
+            <div className="relative w-full sm:w-64 md:w-72">
+              <Search className="w-4 h-4 text-neutral-400 absolute left-3 top-2.5" />
+              <input
+                type="text"
+                value={bioSearch}
+                onChange={(e) => setBioSearch(e.target.value)}
+                placeholder="Search name, phone, city, order #..."
+                aria-label="Filter date bio-data"
+                className="w-full h-9 pl-9 pr-8 rounded-lg border border-neutral-300 text-xs focus:outline-none focus:border-[#FB7701]"
+              />
+              {bioSearch && (
+                <button
+                  type="button"
+                  onClick={() => setBioSearch('')}
+                  aria-label="Clear filter"
+                  className="absolute right-2.5 top-2 text-neutral-400 hover:text-neutral-800 cursor-pointer"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+            </div>
           </div>
         </div>
 
@@ -1155,7 +1221,8 @@ export const AdminAnalyticsDashboard: React.FC<AdminAnalyticsDashboardProps> = (
                             {formatPkr(ord.totalPkr)}
                           </p>
                           <p className="text-[11px] text-neutral-500">
-                            {ord.status} · {ord.channel === 'checkout_cod' ? 'Cart COD' : 'WhatsApp'}
+                            {ord.status === 'Dispatched' ? 'Shipped' : ord.status} ·{' '}
+                            {ord.channel === 'checkout_cod' ? 'Cart COD' : 'WhatsApp'}
                           </p>
                         </div>
 

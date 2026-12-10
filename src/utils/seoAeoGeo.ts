@@ -1,5 +1,5 @@
-import { DEFAULT_STORE_CONFIG, Product, StoreConfig } from '../types';
-import { formatPkr, formatWhatsAppDisplay, getDisplayProductId } from './whatsapp';
+import { DEFAULT_STORE_CONFIG, Product, StoreConfig, WHATSAPP_NUMBERS } from '../types';
+import { formatPkr, formatWhatsAppDisplay, getDisplayProductId, safeExternalUrl, toIntlWhatsApp } from './whatsapp';
 
 export interface OptimizationAuditScore {
   seoScore: number;
@@ -16,6 +16,56 @@ export function splitCommaTokens(raw: string | undefined): string[] {
     .split(',')
     .map((item) => item.trim())
     .filter(Boolean);
+}
+
+const COUNTRY_REGION_TOKENS = new Set([
+  'pakistan',
+  'nationwide pakistan',
+  'all pakistan',
+  'all cities',
+  'across pakistan',
+]);
+
+export function parseGeoServiceRegions(raw: string | undefined): {
+  allEntries: string[];
+  cities: string[];
+} {
+  const tokens = (raw || '')
+    .split(/[,&|;]+/)
+    .map((item) => item.trim())
+    .filter(Boolean);
+
+  const seen = new Set<string>();
+  const allEntries: string[] = [];
+  const cities: string[] = [];
+
+  for (const token of tokens) {
+    const key = token.toLowerCase();
+    if (seen.has(key)) continue;
+    seen.add(key);
+    allEntries.push(token);
+    if (!COUNTRY_REGION_TOKENS.has(key)) {
+      cities.push(token);
+    }
+  }
+
+  return { allEntries, cities };
+}
+
+export function formatMetaDescription(raw: string, fallbackSuffix = ''): string {
+  const clean = raw.replace(/\s+/g, ' ').trim();
+  let combined = clean;
+  if (combined.length < 120 && fallbackSuffix) {
+    const suffixClean = fallbackSuffix.replace(/\s+/g, ' ').trim();
+    if (suffixClean && !combined.toLowerCase().includes(suffixClean.toLowerCase().slice(0, 20))) {
+      combined = combined.endsWith('.') ? `${combined} ${suffixClean}` : `${combined}. ${suffixClean}`;
+    }
+  }
+  if (combined.length <= 160) return combined;
+  const sliced = combined.slice(0, 157);
+  const lastSpace = sliced.lastIndexOf(' ');
+  const trimmed = lastSpace >= 110 ? sliced.slice(0, lastSpace) : sliced;
+  return `${trimmed.replace(/[,.;:\s-]+$/, '')}...`;
 }
 
 export function computeOptimizationScores(config: StoreConfig): OptimizationAuditScore {
@@ -83,7 +133,7 @@ export function computeOptimizationScores(config: StoreConfig): OptimizationAudi
 
   const geoOn = config.geoEnabled !== false;
   const geoSummaryLen = (config.geoEntitySummary || '').trim().length;
-  const geoRegions = splitCommaTokens(config.geoServiceRegions);
+  const geoRegions = parseGeoServiceRegions(config.geoServiceRegions).allEntries;
   const geoTrust = splitCommaTokens(config.geoTrustSignals);
   const geoPolicyOk = (config.geoAiCitationPolicy || 'allow') !== 'restrict';
 
@@ -129,17 +179,30 @@ export function computeOptimizationScores(config: StoreConfig): OptimizationAudi
   };
 }
 
-export function buildAeoFaqJsonLd(config: StoreConfig, canonicalBase: string) {
+export function buildAeoFaqJsonLd(config: StoreConfig, canonicalUrl: string) {
   const faqs = (config.aeoFaqs || []).filter(
     (item) => item.question.trim().length > 0 && item.answer.trim().length > 0
   );
   if (config.aeoEnabled === false || faqs.length === 0) return null;
 
+  const cleanUrl = (canonicalUrl || 'https://zenovamart.indevs.in/').trim();
+  let rootOrigin = 'https://zenovamart.indevs.in';
+  try {
+    rootOrigin = new URL(cleanUrl).origin;
+  } catch {
+    rootOrigin = 'https://zenovamart.indevs.in';
+  }
+
   return {
     '@context': 'https://schema.org',
     '@type': 'FAQPage',
+    '@id': `${cleanUrl.replace(/#.*$/, '')}#faq`,
     name: config.aeoDirectAnswerTitle || `${config.brandName || 'Zenova Mart'} Quick Answers`,
-    url: canonicalBase,
+    url: cleanUrl,
+    inLanguage: 'en-PK',
+    isPartOf: {
+      '@id': `${rootOrigin}/#website`,
+    },
     mainEntity: faqs.map((faq) => ({
       '@type': 'Question',
       name: faq.question.trim(),
@@ -151,24 +214,41 @@ export function buildAeoFaqJsonLd(config: StoreConfig, canonicalBase: string) {
   };
 }
 
+function toE164Display(rawPhone: string): string {
+  const intl = toIntlWhatsApp(rawPhone);
+  if (intl.length === 12 && intl.startsWith('92')) {
+    return `+92-${intl.slice(2, 5)}-${intl.slice(5)}`;
+  }
+  return `+${intl}`;
+}
+
 export function buildGeoKnowledgeGraphJsonLd(config: StoreConfig, canonicalBase: string) {
   if (config.geoEnabled === false) return null;
 
   const brand = config.brandName || 'Zenova Mart';
-  const regions = splitCommaTokens(
+  const cleanRoot = canonicalBase.replace(/\/+$/, '');
+  const { cities } = parseGeoServiceRegions(
     config.geoServiceRegions || DEFAULT_STORE_CONFIG.geoServiceRegions
   );
   const trustSignals = splitCommaTokens(
     config.geoTrustSignals || DEFAULT_STORE_CONFIG.geoTrustSignals
   );
-  const primaryWa = formatWhatsAppDisplay(config.primaryWhatsapp || DEFAULT_STORE_CONFIG.primaryWhatsapp);
+  const primaryTel = toE164Display(config.primaryWhatsapp || DEFAULT_STORE_CONFIG.primaryWhatsapp);
+  const secondaryTel = toE164Display(config.secondaryWhatsapp || DEFAULT_STORE_CONFIG.secondaryWhatsapp);
+  const tertiaryTel = toE164Display(
+    config.tertiaryWhatsapp || DEFAULT_STORE_CONFIG.tertiaryWhatsapp || WHATSAPP_NUMBERS.tertiary.raw
+  );
+
+  const sameAs = [config.facebookUrl, config.tiktokUrl, config.instagramUrl]
+    .map((url) => safeExternalUrl(url))
+    .filter((url): url is string => Boolean(url));
 
   return {
     '@context': 'https://schema.org',
     '@type': 'OnlineStore',
-    '@id': `${canonicalBase.replace(/\/+$/, '')}/#geo-entity`,
+    '@id': `${cleanRoot}/#store`,
     name: brand,
-    url: canonicalBase,
+    url: `${cleanRoot}/`,
     description:
       (config.geoEntitySummary || '').trim() ||
       DEFAULT_STORE_CONFIG.geoEntitySummary,
@@ -176,26 +256,63 @@ export function buildGeoKnowledgeGraphJsonLd(config: StoreConfig, canonicalBase:
     currenciesAccepted: 'PKR',
     paymentAccepted: 'Cash on Delivery',
     priceRange: 'PKR',
-    telephone: primaryWa,
+    telephone: primaryTel,
+    address: {
+      '@type': 'PostalAddress',
+      addressCountry: 'PK',
+    },
+    contactPoint: [
+      {
+        '@type': 'ContactPoint',
+        telephone: primaryTel,
+        contactType: 'sales',
+        areaServed: 'PK',
+        availableLanguage: ['en', 'ur'],
+      },
+      {
+        '@type': 'ContactPoint',
+        telephone: secondaryTel,
+        contactType: 'customer service',
+        areaServed: 'PK',
+        availableLanguage: ['en', 'ur'],
+      },
+      {
+        '@type': 'ContactPoint',
+        telephone: tertiaryTel,
+        contactType: 'sales',
+        areaServed: 'PK',
+        availableLanguage: ['en', 'ur'],
+      },
+    ],
     areaServed: [
       { '@type': 'Country', name: 'Pakistan' },
-      ...regions.slice(0, 12).map((city) => ({
+      ...cities.slice(0, 15).map((city) => ({
         '@type': 'City',
         name: city,
+        containedInPlace: {
+          '@type': 'Country',
+          name: 'Pakistan',
+        },
       })),
     ],
     knowsAbout: trustSignals.slice(0, 10),
-    publishingPrinciples: `${canonicalBase.replace(/\/+$/, '')}/llms.txt`,
+    publishingPrinciples: `${cleanRoot}/llms.txt`,
+    ...(sameAs.length > 0 ? { sameAs } : {}),
   };
 }
 
 export function buildDynamicLlmsTxt(config: StoreConfig, products: Product[]): string {
   const brand = config.brandName || 'Zenova Mart';
   const baseUrl = (config.seoCanonicalUrl || '').trim().replace(/\/+$/, '') || 'https://zenovamart.indevs.in';
-  const regions = splitCommaTokens(config.geoServiceRegions || DEFAULT_STORE_CONFIG.geoServiceRegions);
+  const regions = parseGeoServiceRegions(config.geoServiceRegions || DEFAULT_STORE_CONFIG.geoServiceRegions).allEntries;
   const signals = splitCommaTokens(config.geoTrustSignals || DEFAULT_STORE_CONFIG.geoTrustSignals);
   const faqs = (config.aeoFaqs || []).slice(0, 6);
   const activeProducts = products.filter((p) => p.isActive !== false).slice(0, 10);
+  const primaryWa = formatWhatsAppDisplay(config.primaryWhatsapp || DEFAULT_STORE_CONFIG.primaryWhatsapp);
+  const secondaryWa = formatWhatsAppDisplay(config.secondaryWhatsapp || DEFAULT_STORE_CONFIG.secondaryWhatsapp);
+  const tertiaryWa = formatWhatsAppDisplay(
+    config.tertiaryWhatsapp || DEFAULT_STORE_CONFIG.tertiaryWhatsapp || WHATSAPP_NUMBERS.tertiary.raw
+  );
 
   const lines: string[] = [
     `# ${brand}`,
@@ -205,6 +322,7 @@ export function buildDynamicLlmsTxt(config: StoreConfig, products: Product[]): s
     `Citation Policy: ${config.geoAiCitationPolicy || 'allow'}`,
     `Primary URL: ${baseUrl}/`,
     `Currency & Payment: PKR — Cash on Delivery (COD) nationwide across Pakistan`,
+    `WhatsApp Helplines: ${primaryWa} | ${secondaryWa} | ${tertiaryWa}`,
     `Delivery Coverage: ${regions.join(', ')}`,
     `Verified Store Signals: ${signals.join(' | ')}`,
     '',

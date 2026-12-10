@@ -17,6 +17,7 @@ import {
   DEFAULT_STORE_CONFIG,
   OrderChannel,
   StoreConfig,
+  WHATSAPP_NUMBERS,
 } from '../types';
 import {
   buildWhatsAppCartOrderUrl,
@@ -60,6 +61,9 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
   const primaryWaIntl = toIntlWhatsApp(storeConfig.primaryWhatsapp);
   const secondaryWaDisplay = formatWhatsAppDisplay(storeConfig.secondaryWhatsapp);
   const secondaryWaIntl = toIntlWhatsApp(storeConfig.secondaryWhatsapp);
+  const tertiaryWaRaw = storeConfig.tertiaryWhatsapp || WHATSAPP_NUMBERS.tertiary.raw;
+  const tertiaryWaDisplay = formatWhatsAppDisplay(tertiaryWaRaw);
+  const tertiaryWaIntl = toIntlWhatsApp(tertiaryWaRaw);
   const [customerName, setCustomerName] = useState('');
   const [phone, setPhone] = useState('');
   const [city, setCity] = useState('Lahore');
@@ -369,7 +373,7 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
                 <p className="text-xs font-bold text-emerald-950">
                   Send Your Order Receipt on WhatsApp for Priority Dispatch
                 </p>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                   <a
                     href={buildWhatsAppCartOrderUrl(
                       primaryWaIntl,
@@ -381,7 +385,7 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
                     )}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="px-3 py-2.5 rounded-lg bg-[#25D366] hover:bg-[#1EBE5D] text-white text-xs font-bold flex items-center justify-center gap-1.5"
+                    className="px-3 py-2.5 rounded-lg bg-[#15803D] hover:bg-[#166534] text-white text-xs font-bold flex items-center justify-center gap-1.5"
                   >
                     <WhatsAppIcon className="w-4 h-4" />
                     <span className="font-mono-num">{primaryWaDisplay}</span>
@@ -401,6 +405,22 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
                   >
                     <WhatsAppIcon className="w-4 h-4 text-[#25D366]" />
                     <span className="font-mono-num">{secondaryWaDisplay}</span>
+                  </a>
+                  <a
+                    href={buildWhatsAppCartOrderUrl(
+                      tertiaryWaIntl,
+                      confirmedOrder.items,
+                      confirmedOrder.subtotalPkr,
+                      confirmedOrder,
+                      confirmedOrder.deliveryFeePkr,
+                      Boolean(storeConfig.freeShippingEnabled)
+                    )}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-3 py-2.5 rounded-lg bg-[#0F766E] hover:bg-[#115E59] text-white text-xs font-bold flex items-center justify-center gap-1.5"
+                  >
+                    <WhatsAppIcon className="w-4 h-4" />
+                    <span className="font-mono-num">{tertiaryWaDisplay}</span>
                   </a>
                 </div>
               </div>
@@ -423,14 +443,14 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
               <p className="text-xs text-neutral-500">
                 Browse Zenova Mart deals and pay Cash on Delivery nationwide.
               </p>
-              <div className="pt-4 border-t border-neutral-200 max-w-xs mx-auto space-y-2">
+              <div className="pt-4 border-t border-neutral-200 max-w-sm mx-auto space-y-2">
                 <p className="text-xs font-semibold text-neutral-700">Need help ordering? Message us:</p>
-                <div className="flex justify-center gap-2">
+                <div className="flex flex-wrap justify-center gap-2">
                   <a
                     href={buildWhatsAppCartOrderUrl(primaryWaIntl, [], 0)}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="px-3 py-2 rounded-lg bg-emerald-600 text-white text-xs font-semibold font-mono-num"
+                    className="px-3 py-2 rounded-lg bg-emerald-700 text-white text-xs font-semibold font-mono-num"
                   >
                     {primaryWaDisplay}
                   </a>
@@ -441,6 +461,14 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
                     className="px-3 py-2 rounded-lg bg-neutral-900 text-white text-xs font-semibold font-mono-num"
                   >
                     {secondaryWaDisplay}
+                  </a>
+                  <a
+                    href={buildWhatsAppCartOrderUrl(tertiaryWaIntl, [], 0)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="px-3 py-2 rounded-lg bg-teal-700 text-white text-xs font-semibold font-mono-num"
+                  >
+                    {tertiaryWaDisplay}
                   </a>
                 </div>
               </div>
@@ -688,16 +716,16 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
                   <p className="text-xs font-bold text-emerald-950">
                     Or Confirm &amp; Send Order on WhatsApp (Includes Photo, Name &amp; Address)
                   </p>
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
                     <button
                       type="button"
                       disabled={submitting}
                       onClick={() =>
                         void submitCartOrder('whatsapp_03367887262', primaryWaIntl)
                       }
-                      className="px-3 py-2.5 rounded-xl bg-[#25D366] hover:bg-[#1EBE5D] disabled:opacity-60 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
+                      className="px-2.5 py-2.5 rounded-xl bg-[#15803D] hover:bg-[#166534] disabled:opacity-60 text-white text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
                     >
-                      <WhatsAppIcon className="w-4 h-4 text-white shrink-0" />
+                      <WhatsAppIcon className="w-3.5 h-3.5 text-white shrink-0" />
                       <span className="font-mono-num">WA 1 · {primaryWaDisplay}</span>
                     </button>
                     <button
@@ -706,10 +734,21 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
                       onClick={() =>
                         void submitCartOrder('whatsapp_03214883442', secondaryWaIntl)
                       }
-                      className="px-3 py-2.5 rounded-xl bg-[#111111] hover:bg-neutral-800 disabled:opacity-60 text-white text-xs font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                      className="px-2.5 py-2.5 rounded-xl bg-[#111111] hover:bg-neutral-800 disabled:opacity-60 text-white text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer"
                     >
-                      <WhatsAppIcon className="w-4 h-4 text-[#25D366] shrink-0" />
+                      <WhatsAppIcon className="w-3.5 h-3.5 text-[#25D366] shrink-0" />
                       <span className="font-mono-num">WA 2 · {secondaryWaDisplay}</span>
+                    </button>
+                    <button
+                      type="button"
+                      disabled={submitting}
+                      onClick={() =>
+                        void submitCartOrder('whatsapp_03314425942', tertiaryWaIntl)
+                      }
+                      className="px-2.5 py-2.5 rounded-xl bg-[#0F766E] hover:bg-[#115E59] disabled:opacity-60 text-white text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
+                    >
+                      <WhatsAppIcon className="w-3.5 h-3.5 text-white shrink-0" />
+                      <span className="font-mono-num">WA 3 · {tertiaryWaDisplay}</span>
                     </button>
                   </div>
                 </div>

@@ -81,6 +81,39 @@ function normalizeAssetUrl(url: string | undefined): string {
   return url;
 }
 
+async function ensureAdminWriteAccess() {
+  const authWithReady = auth as typeof auth & { authStateReady?: () => Promise<void> };
+  if (typeof authWithReady.authStateReady === 'function') {
+    await authWithReady.authStateReady();
+  }
+  const user = auth.currentUser;
+  if (!user) {
+    throw new Error(
+      'Permission denied: your admin session is not active. Please sign in with an authorized Google account and try again.'
+    );
+  }
+  try {
+    await user.getIdToken(true);
+  } catch {
+    // proceed with current token if offline token refresh is transient
+  }
+  const emailLower = (user.email || '').trim().toLowerCase();
+  if (emailLower && emailLower !== ADMIN_EMAIL.toLowerCase()) {
+    try {
+      const adminSnap = await getDoc(doc(db, 'admins', user.uid));
+      if (!adminSnap.exists()) {
+        const invite = await findActiveInviteForEmail(emailLower);
+        if (invite && invite.status === 'Active') {
+          await claimInvitedAdminAccess(invite);
+        }
+      }
+    } catch {
+      // let Firestore rules enforce final authorization cleanly
+    }
+  }
+  return user;
+}
+
 export function subscribeProducts(
   onData: (products: Product[]) => void,
   onError?: (err: Error) => void
@@ -143,8 +176,7 @@ export function subscribeCategories(
 export async function createProduct(
   input: Omit<Product, 'id' | 'createdAt' | 'updatedAt' | 'createdBy' | 'imageLocked'>
 ): Promise<string> {
-  const user = auth.currentUser;
-  if (!user) throw new Error('Authentication required');
+  const user = await ensureAdminWriteAccess();
 
   const cleanTitle = input.title.trim().slice(0, 180);
   const cleanDesc = input.description.trim().slice(0, 2000);
@@ -254,8 +286,7 @@ export async function updateProductDetails(
     isActive: boolean;
   }
 ): Promise<void> {
-  const user = auth.currentUser;
-  if (!user) throw new Error('Admin login required');
+  const user = await ensureAdminWriteAccess();
 
   const path = `products/${product.id}`;
   const cleanTitle = updates.title.trim().slice(0, 180);
@@ -431,6 +462,7 @@ export async function updateProductVisibility(
 }
 
 export async function removeProduct(productId: string): Promise<void> {
+  await ensureAdminWriteAccess();
   const path = `products/${productId}`;
   try {
     await deleteDoc(doc(db, 'products', productId));
@@ -568,8 +600,7 @@ export async function createCategoryRecord(input: {
   subcategories: SubCategoryItem[];
   sortOrder?: number;
 }): Promise<string> {
-  const user = auth.currentUser;
-  if (!user) throw new Error('Admin login required');
+  const user = await ensureAdminWriteAccess();
 
   const safeId = slugifyId('cat', input.name) + '-' + Date.now().toString(36);
   const cleanName = input.name.trim().slice(0, 80);
@@ -694,8 +725,7 @@ export async function updateCategoryDetails(
   },
   fallbackIndex = 0
 ): Promise<void> {
-  const user = auth.currentUser;
-  if (!user) throw new Error('Admin login required');
+  const user = await ensureAdminWriteAccess();
 
   const catId = category.id || slugifyId('cat', category.name);
   const path = `categories/${catId}`;
@@ -746,6 +776,7 @@ export async function updateCategoryDetails(
 }
 
 export async function removeCategoryRecord(categoryId: string): Promise<void> {
+  await ensureAdminWriteAccess();
   const path = `categories/${categoryId}`;
   try {
     await deleteDoc(doc(db, 'categories', categoryId));
@@ -1256,8 +1287,7 @@ export function subscribeStoreConfig(
 }
 
 export async function saveStoreConfig(input: StoreConfig): Promise<void> {
-  const user = auth.currentUser;
-  if (!user) throw new Error('Admin login required');
+  const user = await ensureAdminWriteAccess();
 
   const clampStr = (val: string | undefined, fallback: string, min: number, max: number) => {
     const clean = (val || '').trim().slice(0, max);
@@ -1380,6 +1410,12 @@ export async function saveStoreConfig(input: StoreConfig): Promise<void> {
       7,
       20
     ),
+    tertiaryWhatsapp: clampStr(
+      input.tertiaryWhatsapp,
+      DEFAULT_STORE_CONFIG.tertiaryWhatsapp || '03314425942',
+      7,
+      20
+    ),
     facebookUrl,
     tiktokUrl,
     instagramUrl,
@@ -1419,12 +1455,14 @@ export async function saveStoreConfig(input: StoreConfig): Promise<void> {
 
   try {
     await setDoc(doc(db, 'store_config', 'main'), payload);
+    writeCachedStoreConfig(normalizeStoreConfig(payload as unknown as Partial<StoreConfig>));
   } catch (error) {
     const msg = error instanceof Error ? error.message.toLowerCase() : String(error || '').toLowerCase();
     if (msg.includes('permission-denied') || msg.includes('insufficient permissions')) {
       try {
         await user.getIdToken(true);
         await setDoc(doc(db, 'store_config', 'main'), payload);
+        writeCachedStoreConfig(normalizeStoreConfig(payload as unknown as Partial<StoreConfig>));
         return;
       } catch (retryError) {
         handleFirestoreError(retryError, OperationType.WRITE, 'store_config/main');

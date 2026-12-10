@@ -7,6 +7,7 @@ interface ProductCardProps {
   product: Product;
   onSelect: (product: Product) => void;
   onAddToCart: (product: Product) => void;
+  onOrderNow?: (product: Product) => void;
   priority?: boolean;
 }
 
@@ -14,6 +15,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
   product,
   onSelect,
   onAddToCart,
+  onOrderNow,
   priority = false,
 }) => {
   const [imgFailed, setImgFailed] = useState(false);
@@ -146,7 +148,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
           </div>
         </div>
 
-        <div className="space-y-0.5">
+        <div className="space-y-1.5">
           {product.badgeText && (
             <p className="text-[11px] font-semibold text-[#0E7490] truncate">
               {product.badgeText}
@@ -170,6 +172,25 @@ export const ProductCard: React.FC<ProductCardProps> = ({
             </svg>
             <span className="font-mono-num">{product.reviewCount.toLocaleString()}</span>
           </div>
+
+          <button
+            type="button"
+            disabled={isOutOfStock}
+            onClick={(e) => {
+              e.stopPropagation();
+              if (!isOutOfStock) {
+                if (onOrderNow) onOrderNow(product);
+                else onAddToCart(product);
+              }
+            }}
+            className={`w-full min-h-[38px] px-3 py-1.5 rounded-full text-xs font-extrabold transition-colors flex items-center justify-center gap-1 ${
+              isOutOfStock
+                ? 'bg-neutral-200 text-neutral-500 cursor-not-allowed'
+                : 'bg-[#C94500] hover:bg-[#B43C00] active:scale-[0.98] text-white cursor-pointer shadow-2xs'
+            }`}
+          >
+            {isOutOfStock ? 'Out of Stock' : isPreOrder ? 'Pre-Order Now' : 'Order Now'}
+          </button>
         </div>
       </div>
     </article>

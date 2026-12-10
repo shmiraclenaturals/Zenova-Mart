@@ -12,7 +12,7 @@ import {
   Truck,
 } from 'lucide-react';
 import { DEFAULT_STORE_CONFIG, StoreConfig } from '../types';
-import { splitCommaTokens } from '../utils/seoAeoGeo';
+import { parseGeoServiceRegions, splitCommaTokens } from '../utils/seoAeoGeo';
 
 interface StoreDiscoveryHubProps {
   storeConfig: StoreConfig;
@@ -45,9 +45,9 @@ export const StoreDiscoveryHub: React.FC<StoreDiscoveryHubProps> = ({
     storeConfig.aeoFaqs && storeConfig.aeoFaqs.length > 0
       ? storeConfig.aeoFaqs
       : DEFAULT_STORE_CONFIG.aeoFaqs || [];
-  const regions = splitCommaTokens(
+  const regions = parseGeoServiceRegions(
     storeConfig.geoServiceRegions || DEFAULT_STORE_CONFIG.geoServiceRegions
-  );
+  ).allEntries;
   const trustSignals = splitCommaTokens(
     storeConfig.geoTrustSignals || DEFAULT_STORE_CONFIG.geoTrustSignals
   );

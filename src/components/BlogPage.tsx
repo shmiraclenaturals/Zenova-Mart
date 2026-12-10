@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   ArrowLeft,
   ArrowRight,
@@ -19,6 +19,7 @@ interface BlogPageProps {
   onBackToStore: () => void;
   onShopCategory: (categoryName: string) => void;
   onOpenContact: () => void;
+  onActivePostChange?: (post: { slug: string; title: string; excerpt: string } | null) => void;
 }
 
 export const BlogPage: React.FC<BlogPageProps> = ({
@@ -27,12 +28,17 @@ export const BlogPage: React.FC<BlogPageProps> = ({
   onBackToStore,
   onShopCategory,
   onOpenContact,
+  onActivePostChange,
 }) => {
   const brand = (storeConfig.brandName || 'Zenova Mart').trim();
   const [selectedCategory, setSelectedCategory] = useState<'All' | BlogCategory>('All');
   const [query, setQuery] = useState('');
   const [activePostSlug, setActivePostSlug] = useState<string>(initialPostSlug);
   const [copiedSlug, setCopiedSlug] = useState(false);
+
+  useEffect(() => {
+    setActivePostSlug(initialPostSlug);
+  }, [initialPostSlug]);
 
   const filteredPosts = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -51,6 +57,14 @@ export const BlogPage: React.FC<BlogPageProps> = ({
     () => BLOG_POSTS.find((p) => p.slug === activePostSlug),
     [activePostSlug]
   );
+
+  useEffect(() => {
+    onActivePostChange?.(
+      activePost
+        ? { slug: activePost.slug, title: activePost.title, excerpt: activePost.excerpt }
+        : null
+    );
+  }, [activePost, onActivePostChange]);
 
   const openArticle = (slug: string) => {
     setActivePostSlug(slug);

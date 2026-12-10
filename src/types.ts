@@ -11,6 +11,12 @@ export const WHATSAPP_NUMBERS = {
     intl: '923214883442',
     label: 'Secondary Order & Complaints',
   },
+  tertiary: {
+    display: '0331-4425942',
+    raw: '03314425942',
+    intl: '923314425942',
+    label: 'Express WhatsApp Order Desk',
+  },
 } as const;
 
 export const ADMIN_EMAIL = 'alijang6629@gmail.com';
@@ -102,7 +108,11 @@ export interface CartItem {
 
 export type OrderStatus = 'Pending' | 'Confirmed' | 'Dispatched' | 'Delivered' | 'Cancelled';
 
-export type OrderChannel = 'checkout_cod' | 'whatsapp_03367887262' | 'whatsapp_03214883442';
+export type OrderChannel =
+  | 'checkout_cod'
+  | 'whatsapp_03367887262'
+  | 'whatsapp_03214883442'
+  | 'whatsapp_03314425942';
 
 export interface OrderItemPayload {
   productId: string;
@@ -228,6 +238,7 @@ export interface StoreConfig {
   announcementBar: string;
   primaryWhatsapp: string;
   secondaryWhatsapp: string;
+  tertiaryWhatsapp?: string;
   facebookUrl?: string;
   tiktokUrl?: string;
   instagramUrl?: string;
@@ -286,6 +297,7 @@ export const DEFAULT_STORE_CONFIG: StoreConfig = {
   announcementBar: '',
   primaryWhatsapp: WHATSAPP_NUMBERS.primary.raw,
   secondaryWhatsapp: WHATSAPP_NUMBERS.secondary.raw,
+  tertiaryWhatsapp: WHATSAPP_NUMBERS.tertiary.raw,
   facebookUrl: '',
   tiktokUrl: '',
   instagramUrl: '',
@@ -326,7 +338,7 @@ export const DEFAULT_STORE_CONFIG: StoreConfig = {
     {
       question: 'How does the 7-day return and 30-day price adjustment policy work?',
       answer:
-        'If an item arrives damaged, defective, or different from its listing photos, customers can request a free return or replacement within 7 days via WhatsApp (+92 336 7887262) or the Support Center.',
+        'If an item arrives damaged, defective, or different from its listing photos, customers can request a free return or replacement within 7 days via WhatsApp (0336-7887262, 0321-4883442, or 0331-4425942) or the Support Center.',
     },
     {
       question: 'How can I confirm or track my Cash on Delivery order?',
@@ -338,7 +350,7 @@ export const DEFAULT_STORE_CONFIG: StoreConfig = {
   geoEntitySummary:
     'Zenova Mart Pakistan (zenovamart.indevs.in) is a direct-to-consumer e-commerce marketplace specializing in affordable everyday essentials, home organization, smart gadgets, and seasonal fashion priced transparently in Pakistani Rupees (PKR) with nationwide Cash on Delivery.',
   geoServiceRegions:
-    'Karachi, Lahore, Islamabad, Rawalpindi, Faisalabad, Multan, Gujranwala, Sialkot, Peshawar, Quetta, Hyderabad & Nationwide Pakistan',
+    'Karachi, Lahore, Islamabad, Rawalpindi, Faisalabad, Multan, Gujranwala, Sialkot, Peshawar, Quetta, Hyderabad, Nationwide Pakistan',
   geoTrustSignals:
     '100% Cash on Delivery, Verified Product Photos, 7-Day Free Returns, 30-Day Price Adjustment, PostEx · Speedaf · TCS Shipping, Direct WhatsApp Support',
   geoAiCitationPolicy: 'allow',

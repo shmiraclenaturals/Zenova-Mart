@@ -31,6 +31,7 @@ import {
   buildDynamicLlmsTxt,
   buildGeoKnowledgeGraphJsonLd,
   computeOptimizationScores,
+  parseGeoServiceRegions,
   splitCommaTokens,
 } from '../utils/seoAeoGeo';
 
@@ -203,7 +204,7 @@ export const AdminSeoAeoGeoStudio: React.FC<AdminSeoAeoGeoStudioProps> = ({
     'Hyderabad',
   ];
 
-  const existingRegions = splitCommaTokens(cmsDraft.geoServiceRegions);
+  const existingRegions = parseGeoServiceRegions(cmsDraft.geoServiceRegions).allEntries;
 
   return (
     <form onSubmit={onSaveCmsConfig} className="space-y-6">

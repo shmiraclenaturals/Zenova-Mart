@@ -8,16 +8,44 @@ import {
   initializeAuth,
   inMemoryPersistence,
 } from 'firebase/auth';
-import { doc, getDocFromServer, getFirestore } from 'firebase/firestore';
+import {
+  doc,
+  getDocFromServer,
+  getFirestore,
+  initializeFirestore,
+} from 'firebase/firestore';
 import firebaseConfig from '../../firebase-applet-config.json';
 
 const app = initializeApp(firebaseConfig);
 
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+export const db = (() => {
+  try {
+    return initializeFirestore(
+      app,
+      {
+        experimentalAutoDetectLongPolling: true,
+      },
+      firebaseConfig.firestoreDatabaseId
+    );
+  } catch {
+    return getFirestore(app, firebaseConfig.firestoreDatabaseId);
+  }
+})();
+
+const isEmbeddedContext = (() => {
+  try {
+    return typeof window !== 'undefined' && window.self !== window.top;
+  } catch {
+    return true;
+  }
+})();
+
 export const auth = (() => {
   try {
     return initializeAuth(app, {
-      persistence: [browserLocalPersistence, browserSessionPersistence, inMemoryPersistence],
+      persistence: isEmbeddedContext
+        ? [browserSessionPersistence, inMemoryPersistence]
+        : [browserLocalPersistence, browserSessionPersistence, inMemoryPersistence],
       popupRedirectResolver: browserPopupRedirectResolver,
     });
   } catch {
@@ -91,7 +119,15 @@ export function handleFirestoreError(
   const lower = rawMessage.toLowerCase();
   let friendly = rawMessage;
   if (lower.includes('permission-denied') || lower.includes('insufficient permissions')) {
-    friendly = 'Permission denied. Please sign in with an authorized account or refresh the page.';
+    const signedEmail = auth.currentUser?.email;
+    if (!auth.currentUser) {
+      friendly =
+        'Permission denied (session not active). Please sign in with an authorized account or refresh the page.';
+    } else if (!auth.currentUser.emailVerified) {
+      friendly = `Permission denied (Google email ${signedEmail || ''} is not verified). Please sign in with a verified Google account or refresh the page.`;
+    } else {
+      friendly = `Permission denied for ${signedEmail || 'current account'}. Please sign in with an authorized account or refresh the page.`;
+    }
   } else if (lower.includes('resource-exhausted') || lower.includes('maximum') || lower.includes('exceeds the maximum')) {
     friendly = 'Upload size is too large for one item. Please use smaller compressed photos.';
   } else if (lower.includes('quota exceeded')) {

@@ -11,7 +11,7 @@ import {
   ShieldCheck,
   Truck,
 } from 'lucide-react';
-import { DEFAULT_STORE_CONFIG, StoreConfig } from '../types';
+import { DEFAULT_STORE_CONFIG, StoreConfig, WHATSAPP_NUMBERS } from '../types';
 import {
   buildWhatsAppSupportUrl,
   formatPkr,
@@ -44,6 +44,9 @@ export const AboutPage: React.FC<AboutPageProps> = ({
   const primaryWaIntl = toIntlWhatsApp(storeConfig.primaryWhatsapp);
   const secondaryWaDisplay = formatWhatsAppDisplay(storeConfig.secondaryWhatsapp);
   const secondaryWaIntl = toIntlWhatsApp(storeConfig.secondaryWhatsapp);
+  const tertiaryWaRaw = storeConfig.tertiaryWhatsapp || WHATSAPP_NUMBERS.tertiary.raw;
+  const tertiaryWaDisplay = formatWhatsAppDisplay(tertiaryWaRaw);
+  const tertiaryWaIntl = toIntlWhatsApp(tertiaryWaRaw);
   const deliveryFee = Math.max(0, Math.round(storeConfig.deliveryFeePkr ?? 0));
   const freeShipActive = Boolean(storeConfig.freeShippingEnabled && deliveryFee === 0);
 
@@ -276,6 +279,16 @@ export const AboutPage: React.FC<AboutPageProps> = ({
                 <BadgePercent className="w-4 h-4 text-[#FDE047]" />
                 Complaints &amp; Returns ·{' '}
                 <span className="font-mono-num">{secondaryWaDisplay}</span>
+              </a>
+              <a
+                href={buildWhatsAppSupportUrl(tertiaryWaIntl, 'Direct Order Booking')}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="w-full py-2.5 px-4 rounded-full bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold inline-flex items-center justify-center gap-2 transition-colors"
+              >
+                <WhatsAppIcon className="w-4 h-4" />
+                Direct Order Helpline ·{' '}
+                <span className="font-mono-num">{tertiaryWaDisplay}</span>
               </a>
             </div>
             {(safeExternalUrl(storeConfig.facebookUrl) ||

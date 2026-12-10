@@ -152,6 +152,7 @@ import {
   CategoryRecord,
   Product,
   StoreConfig,
+  WHATSAPP_NUMBERS,
 } from './types';
 import {
   CookieConsentStatus,
@@ -166,6 +167,7 @@ import {
 import {
   buildAeoFaqJsonLd,
   buildGeoKnowledgeGraphJsonLd,
+  formatMetaDescription,
 } from './utils/seoAeoGeo';
 import {
   buildWhatsAppSupportUrl,
@@ -252,6 +254,11 @@ function ZenovaMartApp() {
     initialRoute.contactSection
   );
   const [blogPostSlug, setBlogPostSlug] = useState<string>(initialRoute.blogPostSlug);
+  const [activeBlogPostMeta, setActiveBlogPostMeta] = useState<{
+    slug: string;
+    title: string;
+    excerpt: string;
+  } | null>(null);
   const [cookieConsent, setCookieConsentState] = useState<CookieConsentStatus>(() =>
     getCookieConsent()
   );
@@ -354,8 +361,9 @@ function ZenovaMartApp() {
         import('firebase/auth'),
         import('./lib/firebase'),
         import('./services/firestoreService'),
-      ]).then(([{ onAuthStateChanged }, { auth }, fsSvc]) => {
+      ]).then(([{ onAuthStateChanged }, { auth, testFirestoreConnection }, fsSvc]) => {
         if (cancelled) return;
+        void testFirestoreConnection();
 
         unsubAuth = onAuthStateChanged(auth, async (currentUser) => {
           if (cancelled) return;
@@ -687,20 +695,35 @@ function ZenovaMartApp() {
       ogCardDesc = pageDesc;
       pageUrl = `${canonicalRoot}/terms`;
     } else if (viewMode === 'blog') {
-      pageTitle = `Blog & Shopping Guides | ${brand} Pakistan`;
-      pageDesc = `Explore Cash on Delivery parcel tips, home organization ideas, and smart tech setup guides on the ${brand} Pakistan Blog.`;
+      if (activeBlogPostMeta) {
+        pageTitle = `${activeBlogPostMeta.title} | ${brand} Blog`;
+        pageDesc = formatMetaDescription(
+          activeBlogPostMeta.excerpt,
+          `Read shopping guides and Cash on Delivery tips on ${brand} Pakistan.`
+        );
+        pageUrl = `${canonicalRoot}/blog?post=${encodeURIComponent(activeBlogPostMeta.slug)}`;
+      } else {
+        pageTitle = `Blog & Shopping Guides | ${brand} Pakistan`;
+        pageDesc = formatMetaDescription(
+          `Explore Cash on Delivery parcel tips, home organization ideas, and smart tech setup guides on the ${brand} Pakistan Blog.`
+        );
+        pageUrl = `${canonicalRoot}/blog`;
+      }
       ogCardTitle = pageTitle;
       ogCardDesc = pageDesc;
-      pageUrl = `${canonicalRoot}/blog`;
     } else if (viewMode === 'about') {
       pageTitle = `About ${brand} Pakistan — Our Mission & COD Standards`;
-      pageDesc = `Learn how ${brand} delivers homeware, smart gadgets, fashion, and everyday essentials across Pakistan with nationwide Cash on Delivery and 7-day returns.`;
+      pageDesc = formatMetaDescription(
+        `Learn how ${brand} delivers homeware, smart gadgets, fashion, and everyday essentials across Pakistan with nationwide Cash on Delivery and 7-day returns.`
+      );
       ogCardTitle = pageTitle;
       ogCardDesc = pageDesc;
       pageUrl = `${canonicalRoot}/about`;
     } else if (viewMode === 'course') {
       pageTitle = `Courses & Zenova Academy | ${brand} Pakistan`;
-      pageDesc = `Browse free practical courses on Cash on Delivery e-commerce, smart gadgets setup, and home organization at ${brand} Academy.`;
+      pageDesc = formatMetaDescription(
+        `Browse free practical courses on Cash on Delivery e-commerce, smart gadgets setup, and home organization at ${brand} Academy.`
+      );
       ogCardTitle = pageTitle;
       ogCardDesc = pageDesc;
       pageUrl = `${canonicalRoot}/course`;
@@ -711,10 +734,30 @@ function ZenovaMartApp() {
           : contactSection === 'returns'
           ? '7-Day Return & Refund Policy'
           : contactSection === 'about'
-          ? 'About Zenova Mart Pakistan'
+          ? `About ${brand} Pakistan`
           : 'Contact Us & Customer Support';
+      const deliveryFeeDisplay = Math.max(0, Math.round(storeConfig.deliveryFeePkr ?? 250));
       pageTitle = `${sectionLabel} | ${brand} Pakistan`;
-      pageDesc = `Get 24/7 customer support, Cash on Delivery details, and 7-day return assistance at ${brand} Pakistan.`;
+      pageDesc =
+        contactSection === 'shipping'
+          ? formatMetaDescription(
+              `Explore ${brand} Pakistan Cash on Delivery shipping via PostEx, Speedaf & TCS with ${
+                storeConfig.freeShippingEnabled && deliveryFeeDisplay === 0
+                  ? 'free nationwide shipping'
+                  : `Rs. ${deliveryFeeDisplay} standard delivery`
+              } and 2–5 day arrival.`
+            )
+          : contactSection === 'returns'
+          ? formatMetaDescription(
+              `Read ${brand} Pakistan’s 7-day free return, damaged-item replacement, and 30-day price adjustment policy with fast WhatsApp resolution.`
+            )
+          : contactSection === 'about'
+          ? formatMetaDescription(
+              `Learn how ${brand} delivers homeware, smart gadgets, fashion, and everyday essentials across Pakistan with nationwide Cash on Delivery and 7-day returns.`
+            )
+          : formatMetaDescription(
+              `Contact ${brand} Pakistan via official WhatsApp helplines (0336-7887262, 0321-4883442, 0331-4425942) or support tickets for COD orders and returns.`
+            );
       ogCardTitle = pageTitle;
       ogCardDesc = pageDesc;
       pageUrl =
@@ -725,7 +768,10 @@ function ZenovaMartApp() {
       const pid = getDisplayProductId(selectedProduct);
       const priceText = `Rs.${Math.round(selectedProduct.pricePkr).toLocaleString('en-PK')}`;
       pageTitle = `${selectedProduct.title} — ${priceText} | ${brand}`;
-      pageDesc = `Order ${selectedProduct.title} (${pid}) for ${priceText} with nationwide Cash on Delivery in Pakistan from ${brand}. ${selectedProduct.description.slice(0, 90)}`;
+      pageDesc = formatMetaDescription(
+        `Order ${selectedProduct.title} (${pid}) for ${priceText} with Cash on Delivery in Pakistan from ${brand}. ${selectedProduct.description}`,
+        'Fast nationwide delivery and 7-day free returns.'
+      );
       ogCardTitle = pageTitle;
       ogCardDesc = pageDesc;
       pageUrl = `${canonicalBase}?product=${encodeURIComponent(selectedProduct.id)}&pid=${encodeURIComponent(pid)}`;
@@ -738,7 +784,10 @@ function ZenovaMartApp() {
         : ogImage;
     } else if (activeTab !== 'Recommended') {
       pageTitle = `${activeTab}${selectedSubcategory ? ` — ${selectedSubcategory}` : ''} | ${brand} Pakistan`;
-      pageDesc = `Shop ${activeTab}${selectedSubcategory ? ` (${selectedSubcategory})` : ''} online in Pakistan at ${brand} with nationwide Cash on Delivery.`;
+      pageDesc = formatMetaDescription(
+        `Shop ${activeTab}${selectedSubcategory ? ` — ${selectedSubcategory}` : ''} online in Pakistan at ${brand} with fast nationwide Cash on Delivery and 7-day returns.`,
+        'Order now via COD or WhatsApp.'
+      );
       ogCardTitle = pageTitle;
       ogCardDesc = pageDesc;
     }
@@ -854,7 +903,7 @@ function ZenovaMartApp() {
     let aeoEl = document.getElementById(aeoScriptId) as HTMLScriptElement | null;
     const aeoPayload =
       viewMode !== 'admin' && viewMode !== 'not-found'
-        ? buildAeoFaqJsonLd(storeConfig, canonicalBase)
+        ? buildAeoFaqJsonLd(storeConfig, pageUrl)
         : null;
     if (aeoPayload) {
       if (!aeoEl) {
@@ -885,7 +934,15 @@ function ZenovaMartApp() {
     } else if (geoEl) {
       geoEl.remove();
     }
-  }, [selectedProduct, viewMode, contactSection, activeTab, selectedSubcategory, storeConfig]);
+  }, [
+    selectedProduct,
+    viewMode,
+    contactSection,
+    activeTab,
+    selectedSubcategory,
+    storeConfig,
+    activeBlogPostMeta,
+  ]);
 
   const activeCategoryGroup = useMemo(
     () =>
@@ -1072,6 +1129,38 @@ function ZenovaMartApp() {
     showToast('Added to Cash on Delivery cart');
   };
 
+  const handleOrderNow = (
+    product: Product,
+    quantity = 1,
+    color = product.colors?.[0] || 'Standard'
+  ) => {
+    setCart((prev) => {
+      const idx = prev.findIndex(
+        (item) => item.product.id === product.id && item.selectedColor === color
+      );
+      if (idx > -1) {
+        const updated = [...prev];
+        updated[idx] = {
+          ...updated[idx],
+          quantity: Math.max(updated[idx].quantity, quantity),
+        };
+        return updated;
+      }
+      return [...prev, { product, quantity, selectedColor: color }];
+    });
+
+    trackAddToCart(product, quantity);
+    void import('./services/firestoreService').then((m) =>
+      m.logAnalyticsEvent({
+        eventType: 'cart_add',
+        productId: product.id,
+        productTitle: product.title,
+        category: product.category,
+      })
+    );
+    setCartOpen(true);
+  };
+
   const handleUpdateCartQty = (productId: string, color: string, delta: number) => {
     setCart((prev) =>
       prev
@@ -1177,6 +1266,9 @@ function ZenovaMartApp() {
   const primaryWaIntl = toIntlWhatsApp(storeConfig.primaryWhatsapp);
   const secondaryWaDisplay = formatWhatsAppDisplay(storeConfig.secondaryWhatsapp);
   const secondaryWaIntl = toIntlWhatsApp(storeConfig.secondaryWhatsapp);
+  const tertiaryWaRaw = storeConfig.tertiaryWhatsapp || WHATSAPP_NUMBERS.tertiary.raw;
+  const tertiaryWaDisplay = formatWhatsAppDisplay(tertiaryWaRaw);
+  const tertiaryWaIntl = toIntlWhatsApp(tertiaryWaRaw);
 
   const flashDealProducts = useMemo(() => {
     const productById = new Map(allProducts.map((p) => [p.id, p]));
@@ -1380,6 +1472,7 @@ function ZenovaMartApp() {
             onBackToStore={handleGoHome}
             onShopCategory={(cat) => handleSelectCategory(cat)}
             onOpenContact={() => openContactView('contact')}
+            onActivePostChange={setActiveBlogPostMeta}
           />
         </Suspense>
       ) : viewMode === 'about' ? (
@@ -1446,6 +1539,7 @@ function ZenovaMartApp() {
               canModerateReviews={isAdminUser}
               onBack={clearProductFromUrl}
               onAddToCart={handleAddToCart}
+              onOrderNow={handleOrderNow}
               onOpenShare={(p) => setShareProduct(p)}
               onSelectRelated={(p) => handleSelectProduct(p)}
               onWhatsAppClick={(p, phoneRaw) => {
@@ -2240,6 +2334,7 @@ function ZenovaMartApp() {
                       priority={idx < 2}
                       onSelect={handleSelectProduct}
                       onAddToCart={(p) => handleAddToCart(p, 1)}
+                      onOrderNow={(p) => handleOrderNow(p, 1)}
                     />
                   ))}
                 </div>
@@ -2299,6 +2394,16 @@ function ZenovaMartApp() {
         >
           <WhatsAppIcon className="w-4 h-4 text-neutral-800" />
           <span>WA 2</span>
+        </a>
+        <a
+          href={buildWhatsAppSupportUrl(tertiaryWaIntl, 'Direct Order Inquiry')}
+          target="_blank"
+          rel="noopener noreferrer"
+          title={`WhatsApp ${tertiaryWaDisplay}`}
+          className="p-2.5 flex flex-col items-center gap-1 hover:bg-emerald-50 hover:text-emerald-700 border-b border-neutral-100"
+        >
+          <WhatsAppIcon className="w-4 h-4 text-[#15803D]" />
+          <span>WA 3</span>
         </a>
         <button
           type="button"
@@ -2488,6 +2593,15 @@ function ZenovaMartApp() {
                 <WhatsAppIcon className="w-4 h-4 text-[#25D366]" />
                 WhatsApp Support & Complaints: {secondaryWaDisplay}
               </a>
+              <a
+                href={buildWhatsAppSupportUrl(tertiaryWaIntl, 'Direct Order Booking')}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="min-h-[38px] py-1.5 flex items-center gap-2 text-emerald-400 hover:text-emerald-300 font-mono-num font-semibold"
+              >
+                <WhatsAppIcon className="w-4 h-4 text-[#25D366]" />
+                WhatsApp Direct Orders: {tertiaryWaDisplay}
+              </a>
             </div>
             <div className="flex flex-wrap items-center gap-4 pt-1">
               <button
@@ -2589,7 +2703,7 @@ function ZenovaMartApp() {
                 Terms of Use
               </button>
               <span className="font-mono-num text-neutral-300">
-                Helpline: {primaryWaDisplay} · {secondaryWaDisplay}
+                Helpline: {primaryWaDisplay} · {secondaryWaDisplay} · {tertiaryWaDisplay}
               </span>
               <button
                 type="button"

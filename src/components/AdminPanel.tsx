@@ -3,6 +3,7 @@ import { signInWithPopup, signOut, User } from 'firebase/auth';
 import {
   AlertTriangle,
   ArrowLeft,
+  ArrowUpDown,
   BarChart3,
   Check,
   CheckCircle2,
@@ -13,8 +14,10 @@ import {
   Edit3,
   Eye,
   EyeOff,
+  Filter,
   FolderTree,
   Globe,
+  Hash,
   Headphones,
   ImagePlus,
   KeyRound,
@@ -338,6 +341,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
   // Inventory filters & modals
   const [invSearch, setInvSearch] = useState('');
+  const [invSkuSearch, setInvSkuSearch] = useState('');
+  const [invSkuFilter, setInvSkuFilter] = useState('All');
   const [invCategory, setInvCategory] = useState('All');
   const [invColor, setInvColor] = useState('All');
   const [invStatusFilter, setInvStatusFilter] = useState<
@@ -376,7 +381,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
   // Order filters & photo preview lightbox
   const [orderStatusFilter, setOrderStatusFilter] = useState<string>('All');
+  const [orderSortBy, setOrderSortBy] = useState<
+    'newest' | 'status_asc' | 'status_desc' | 'total_desc'
+  >('newest');
   const [orderSearch, setOrderSearch] = useState('');
+  const [orderSkuSearch, setOrderSkuSearch] = useState('');
+  const [orderSkuFilter, setOrderSkuFilter] = useState('All');
   const [previewOrderPhoto, setPreviewOrderPhoto] = useState<{
     url: string;
     title: string;
@@ -720,6 +730,18 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     return Array.from(map.values());
   }, [firestoreProducts]);
 
+  const availableInventorySkus = useMemo(() => {
+    const map = new Map<string, { sku: string; title: string }>();
+    for (const p of firestoreProducts) {
+      const sku = getDisplayProductId(p);
+      const key = sku.toLowerCase();
+      if (!map.has(key)) {
+        map.set(key, { sku, title: p.title });
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => a.sku.localeCompare(b.sku));
+  }, [firestoreProducts]);
+
   const filteredInventory = useMemo(() => {
     return firestoreProducts.filter((p) => {
       const matchCat = invCategory === 'All' || p.category === invCategory;
@@ -741,20 +763,46 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           : invStatusFilter === 'hidden'
           ? !p.isActive
           : rowStatus === invStatusFilter;
-      const q = invSearch.trim().toLowerCase();
       const displayPid = getDisplayProductId(p).toLowerCase();
+      const rawSku = (p.sku || '').trim().toLowerCase();
+      const matchSkuFilter =
+        invSkuFilter === 'All' ||
+        displayPid === invSkuFilter.toLowerCase() ||
+        rawSku === invSkuFilter.toLowerCase();
+      const skuQ = invSkuSearch.trim().toLowerCase();
+      const matchSkuSearch =
+        !skuQ ||
+        displayPid.includes(skuQ) ||
+        rawSku.includes(skuQ) ||
+        p.id.toLowerCase().includes(skuQ);
+      const q = invSearch.trim().toLowerCase();
       const matchSearch =
         !q ||
         p.title.toLowerCase().includes(q) ||
         p.brand.toLowerCase().includes(q) ||
         p.id.toLowerCase().includes(q) ||
         displayPid.includes(q) ||
-        (p.sku || '').toLowerCase().includes(q) ||
+        rawSku.includes(q) ||
         p.category.toLowerCase().includes(q) ||
         (p.colors || []).some((c) => c.toLowerCase().includes(q));
-      return matchCat && matchColor && matchStatus && matchSearch;
+      return (
+        matchCat &&
+        matchColor &&
+        matchStatus &&
+        matchSkuFilter &&
+        matchSkuSearch &&
+        matchSearch
+      );
     });
-  }, [firestoreProducts, invCategory, invColor, invStatusFilter, invSearch]);
+  }, [
+    firestoreProducts,
+    invCategory,
+    invColor,
+    invStatusFilter,
+    invSkuFilter,
+    invSkuSearch,
+    invSearch,
+  ]);
 
   const filteredCategories = useMemo(() => {
     const q = catSearch.trim().toLowerCase();
@@ -765,23 +813,6 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         c.subcategories.some((s) => s.name.toLowerCase().includes(q))
     );
   }, [categories, catSearch]);
-
-  const filteredOrders = useMemo(() => {
-    return orders.filter((o) => {
-      const matchStatus =
-        orderStatusFilter === 'All' || o.status === orderStatusFilter;
-      const q = orderSearch.trim().toLowerCase();
-      const matchSearch =
-        !q ||
-        o.orderCode.toLowerCase().includes(q) ||
-        o.customerName.toLowerCase().includes(q) ||
-        o.phone.toLowerCase().includes(q) ||
-        o.city.toLowerCase().includes(q) ||
-        o.address.toLowerCase().includes(q) ||
-        o.items.some((it) => it.title.toLowerCase().includes(q));
-      return matchStatus && matchSearch;
-    });
-  }, [orders, orderStatusFilter, orderSearch]);
 
   const findMatchingCatalogProduct = (
     productId?: string,
@@ -812,6 +843,119 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     }
     return undefined;
   };
+
+  const resolveOrderItemSku = (it: Order['items'][number]): string => {
+    const prod = findMatchingCatalogProduct(it.productId, it.title);
+    if (prod) return getDisplayProductId(prod);
+    if (/^ZM-/i.test(it.productId || '')) {
+      return it.productId.trim().toUpperCase();
+    }
+    return getDisplayProductId({ id: it.productId || it.title || 'ITEM' });
+  };
+
+  const availableOrderSkus = useMemo(() => {
+    const map = new Map<string, { sku: string; title: string; orderCount: number }>();
+    for (const ord of orders) {
+      const seenInOrder = new Set<string>();
+      for (const it of ord.items) {
+        const sku = resolveOrderItemSku(it);
+        const key = sku.toLowerCase();
+        const existing = map.get(key);
+        if (!existing) {
+          map.set(key, { sku, title: it.title, orderCount: 1 });
+          seenInOrder.add(key);
+        } else if (!seenInOrder.has(key)) {
+          existing.orderCount += 1;
+          seenInOrder.add(key);
+        }
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => a.sku.localeCompare(b.sku));
+  }, [orders, products]);
+
+  const orderStatusCounts = useMemo(() => {
+    const counts = {
+      All: orders.length,
+      Pending: 0,
+      Confirmed: 0,
+      Dispatched: 0,
+      Delivered: 0,
+      Cancelled: 0,
+    };
+    for (const o of orders) {
+      if (o.status === 'Pending') counts.Pending += 1;
+      else if (o.status === 'Confirmed') counts.Confirmed += 1;
+      else if (o.status === 'Dispatched' || String(o.status) === 'Shipped') counts.Dispatched += 1;
+      else if (o.status === 'Delivered') counts.Delivered += 1;
+      else if (o.status === 'Cancelled') counts.Cancelled += 1;
+    }
+    return counts;
+  }, [orders]);
+
+  const filteredOrders = useMemo(() => {
+    const STATUS_RANK: Record<string, number> = {
+      Pending: 1,
+      Confirmed: 2,
+      Dispatched: 3,
+      Shipped: 3,
+      Delivered: 4,
+      Cancelled: 5,
+    };
+
+    const skuQ = orderSkuSearch.trim().toLowerCase();
+    const q = orderSearch.trim().toLowerCase();
+
+    const filtered = orders.filter((o) => {
+      const matchStatus =
+        orderStatusFilter === 'All' ||
+        o.status === orderStatusFilter ||
+        (orderStatusFilter === 'Dispatched' && String(o.status) === 'Shipped');
+
+      const matchSkuFilter =
+        orderSkuFilter === 'All' ||
+        o.items.some(
+          (it) => resolveOrderItemSku(it).toLowerCase() === orderSkuFilter.toLowerCase()
+        );
+
+      const matchSkuSearch =
+        !skuQ ||
+        o.items.some(
+          (it) =>
+            resolveOrderItemSku(it).toLowerCase().includes(skuQ) ||
+            it.productId.toLowerCase().includes(skuQ)
+        );
+
+      const matchSearch =
+        !q ||
+        o.orderCode.toLowerCase().includes(q) ||
+        o.customerName.toLowerCase().includes(q) ||
+        o.phone.toLowerCase().includes(q) ||
+        o.city.toLowerCase().includes(q) ||
+        o.address.toLowerCase().includes(q) ||
+        o.items.some(
+          (it) =>
+            it.title.toLowerCase().includes(q) ||
+            it.productId.toLowerCase().includes(q) ||
+            resolveOrderItemSku(it).toLowerCase().includes(q)
+        );
+      return matchStatus && matchSkuFilter && matchSkuSearch && matchSearch;
+    });
+
+    if (orderSortBy === 'status_asc') {
+      return [...filtered].sort(
+        (a, b) => (STATUS_RANK[a.status] ?? 99) - (STATUS_RANK[b.status] ?? 99)
+      );
+    }
+    if (orderSortBy === 'status_desc') {
+      return [...filtered].sort(
+        (a, b) => (STATUS_RANK[b.status] ?? 99) - (STATUS_RANK[a.status] ?? 99)
+      );
+    }
+    if (orderSortBy === 'total_desc') {
+      return [...filtered].sort((a, b) => b.totalPkr - a.totalPkr);
+    }
+    return filtered;
+  }, [orders, products, orderStatusFilter, orderSkuFilter, orderSkuSearch, orderSortBy, orderSearch]);
 
   const resolveOrderItemPhoto = (it: Order['items'][number]): { primary: string; fallback: string } => {
     const prod = findMatchingCatalogProduct(it.productId, it.title);
@@ -2811,21 +2955,58 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               <div className="bg-white border border-neutral-200 rounded-xl overflow-hidden">
                 <div className="p-4 border-b border-neutral-200 space-y-3">
                   <div className="flex flex-wrap items-center justify-between gap-3">
-                    <div className="flex flex-wrap items-center gap-3 flex-1">
-                      <div className="relative flex-1 min-w-[220px] max-w-sm">
+                    <div className="flex flex-wrap items-center gap-2.5 flex-1">
+                      <div className="relative flex-1 min-w-[200px] max-w-xs">
                         <Search className="w-4 h-4 text-neutral-400 absolute left-3 top-2.5" />
                         <input
                           type="text"
                           value={invSearch}
                           onChange={(e) => setInvSearch(e.target.value)}
-                          placeholder="Search title, Product ID, SKU, brand..."
-                          className="w-full pl-9 pr-3 py-2 rounded-lg border border-neutral-300 text-xs focus:outline-none focus:border-[#FB7701]"
+                          placeholder="Search title, brand, category..."
+                          className="w-full min-h-[38px] pl-9 pr-3 py-2 rounded-lg border border-neutral-300 text-xs focus:outline-none focus:border-[#FB7701]"
                         />
                       </div>
+
+                      <div className="relative min-w-[175px] max-w-[210px]">
+                        <Hash className="w-3.5 h-3.5 text-[#FB7701] absolute left-3 top-3" />
+                        <input
+                          type="text"
+                          aria-label="Search inventory by ZM-XXXX SKU"
+                          value={invSkuSearch}
+                          onChange={(e) => setInvSkuSearch(e.target.value)}
+                          placeholder="SKU (ZM-XXXX)"
+                          className="w-full min-h-[38px] pl-8 pr-7 py-2 rounded-lg border border-neutral-300 font-mono-num text-xs uppercase placeholder:normal-case focus:outline-none focus:border-[#FB7701]"
+                        />
+                        {invSkuSearch && (
+                          <button
+                            type="button"
+                            onClick={() => setInvSkuSearch('')}
+                            aria-label="Clear inventory SKU search"
+                            className="absolute right-2 top-2.5 text-neutral-400 hover:text-neutral-800 cursor-pointer"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </div>
+
+                      <select
+                        value={invSkuFilter}
+                        onChange={(e) => setInvSkuFilter(e.target.value)}
+                        aria-label="Filter inventory by SKU"
+                        className="min-h-[38px] max-w-[210px] px-3 py-2 rounded-lg border border-neutral-300 text-xs bg-white font-mono-num font-semibold text-neutral-900 focus:outline-none focus:border-[#FB7701] cursor-pointer"
+                      >
+                        <option value="All">All SKUs ({availableInventorySkus.length})</option>
+                        {availableInventorySkus.map((item) => (
+                          <option key={item.sku} value={item.sku}>
+                            {item.sku} · {item.title.slice(0, 22)}
+                          </option>
+                        ))}
+                      </select>
+
                       <select
                         value={invCategory}
                         onChange={(e) => setInvCategory(e.target.value)}
-                        className="px-3 py-2 rounded-lg border border-neutral-300 text-xs bg-white"
+                        className="min-h-[38px] px-3 py-2 rounded-lg border border-neutral-300 text-xs bg-white"
                       >
                         <option value="All">All Categories</option>
                         {categories.map((c) => (
@@ -2838,7 +3019,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                         value={invColor}
                         onChange={(e) => setInvColor(e.target.value)}
                         aria-label="Filter inventory by color"
-                        className="px-3 py-2 rounded-lg border border-neutral-300 text-xs bg-white font-medium"
+                        className="min-h-[38px] px-3 py-2 rounded-lg border border-neutral-300 text-xs bg-white font-medium"
                       >
                         <option value="All">All Colors</option>
                         {availableInventoryColors.map((colorName) => (
@@ -2847,11 +3028,35 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                           </option>
                         ))}
                       </select>
+
+                      {(invSearch ||
+                        invSkuSearch ||
+                        invSkuFilter !== 'All' ||
+                        invCategory !== 'All' ||
+                        invColor !== 'All' ||
+                        invStatusFilter !== 'All') && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setInvSearch('');
+                            setInvSkuSearch('');
+                            setInvSkuFilter('All');
+                            setInvCategory('All');
+                            setInvColor('All');
+                            setInvStatusFilter('All');
+                          }}
+                          className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-[#C94500] hover:bg-orange-50 transition-colors cursor-pointer"
+                        >
+                          Reset
+                        </button>
+                      )}
                     </div>
 
                     <div className="flex items-center gap-2 text-xs text-neutral-600">
                       <Lock className="w-3.5 h-3.5 text-[#FB7701]" />
-                      <span>Multi-image product galleries are locked after publish</span>
+                      <span className="font-mono-num">
+                        {filteredInventory.length}/{firestoreProducts.length} items
+                      </span>
                     </div>
                   </div>
 
@@ -3578,35 +3783,143 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           )}
           {activeTab === 'orders' && isOwnerAdmin && (
             <div className="bg-white border border-neutral-200 rounded-xl overflow-hidden">
-              <div className="p-4 border-b border-neutral-200 flex flex-wrap items-center justify-between gap-3">
-                <div className="flex flex-wrap items-center gap-2">
-                  {['All', 'Pending', 'Confirmed', 'Dispatched', 'Delivered', 'Cancelled'].map(
-                    (st) => (
-                      <button
-                        key={st}
-                        type="button"
-                        onClick={() => setOrderStatusFilter(st)}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
-                          orderStatusFilter === st
-                            ? 'bg-[#111111] text-white'
-                            : 'bg-neutral-100 text-neutral-700 hover:bg-neutral-200'
-                        }`}
+              <div className="p-4 border-b border-neutral-200 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2.5">
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <div className="flex items-center gap-2">
+                      <label
+                        htmlFor="admin-order-status-filter"
+                        className="text-xs font-bold text-neutral-700 inline-flex items-center gap-1.5"
                       >
-                        {st}
+                        <Filter className="w-3.5 h-3.5 text-[#FB7701]" />
+                        Status:
+                      </label>
+                      <select
+                        id="admin-order-status-filter"
+                        aria-label="Filter orders by status"
+                        value={orderStatusFilter}
+                        onChange={(e) => setOrderStatusFilter(e.target.value)}
+                        className="min-h-[38px] px-3 py-1.5 rounded-lg border border-neutral-300 bg-white text-xs font-semibold text-neutral-900 focus:outline-none focus:border-[#FB7701] cursor-pointer"
+                      >
+                        <option value="All">All Orders ({orderStatusCounts.All})</option>
+                        <option value="Pending">Pending ({orderStatusCounts.Pending})</option>
+                        <option value="Confirmed">Confirmed ({orderStatusCounts.Confirmed})</option>
+                        <option value="Dispatched">Shipped ({orderStatusCounts.Dispatched})</option>
+                        <option value="Delivered">Delivered ({orderStatusCounts.Delivered})</option>
+                        <option value="Cancelled">Cancelled ({orderStatusCounts.Cancelled})</option>
+                      </select>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <label
+                        htmlFor="admin-order-sku-filter"
+                        className="text-xs font-bold text-neutral-700 inline-flex items-center gap-1"
+                      >
+                        <Hash className="w-3.5 h-3.5 text-[#FB7701]" />
+                        SKU:
+                      </label>
+                      <select
+                        id="admin-order-sku-filter"
+                        aria-label="Filter orders by SKU"
+                        value={orderSkuFilter}
+                        onChange={(e) => setOrderSkuFilter(e.target.value)}
+                        className="min-h-[38px] max-w-[215px] px-3 py-1.5 rounded-lg border border-neutral-300 bg-white font-mono-num text-xs font-semibold text-neutral-900 focus:outline-none focus:border-[#FB7701] cursor-pointer"
+                      >
+                        <option value="All">All SKUs ({availableOrderSkus.length})</option>
+                        {availableOrderSkus.map((item) => (
+                          <option key={item.sku} value={item.sku}>
+                            {item.sku} ({item.orderCount}) · {item.title.slice(0, 18)}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+
+                    <div className="flex items-center gap-2">
+                      <label
+                        htmlFor="admin-order-sort"
+                        className="text-xs font-bold text-neutral-700 inline-flex items-center gap-1.5"
+                      >
+                        <ArrowUpDown className="w-3.5 h-3.5 text-neutral-500" />
+                        Sort:
+                      </label>
+                      <select
+                        id="admin-order-sort"
+                        aria-label="Sort orders"
+                        value={orderSortBy}
+                        onChange={(e) =>
+                          setOrderSortBy(
+                            e.target.value as 'newest' | 'status_asc' | 'status_desc' | 'total_desc'
+                          )
+                        }
+                        className="min-h-[38px] px-3 py-1.5 rounded-lg border border-neutral-300 bg-white text-xs font-semibold text-neutral-900 focus:outline-none focus:border-[#FB7701] cursor-pointer"
+                      >
+                        <option value="newest">Newest First</option>
+                        <option value="status_asc">Status: Pending → Delivered</option>
+                        <option value="status_desc">Status: Delivered → Pending</option>
+                        <option value="total_desc">Amount: High → Low</option>
+                      </select>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <span className="text-[11px] font-medium text-neutral-500 font-mono-num">
+                      Showing {filteredOrders.length} of {orders.length}
+                    </span>
+
+                    {(orderStatusFilter !== 'All' ||
+                      orderSkuFilter !== 'All' ||
+                      orderSkuSearch.trim() ||
+                      orderSortBy !== 'newest' ||
+                      orderSearch.trim()) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setOrderStatusFilter('All');
+                          setOrderSkuFilter('All');
+                          setOrderSkuSearch('');
+                          setOrderSortBy('newest');
+                          setOrderSearch('');
+                        }}
+                        className="px-2.5 py-1.5 rounded-lg text-[11px] font-semibold text-[#C94500] hover:bg-orange-50 transition-colors cursor-pointer"
+                      >
+                        Reset
                       </button>
-                    )
-                  )}
+                    )}
+                  </div>
                 </div>
 
-                <div className="relative min-w-[220px]">
-                  <Search className="w-4 h-4 text-neutral-400 absolute left-3 top-2.5" />
-                  <input
-                    type="text"
-                    value={orderSearch}
-                    onChange={(e) => setOrderSearch(e.target.value)}
-                    placeholder="Search order code, phone, city..."
-                    className="w-full pl-9 pr-3 py-2 rounded-lg border border-neutral-300 text-xs focus:outline-none focus:border-[#FB7701]"
-                  />
+                <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2.5">
+                  <div className="relative flex-1">
+                    <Search className="w-4 h-4 text-neutral-400 absolute left-3 top-2.5" />
+                    <input
+                      type="text"
+                      value={orderSearch}
+                      onChange={(e) => setOrderSearch(e.target.value)}
+                      placeholder="Search order code, customer, phone, city, item..."
+                      className="w-full min-h-[38px] pl-9 pr-3 py-2 rounded-lg border border-neutral-300 text-xs focus:outline-none focus:border-[#FB7701]"
+                    />
+                  </div>
+                  <div className="relative sm:w-64">
+                    <Hash className="w-3.5 h-3.5 text-[#FB7701] absolute left-3 top-3" />
+                    <input
+                      type="text"
+                      aria-label="Search orders by ZM-XXXX SKU"
+                      value={orderSkuSearch}
+                      onChange={(e) => setOrderSkuSearch(e.target.value)}
+                      placeholder="Search SKU (ZM-XXXX)"
+                      className="w-full min-h-[38px] pl-8 pr-7 py-2 rounded-lg border border-neutral-300 font-mono-num text-xs uppercase placeholder:normal-case focus:outline-none focus:border-[#FB7701]"
+                    />
+                    {orderSkuSearch && (
+                      <button
+                        type="button"
+                        onClick={() => setOrderSkuSearch('')}
+                        aria-label="Clear order SKU search"
+                        className="absolute right-2 top-2.5 text-neutral-400 hover:text-neutral-800 cursor-pointer"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    )}
+                  </div>
                 </div>
               </div>
 
@@ -3635,6 +3948,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                           ? 'WhatsApp 1'
                           : ord.channel === 'whatsapp_03214883442'
                           ? 'WhatsApp 2'
+                          : ord.channel === 'whatsapp_03314425942'
+                          ? 'WhatsApp 3'
                           : 'Direct COD';
 
                       return (
@@ -3696,6 +4011,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                           <div className="space-y-2">
                             {ord.items.map((it, idx) => {
                               const photos = resolveOrderItemPhoto(it);
+                              const itemSku = resolveOrderItemSku(it);
                               return (
                                 <div
                                   key={idx}
@@ -3714,13 +4030,23 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                                     <p className="font-bold text-neutral-900 line-clamp-2 leading-snug">
                                       {it.title}
                                     </p>
-                                    <p className="text-[11px] text-neutral-600 mt-0.5">
-                                      Option: <strong>{it.color || 'Standard'}</strong> · Qty:{' '}
-                                      <strong className="font-mono-num">{it.quantity}</strong> ·{' '}
-                                      <span className="font-mono-num font-bold text-neutral-900">
-                                        {formatPkr(it.pricePkr * it.quantity)}
+                                    <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                                      <button
+                                        type="button"
+                                        onClick={() => setOrderSkuFilter(itemSku)}
+                                        title={`Filter orders by SKU ${itemSku}`}
+                                        className="px-1.5 py-0.5 rounded bg-neutral-100 hover:bg-orange-50 border border-neutral-200 font-mono-num text-[10px] font-bold text-neutral-800 cursor-pointer"
+                                      >
+                                        SKU: {itemSku}
+                                      </button>
+                                      <span className="text-[11px] text-neutral-600">
+                                        {it.color || 'Standard'} · Qty:{' '}
+                                        <strong className="font-mono-num">{it.quantity}</strong> ·{' '}
+                                        <span className="font-mono-num font-bold text-neutral-900">
+                                          {formatPkr(it.pricePkr * it.quantity)}
+                                        </span>
                                       </span>
-                                    </p>
+                                    </div>
                                   </div>
                                 </div>
                               );
@@ -3742,7 +4068,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                               {['Pending', 'Confirmed', 'Dispatched', 'Delivered', 'Cancelled'].map(
                                 (s) => (
                                   <option key={s} value={s}>
-                                    {s}
+                                    {s === 'Dispatched' ? 'Shipped (Dispatched)' : s}
                                   </option>
                                 )
                               )}
@@ -3793,6 +4119,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                               ? 'WhatsApp 1'
                               : ord.channel === 'whatsapp_03214883442'
                               ? 'WhatsApp 2'
+                              : ord.channel === 'whatsapp_03314425942'
+                              ? 'WhatsApp 3'
                               : 'Direct COD';
 
                           return (
@@ -3815,6 +4143,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                               <td className="py-3.5 px-4 max-w-sm space-y-2">
                                 {ord.items.map((it, idx) => {
                                   const photos = resolveOrderItemPhoto(it);
+                                  const itemSku = resolveOrderItemSku(it);
                                   return (
                                     <div key={idx} className="flex items-center gap-2.5">
                                       <OrderItemThumb
@@ -3830,13 +4159,23 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                                         <p className="font-semibold text-neutral-900 line-clamp-2 leading-snug">
                                           {it.title}
                                         </p>
-                                        <p className="text-[11px] text-neutral-600 mt-0.5">
-                                          Color: <strong>{it.color || 'Standard'}</strong> · Qty:{' '}
-                                          <strong className="font-mono-num">{it.quantity}</strong> ·{' '}
-                                          <span className="font-mono-num font-bold text-neutral-900">
-                                            {formatPkr(it.pricePkr * it.quantity)}
+                                        <div className="flex flex-wrap items-center gap-1.5 mt-1">
+                                          <button
+                                            type="button"
+                                            onClick={() => setOrderSkuFilter(itemSku)}
+                                            title={`Filter orders by SKU ${itemSku}`}
+                                            className="px-1.5 py-0.5 rounded bg-neutral-100 hover:bg-orange-50 border border-neutral-200 font-mono-num text-[10px] font-bold text-neutral-800 cursor-pointer"
+                                          >
+                                            SKU: {itemSku}
+                                          </button>
+                                          <span className="text-[11px] text-neutral-600">
+                                            Color: <strong>{it.color || 'Standard'}</strong> · Qty:{' '}
+                                            <strong className="font-mono-num">{it.quantity}</strong> ·{' '}
+                                            <span className="font-mono-num font-bold text-neutral-900">
+                                              {formatPkr(it.pricePkr * it.quantity)}
+                                            </span>
                                           </span>
-                                        </p>
+                                        </div>
                                       </div>
                                     </div>
                                   );
@@ -3907,7 +4246,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                                     'Cancelled',
                                   ].map((s) => (
                                     <option key={s} value={s}>
-                                      {s}
+                                      {s === 'Dispatched' ? 'Shipped (Dispatched)' : s}
                                     </option>
                                   ))}
                                 </select>
@@ -4543,6 +4882,19 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                       </div>
                       <div>
                         <label className="block text-xs font-semibold text-neutral-700 mb-1">
+                          Tertiary WhatsApp (Orders · 0331-4425942)
+                        </label>
+                        <input
+                          type="text"
+                          value={cmsDraft.tertiaryWhatsapp || WHATSAPP_NUMBERS.tertiary.raw}
+                          onChange={(e) =>
+                            setCmsDraft((p) => ({ ...p, tertiaryWhatsapp: e.target.value }))
+                          }
+                          className="w-full px-3 py-2 rounded-lg border border-neutral-300 text-xs font-mono-num"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-neutral-700 mb-1">
                           Support Hours
                         </label>
                         <input
@@ -4967,7 +5319,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   Customer Complaints & Support Tickets
                 </h2>
                 <span className="text-xs text-neutral-500">
-                  Helplines: {WHATSAPP_NUMBERS.primary.display} · {WHATSAPP_NUMBERS.secondary.display}
+                  Helplines: {WHATSAPP_NUMBERS.primary.display} · {WHATSAPP_NUMBERS.secondary.display} · {WHATSAPP_NUMBERS.tertiary.display}
                 </span>
               </div>
 

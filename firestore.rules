@@ -33,7 +33,10 @@ service cloud.firestore {
     }
 
     function isBootstrappedAdmin() {
-      return isVerifiedUser() && request.auth.token.email == 'alijang6629@gmail.com';
+      return isVerifiedUser()
+        && 'email' in request.auth.token
+        && request.auth.token.email is string
+        && request.auth.token.email.lower() == 'alijang6629@gmail.com';
     }
 
     function isAdmin() {
@@ -136,7 +139,7 @@ service cloud.firestore {
       && data.address is string && data.address.size() >= 5 && data.address.size() <= 300
       && (!('notes' in data) || (data.notes is string && data.notes.size() <= 300))
       && data.paymentMethod == 'COD'
-      && data.channel in ['checkout_cod', 'whatsapp_03367887262', 'whatsapp_03214883442']
+      && data.channel in ['checkout_cod', 'whatsapp_03367887262', 'whatsapp_03214883442', 'whatsapp_03314425942']
       && data.status in ['Pending', 'Confirmed', 'Dispatched', 'Delivered', 'Cancelled']
       && data.items is list && data.items.size() >= 1 && data.items.size() <= 30
       && data.items[0] is map
@@ -264,7 +267,7 @@ service cloud.firestore {
         'heroHeadline', 'heroSubheadline', 'heroCtaText', 'heroTheme',
         'heroBannerImage', 'heroProductIds', 'flashDealEnabled', 'flashDealTitle',
         'flashDealEndsAt', 'flashDealProductIds', 'announcementBar', 'primaryWhatsapp',
-        'secondaryWhatsapp', 'facebookUrl', 'tiktokUrl', 'instagramUrl',
+        'secondaryWhatsapp', 'tertiaryWhatsapp', 'facebookUrl', 'tiktokUrl', 'instagramUrl',
         'supportHours', 'codEnabled', 'freeShippingEnabled', 'deliveryFeePkr',
         'freeDeliveryThresholdPkr', 'defaultPageSize', 'quickTabImages',
         'seoTitle', 'seoDescription', 'seoKeywords', 'ogSiteName', 'ogTitle',
@@ -275,7 +278,7 @@ service cloud.firestore {
         'updatedBy', 'updatedAt'
       ])
       && data.brandName is string && data.brandName.size() >= 2 && data.brandName.size() <= 60
-      && (!('logoUrl' in data) || (data.logoUrl is string && data.logoUrl.size() <= 250000 && (data.logoUrl == '' || data.logoUrl.matches('^(data:image/(png|jpeg|jpg|webp|gif);base64,|https?://).*'))))
+      && (!('logoUrl' in data) || (data.logoUrl is string && data.logoUrl.size() <= 250000 && (data.logoUrl == '' || (data.logoUrl.size() >= 22 && data.logoUrl[0:11] == 'data:image/') || data.logoUrl.matches('^https?://.*'))))
       && data.showTopBar is bool
       && data.shippingBarTitle is string && data.shippingBarTitle.size() >= 2 && data.shippingBarTitle.size() <= 80
       && (!('shippingBarSubtitle' in data) || (data.shippingBarSubtitle is string && data.shippingBarSubtitle.size() <= 100))
@@ -296,6 +299,7 @@ service cloud.firestore {
       && (!('announcementBar' in data) || (data.announcementBar is string && data.announcementBar.size() <= 180))
       && data.primaryWhatsapp is string && data.primaryWhatsapp.size() >= 7 && data.primaryWhatsapp.size() <= 20
       && data.secondaryWhatsapp is string && data.secondaryWhatsapp.size() >= 7 && data.secondaryWhatsapp.size() <= 20
+      && (!('tertiaryWhatsapp' in data) || (data.tertiaryWhatsapp is string && data.tertiaryWhatsapp.size() <= 20 && (data.tertiaryWhatsapp == '' || data.tertiaryWhatsapp.size() >= 7)))
       && (!('facebookUrl' in data) || (data.facebookUrl is string && data.facebookUrl.size() <= 300 && (data.facebookUrl == '' || data.facebookUrl.matches('^https?://.*'))))
       && (!('tiktokUrl' in data) || (data.tiktokUrl is string && data.tiktokUrl.size() <= 300 && (data.tiktokUrl == '' || data.tiktokUrl.matches('^https?://.*'))))
       && (!('instagramUrl' in data) || (data.instagramUrl is string && data.instagramUrl.size() <= 300 && (data.instagramUrl == '' || data.instagramUrl.matches('^https?://.*'))))
@@ -312,7 +316,7 @@ service cloud.firestore {
       && (!('ogSiteName' in data) || (data.ogSiteName is string && data.ogSiteName.size() <= 60))
       && (!('ogTitle' in data) || (data.ogTitle is string && data.ogTitle.size() <= 100))
       && (!('ogDescription' in data) || (data.ogDescription is string && data.ogDescription.size() <= 300))
-      && (!('ogImageUrl' in data) || (data.ogImageUrl is string && data.ogImageUrl.size() <= 250000 && (data.ogImageUrl == '' || data.ogImageUrl.matches('^(data:image/(png|jpeg|jpg|webp|gif);base64,|https?://|/assets/|/src/assets/).*'))))
+      && (!('ogImageUrl' in data) || (data.ogImageUrl is string && data.ogImageUrl.size() <= 250000 && (data.ogImageUrl == '' || (data.ogImageUrl.size() >= 22 && data.ogImageUrl[0:11] == 'data:image/') || data.ogImageUrl.matches('^(https?://|/assets/|/src/assets/).*'))))
       && (!('seoCanonicalUrl' in data) || (data.seoCanonicalUrl is string && data.seoCanonicalUrl.size() <= 200 && (data.seoCanonicalUrl == '' || data.seoCanonicalUrl.matches('^https?://.*'))))
       && (!('seoRobots' in data) || data.seoRobots in ['index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1', 'index, follow', 'noindex, follow', 'noindex, nofollow'])
       && (!('gaMeasurementId' in data) || (data.gaMeasurementId is string && data.gaMeasurementId.size() <= 32 && (data.gaMeasurementId == '' || data.gaMeasurementId.matches('^G-[A-Z0-9]{4,20}$'))))

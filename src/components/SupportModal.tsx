@@ -132,22 +132,22 @@ export const SupportModal: React.FC<SupportModalProps> = ({ isOpen, onClose }) =
           <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 space-y-3">
             <div className="space-y-1">
               <p className="text-xs font-bold text-emerald-950">
-                Direct WhatsApp Helpline (Orders, Complaints & Issues)
+                Direct WhatsApp Helpline (Orders, Complaints &amp; Issues)
               </p>
               <p className="text-xs text-emerald-900" dir="rtl">
-                اگر کوئی شکایت، آرڈر کی معلومات یا کوئی بھی مسئلہ ہو تو ان دونوں واٹس ایپ نمبرز پر رابطہ کریں:
+                اگر کوئی شکایت، آرڈر کی معلومات یا کوئی بھی مسئلہ ہو تو ہمارے واٹس ایپ نمبرز پر رابطہ کریں:
               </p>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               <a
                 href={buildWhatsAppSupportUrl(WHATSAPP_NUMBERS.primary.intl, 'Complaint / Support')}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="flex items-center justify-between px-3.5 py-2.5 rounded-lg bg-[#15803D] hover:bg-[#166534] text-white text-xs font-bold transition-colors"
+                className="flex items-center justify-between px-3 py-2.5 rounded-lg bg-[#15803D] hover:bg-[#166534] text-white text-xs font-bold transition-colors"
               >
                 <span className="inline-flex items-center gap-1.5 font-mono-num">
-                  <WhatsAppIcon className="w-4 h-4" />
+                  <WhatsAppIcon className="w-3.5 h-3.5" />
                   {WHATSAPP_NUMBERS.primary.display}
                 </span>
                 <Phone className="w-3.5 h-3.5 opacity-80" />
@@ -157,13 +157,26 @@ export const SupportModal: React.FC<SupportModalProps> = ({ isOpen, onClose }) =
                 href={buildWhatsAppSupportUrl(WHATSAPP_NUMBERS.secondary.intl, 'Complaint / Support')}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="flex items-center justify-between px-3.5 py-2.5 rounded-lg bg-[#111111] hover:bg-neutral-800 text-white text-xs font-bold transition-colors"
+                className="flex items-center justify-between px-3 py-2.5 rounded-lg bg-[#111111] hover:bg-neutral-800 text-white text-xs font-bold transition-colors"
               >
                 <span className="inline-flex items-center gap-1.5 font-mono-num">
-                  <WhatsAppIcon className="w-4 h-4 text-[#25D366]" />
+                  <WhatsAppIcon className="w-3.5 h-3.5 text-[#25D366]" />
                   {WHATSAPP_NUMBERS.secondary.display}
                 </span>
                 <Phone className="w-3.5 h-3.5 text-[#25D366] opacity-80" />
+              </a>
+
+              <a
+                href={buildWhatsAppSupportUrl(WHATSAPP_NUMBERS.tertiary.intl, 'Order / Support')}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="flex items-center justify-between px-3 py-2.5 rounded-lg bg-[#0F766E] hover:bg-[#115E59] text-white text-xs font-bold transition-colors"
+              >
+                <span className="inline-flex items-center gap-1.5 font-mono-num">
+                  <WhatsAppIcon className="w-3.5 h-3.5" />
+                  {WHATSAPP_NUMBERS.tertiary.display}
+                </span>
+                <Phone className="w-3.5 h-3.5 opacity-80" />
               </a>
             </div>
           </div>

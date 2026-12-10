@@ -53,7 +53,7 @@
     />
     <meta name="twitter:image" content="https://zenovamart.indevs.in/assets/hero-banner-studio.jpg" />
     <meta name="twitter:image:alt" content="Zenova Mart Pakistan Online Storefront" />
-    <script type="application/ld+json">
+    <script id="zenova-core-jsonld" type="application/ld+json">
       {
         "@context": "https://schema.org",
         "@graph": [
@@ -64,27 +64,29 @@
             "alternateName": ["Zenova Mart Pakistan", "ZenovaMart"],
             "url": "https://zenovamart.indevs.in/",
             "logo": "https://zenovamart.indevs.in/zenova-logo-512.png",
-            "contactPoint": {
-              "@type": "ContactPoint",
-              "telephone": "+92-336-7887262",
-              "contactType": "customer service",
-              "areaServed": "PK",
-              "availableLanguage": ["en", "ur"]
-            }
-          },
-          {
-            "@type": "OnlineStore",
-            "@id": "https://zenovamart.indevs.in/#store",
-            "name": "Zenova Mart",
-            "url": "https://zenovamart.indevs.in/",
-            "description": "Shop Zenova Mart Pakistan for homeware, smart gadgets, fashion and everyday essentials with fast nationwide Cash on Delivery and WhatsApp order support.",
-            "currenciesAccepted": "PKR",
-            "paymentAccepted": "Cash on Delivery",
-            "priceRange": "PKR",
-            "areaServed": {
-              "@type": "Country",
-              "name": "Pakistan"
-            }
+            "contactPoint": [
+              {
+                "@type": "ContactPoint",
+                "telephone": "+92-336-7887262",
+                "contactType": "sales",
+                "areaServed": "PK",
+                "availableLanguage": ["en", "ur"]
+              },
+              {
+                "@type": "ContactPoint",
+                "telephone": "+92-321-4883442",
+                "contactType": "customer service",
+                "areaServed": "PK",
+                "availableLanguage": ["en", "ur"]
+              },
+              {
+                "@type": "ContactPoint",
+                "telephone": "+92-331-4425942",
+                "contactType": "sales",
+                "areaServed": "PK",
+                "availableLanguage": ["en", "ur"]
+              }
+            ]
           },
           {
             "@type": "WebSite",
@@ -98,6 +100,85 @@
               "@type": "SearchAction",
               "target": "https://zenovamart.indevs.in/?q={search_term_string}",
               "query-input": "required name=search_term_string"
+            }
+          }
+        ]
+      }
+    </script>
+    <script id="zenova-geo-jsonld" type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "OnlineStore",
+        "@id": "https://zenovamart.indevs.in/#store",
+        "name": "Zenova Mart",
+        "url": "https://zenovamart.indevs.in/",
+        "description": "Zenova Mart Pakistan (zenovamart.indevs.in) is a direct-to-consumer e-commerce marketplace specializing in affordable everyday essentials, home organization, smart gadgets, and seasonal fashion priced transparently in Pakistani Rupees (PKR) with nationwide Cash on Delivery.",
+        "currenciesAccepted": "PKR",
+        "paymentAccepted": "Cash on Delivery",
+        "priceRange": "PKR",
+        "telephone": "+92-336-7887262",
+        "address": {
+          "@type": "PostalAddress",
+          "addressCountry": "PK"
+        },
+        "areaServed": [
+          { "@type": "Country", "name": "Pakistan" },
+          { "@type": "City", "name": "Karachi", "containedInPlace": { "@type": "Country", "name": "Pakistan" } },
+          { "@type": "City", "name": "Lahore", "containedInPlace": { "@type": "Country", "name": "Pakistan" } },
+          { "@type": "City", "name": "Islamabad", "containedInPlace": { "@type": "Country", "name": "Pakistan" } },
+          { "@type": "City", "name": "Rawalpindi", "containedInPlace": { "@type": "Country", "name": "Pakistan" } },
+          { "@type": "City", "name": "Faisalabad", "containedInPlace": { "@type": "Country", "name": "Pakistan" } },
+          { "@type": "City", "name": "Multan", "containedInPlace": { "@type": "Country", "name": "Pakistan" } },
+          { "@type": "City", "name": "Gujranwala", "containedInPlace": { "@type": "Country", "name": "Pakistan" } },
+          { "@type": "City", "name": "Sialkot", "containedInPlace": { "@type": "Country", "name": "Pakistan" } },
+          { "@type": "City", "name": "Peshawar", "containedInPlace": { "@type": "Country", "name": "Pakistan" } },
+          { "@type": "City", "name": "Quetta", "containedInPlace": { "@type": "Country", "name": "Pakistan" } },
+          { "@type": "City", "name": "Hyderabad", "containedInPlace": { "@type": "Country", "name": "Pakistan" } }
+        ]
+      }
+    </script>
+    <script id="zenova-aeo-jsonld" type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "FAQPage",
+        "@id": "https://zenovamart.indevs.in/#faq",
+        "name": "Quick Answers About Zenova Mart Pakistan (COD, Delivery & Returns)",
+        "url": "https://zenovamart.indevs.in/",
+        "inLanguage": "en-PK",
+        "isPartOf": {
+          "@id": "https://zenovamart.indevs.in/#website"
+        },
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "Does Zenova Mart offer Cash on Delivery across Pakistan?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Yes. Zenova Mart delivers nationwide across Karachi, Lahore, Islamabad, Rawalpindi, Faisalabad, Multan, Peshawar, Quetta, and all serviceable towns via PostEx, Speedaf, and TCS with full Cash on Delivery in PKR."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "What are the delivery charges and delivery times at Zenova Mart?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Standard nationwide delivery is Rs. 250 per order (or free when free-shipping promotions are active). Major cities typically receive parcels within 2–4 working days."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How does the 7-day return and 30-day price adjustment policy work?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "If an item arrives damaged, defective, or different from its listing photos, customers can request a free return or replacement within 7 days via WhatsApp (0336-7887262, 0321-4883442, or 0331-4425942) or the Support Center."
+            }
+          },
+          {
+            "@type": "Question",
+            "name": "How can I confirm or track my Cash on Delivery order?",
+            "acceptedAnswer": {
+              "@type": "Answer",
+              "text": "Immediately after placing a COD order, you receive an order reference code (ZM-XXXX) with instant SMS and WhatsApp confirmation triggers plus account order tracking."
             }
           }
         ]
