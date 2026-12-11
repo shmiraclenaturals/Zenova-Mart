@@ -136,6 +136,7 @@ import {
 } from '../utils/markazImport';
 import { formatPkr, getDisplayProductId, safeLogoSrc } from '../utils/whatsapp';
 import { AdminAnalyticsDashboard } from './AdminAnalyticsDashboard';
+import { AdminMarkazImportTab } from './AdminMarkazImportTab';
 import { AdminSeoAeoGeoStudio } from './AdminSeoAeoGeoStudio';
 import { FirebaseAuthErrorBanner } from './FirebaseAuthErrorBanner';
 import { FacebookSvg, InstagramSvg, TikTokSvg } from './SocialLinksRow';
@@ -155,6 +156,7 @@ type AdminTab =
   | 'analytics'
   | 'inventory'
   | 'categories'
+  | 'markaz'
   | 'storefront'
   | 'seo'
   | 'orders'
@@ -477,7 +479,6 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [backupDetectedMarkazText, setBackupDetectedMarkazText] = useState<string | null>(null);
 
   // Markaz App JSON Product Importer State
-  const [showMarkazModal, setShowMarkazModal] = useState(false);
   const [markazFileName, setMarkazFileName] = useState('');
   const [markazRawJson, setMarkazRawJson] = useState('');
   const [markazProfitMode, setMarkazProfitMode] =
@@ -494,6 +495,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [markazParseError, setMarkazParseError] = useState('');
   const [markazImporting, setMarkazImporting] = useState(false);
   const [markazImportProgress, setMarkazImportProgress] = useState('');
+  const [markazLastImportSummary, setMarkazLastImportSummary] = useState('');
 
   const showToast = (msg: string) => {
     setToast(msg);
@@ -503,7 +505,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const openMarkazImportModal = (prefillRawText?: string, prefillName?: string) => {
     setMarkazParseError('');
     setMarkazImportProgress('');
-    setShowMarkazModal(true);
+    setActiveTab('markaz');
     if (prefillRawText) {
       setMarkazRawJson(prefillRawText);
       setMarkazFileName(prefillName || 'markaz-products.json');
@@ -575,9 +577,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     }
   };
 
-  const processMarkazJsonFile = async (file: File, openReviewModalOnSuccess: boolean) => {
+  const processMarkazJsonFile = async (file: File, openDedicatedTabOnSuccess: boolean) => {
     setMarkazParseError('');
     setMarkazImportProgress('');
+    setMarkazLastImportSummary('');
     setMarkazFileName(file.name);
     try {
       if (file.size > 20 * 1024 * 1024) {
@@ -586,8 +589,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       const text = await file.text();
       setMarkazRawJson(text);
       const ok = runParseMarkazText(text);
-      if (ok && openReviewModalOnSuccess) {
-        setShowMarkazModal(true);
+      if (ok && openDedicatedTabOnSuccess) {
+        setActiveTab('markaz');
       }
     } catch (err) {
       setMarkazParsedItems([]);
@@ -600,21 +603,24 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
   const handleSelectMarkazJsonFile = async (
     e: React.ChangeEvent<HTMLInputElement>,
-    openReviewModalOnSuccess = false
+    openDedicatedTabOnSuccess = false
   ) => {
     const file = e.target.files?.[0];
     e.target.value = '';
     if (!file) return;
-    await processMarkazJsonFile(file, openReviewModalOnSuccess);
+    await processMarkazJsonFile(file, openDedicatedTabOnSuccess);
   };
 
-  const handleDropMarkazFile = async (e: React.DragEvent<HTMLElement>) => {
+  const handleDropMarkazFile = async (
+    e: React.DragEvent<HTMLElement>,
+    openDedicatedTabOnSuccess = true
+  ) => {
     e.preventDefault();
     e.stopPropagation();
     setMarkazDragOver(false);
     const file = e.dataTransfer.files?.[0];
     if (!file) return;
-    await processMarkazJsonFile(file, true);
+    await processMarkazJsonFile(file, openDedicatedTabOnSuccess);
   };
 
   const handleDownloadSampleMarkazJson = () => {
@@ -695,8 +701,6 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         return;
       }
 
-      setShowMarkazModal(false);
-      setActiveTab('inventory');
       setMarkazRawJson('');
       setMarkazFileName('');
       setMarkazParsedItems([]);
@@ -726,11 +730,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         );
       }
       const summaryLabel = parts.length > 0 ? parts.join(', ') : 'Markaz catalog';
-      showToast(
+      const msg =
         result.failedCount > 0
           ? `Imported ${summaryLabel} (${result.failedCount} product(s) failed).`
-          : `Imported ${summaryLabel} to Zenova Mart!`
-      );
+          : `Imported ${summaryLabel} to Zenova Mart!`;
+      setMarkazLastImportSummary(msg);
+      showToast(msg);
     } catch (err) {
       setMarkazParseError(
         err instanceof Error ? err.message : 'Failed to import Markaz JSON catalog.'
@@ -2937,6 +2942,30 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
             <button
               type="button"
+              onClick={() => setActiveTab('markaz')}
+              className={`px-3.5 py-2.5 rounded-lg text-xs font-semibold flex items-center justify-between gap-2.5 whitespace-nowrap transition-colors cursor-pointer ${
+                activeTab === 'markaz'
+                  ? 'bg-[#FB7701] text-white'
+                  : 'text-neutral-300 hover:bg-neutral-800 hover:text-white'
+              }`}
+            >
+              <span className="flex items-center gap-2.5">
+                <Upload className="w-4 h-4" />
+                Markaz App Import
+              </span>
+              <span
+                className={`text-[10px] px-1.5 py-0.5 rounded font-bold ${
+                  activeTab === 'markaz'
+                    ? 'bg-white/20 text-white'
+                    : 'bg-emerald-500/20 text-emerald-300'
+                }`}
+              >
+                JSON
+              </span>
+            </button>
+
+            <button
+              type="button"
               onClick={() => setActiveTab('orders')}
               className={`px-3.5 py-2.5 rounded-lg text-xs font-semibold flex items-center justify-between gap-2.5 whitespace-nowrap transition-colors cursor-pointer ${
                 activeTab === 'orders'
@@ -3090,7 +3119,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           <div className="flex items-center gap-2 text-xs text-neutral-500">
             <span className="font-semibold text-neutral-900">Zenova Mart</span>
             <span>/</span>
-            <span className="capitalize">{activeTab}</span>
+            <span className="capitalize">
+              {activeTab === 'markaz' ? 'Markaz App Import' : activeTab}
+            </span>
             <span className="hidden sm:inline-flex items-center gap-1 ml-2 px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-semibold">
               <Shield className="w-3 h-3" />
               {adminRole}
@@ -3325,15 +3356,15 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     </div>
                     <button
                       type="button"
-                      onClick={() => setShowMarkazModal(true)}
+                      onClick={() => setActiveTab('markaz')}
                       className="px-3.5 py-1.5 rounded-lg bg-[#FB7701] hover:bg-[#e56a00] text-white text-xs font-bold cursor-pointer"
                     >
-                      Review &amp; Bulk Import
+                      Open Markaz Importer →
                     </button>
                   </div>
                 )}
 
-                {markazParseError && !showMarkazModal && (
+                {markazParseError && (
                   <div className="mt-3 rounded-lg bg-red-50 border border-red-200 px-3 py-2 text-xs text-red-800 flex items-center justify-between gap-2">
                     <span className="flex items-center gap-1.5">
                       <ShieldAlert className="w-4 h-4 text-red-600 shrink-0" />
@@ -4194,6 +4225,98 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 })}
               </div>
             </div>
+          )}
+
+          {/* TAB 3B: MARKAZ APP JSON PRODUCT & CATEGORY IMPORTER */}
+          {activeTab === 'markaz' && (
+            <AdminMarkazImportTab
+              categories={categories}
+              markazFileName={markazFileName}
+              markazRawJson={markazRawJson}
+              markazProfitMode={markazProfitMode}
+              markazProfitValue={markazProfitValue}
+              markazDefaultCategory={markazDefaultCategory}
+              markazPublishActive={markazPublishActive}
+              markazParsedItems={markazParsedItems}
+              markazParsedCategories={markazParsedCategories}
+              markazDetectedFormat={markazDetectedFormat}
+              markazWarnings={markazWarnings}
+              markazSkippedCount={markazSkippedCount}
+              markazParseError={markazParseError}
+              markazImporting={markazImporting}
+              markazImportProgress={markazImportProgress}
+              markazLastImportSummary={markazLastImportSummary}
+              onSelectFile={(e) => void handleSelectMarkazJsonFile(e, false)}
+              onDropFile={(e) => void handleDropMarkazFile(e, false)}
+              onRawJsonChange={(next) => {
+                setMarkazLastImportSummary('');
+                setMarkazRawJson(next);
+                runParseMarkazText(next);
+              }}
+              onLoadSample={() => {
+                setMarkazLastImportSummary('');
+                setMarkazFileName('markaz-sample-products.json');
+                setMarkazRawJson(SAMPLE_MARKAZ_JSON);
+                runParseMarkazText(SAMPLE_MARKAZ_JSON);
+              }}
+              onDownloadSample={handleDownloadSampleMarkazJson}
+              onClearJson={() => {
+                setMarkazLastImportSummary('');
+                setMarkazRawJson('');
+                setMarkazFileName('');
+                setMarkazParsedItems([]);
+                setMarkazParsedCategories([]);
+                setMarkazDetectedFormat('');
+                setMarkazWarnings([]);
+                setMarkazSkippedCount(0);
+                setMarkazParseError('');
+              }}
+              onPricingChange={handleMarkazPricingChange}
+              onDefaultCategoryChange={(nextCat) => {
+                setMarkazDefaultCategory(nextCat);
+                if (markazRawJson.trim()) {
+                  runParseMarkazText(
+                    markazRawJson,
+                    markazProfitMode,
+                    markazProfitValue,
+                    nextCat,
+                    markazPublishActive
+                  );
+                }
+              }}
+              onVisibilityChange={(nextAct) => {
+                setMarkazPublishActive(nextAct);
+                setMarkazParsedItems((prev) =>
+                  prev.map((item) => ({ ...item, isActive: nextAct }))
+                );
+              }}
+              onToggleAllCategories={(selected) =>
+                setMarkazParsedCategories((prev) => prev.map((cat) => ({ ...cat, selected })))
+              }
+              onToggleCategory={(tempId, selected) =>
+                setMarkazParsedCategories((prev) =>
+                  prev.map((row) => (row.tempId === tempId ? { ...row, selected } : row))
+                )
+              }
+              onToggleAllProducts={(selected) =>
+                setMarkazParsedItems((prev) => prev.map((item) => ({ ...item, selected })))
+              }
+              onToggleProduct={(tempId, selected) =>
+                setMarkazParsedItems((prev) =>
+                  prev.map((row) => (row.tempId === tempId ? { ...row, selected } : row))
+                )
+              }
+              onUpdateProduct={(tempId, updater) =>
+                setMarkazParsedItems((prev) =>
+                  prev.map((row) => (row.tempId === tempId ? updater(row) : row))
+                )
+              }
+              onRemoveProduct={(tempId) =>
+                setMarkazParsedItems((prev) => prev.filter((row) => row.tempId !== tempId))
+              }
+              onPublish={() => void handleMarkazImportPublish()}
+              onOpenInventoryTab={() => setActiveTab('inventory')}
+            />
           )}
 
           {/* TAB 4: ORDERS MANAGEMENT */}
@@ -8089,579 +8212,6 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         </div>
       )}
 
-      {/* MARKAZ APP JSON PRODUCT IMPORTER MODAL */}
-      {showMarkazModal && (
-        <div
-          className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-3 sm:p-4 overflow-y-auto"
-          onClick={() => !markazImporting && setShowMarkazModal(false)}
-        >
-          <div
-            className="w-full max-w-4xl bg-white rounded-2xl shadow-2xl border border-neutral-200 overflow-hidden my-4"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="px-5 py-4 border-b border-neutral-200 bg-neutral-900 text-white flex items-center justify-between gap-3">
-              <div>
-                <h3 className="text-base font-bold flex items-center gap-2">
-                  <Sparkles className="w-4 h-4 text-[#FB7701]" />
-                  Markaz App JSON Product &amp; Category Importer
-                </h3>
-                <p className="text-[11px] text-neutral-300 mt-0.5">
-                  Upload a Markaz `.json` export or paste JSON below — auto-import categories/subcategories, set profit margins, and bulk publish to Zenova Mart.
-                </p>
-              </div>
-              <button
-                type="button"
-                disabled={markazImporting}
-                onClick={() => setShowMarkazModal(false)}
-                className="w-8 h-8 rounded-full hover:bg-neutral-800 flex items-center justify-center cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <div className="p-5 space-y-4 max-h-[82vh] overflow-y-auto">
-              {/* Step 1: Upload File or Paste JSON */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <div className="space-y-2.5">
-                  <label className="block rounded-xl border-2 border-dashed border-emerald-400 hover:border-[#FB7701] bg-emerald-50/50 hover:bg-orange-50/40 p-5 text-center cursor-pointer transition-colors">
-                    <Upload className="w-6 h-6 text-emerald-700 mx-auto mb-2" />
-                    <p className="text-xs font-bold text-neutral-900">
-                      {markazFileName
-                        ? `Loaded: ${markazFileName}`
-                        : 'Click to Select Markaz Export File (.json)'}
-                    </p>
-                    <p className="text-[11px] text-neutral-600 mt-1">
-                      Supports single product, arrays `[...]`, or `{`{ categories: [...], products: [...] }`}` up to 20 MB
-                    </p>
-                    <input
-                      type="file"
-                      accept=".json,application/json"
-                      onChange={(e) => void handleSelectMarkazJsonFile(e, false)}
-                      className="hidden"
-                    />
-                  </label>
-
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setMarkazFileName('markaz-sample-products.json');
-                        setMarkazRawJson(SAMPLE_MARKAZ_JSON);
-                        runParseMarkazText(SAMPLE_MARKAZ_JSON);
-                      }}
-                      className="px-3 py-1.5 rounded-lg border border-neutral-300 hover:border-[#FB7701] text-[11px] font-semibold text-neutral-800 cursor-pointer"
-                    >
-                      Load Sample Markaz JSON
-                    </button>
-                    <button
-                      type="button"
-                      onClick={handleDownloadSampleMarkazJson}
-                      className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-neutral-300 hover:border-neutral-500 text-[11px] font-semibold text-neutral-700 cursor-pointer"
-                    >
-                      <Download className="w-3 h-3" />
-                      Download Sample (.json)
-                    </button>
-                  </div>
-                </div>
-
-                <div className="space-y-1.5">
-                  <div className="flex items-center justify-between">
-                    <label className="text-xs font-bold text-neutral-800">
-                      Or Paste Markaz JSON Content
-                    </label>
-                    {markazRawJson && (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          setMarkazRawJson('');
-                          setMarkazFileName('');
-                          setMarkazParsedItems([]);
-                          setMarkazParsedCategories([]);
-                          setMarkazDetectedFormat('');
-                          setMarkazWarnings([]);
-                          setMarkazParseError('');
-                        }}
-                        className="text-[11px] font-semibold text-red-600 hover:underline cursor-pointer"
-                      >
-                        Clear JSON
-                      </button>
-                    )}
-                  </div>
-                  <textarea
-                    rows={5}
-                    value={markazRawJson}
-                    onChange={(e) => {
-                      const next = e.target.value;
-                      setMarkazRawJson(next);
-                      runParseMarkazText(next);
-                    }}
-                    placeholder='Paste Markaz JSON here, e.g. [{"title":"Lawn Suit","price":2150,"images":["https://..."]}]'
-                    className="w-full px-3 py-2 rounded-xl border border-neutral-300 font-mono text-[11px] bg-neutral-50 focus:bg-white focus:outline-none focus:border-[#FB7701]"
-                  />
-                </div>
-              </div>
-
-              {/* Step 2: Reseller Profit & Category Settings */}
-              <div className="rounded-xl bg-neutral-50 border border-neutral-200 p-3.5 grid grid-cols-1 sm:grid-cols-4 gap-3">
-                <div>
-                  <label className="block text-[11px] font-bold text-neutral-700 mb-1">
-                    Reseller Profit Mode
-                  </label>
-                  <select
-                    value={markazProfitMode}
-                    onChange={(e) =>
-                      handleMarkazPricingChange(
-                        e.target.value as MarkazPricingOptions['profitMode'],
-                        markazProfitValue
-                      )
-                    }
-                    className="w-full px-2.5 py-2 rounded-lg border border-neutral-300 bg-white text-xs font-semibold"
-                  >
-                    <option value="fixed_pkr">+ Fixed Profit (PKR)</option>
-                    <option value="percent">+ Percentage Markup (%)</option>
-                    <option value="none">Keep File Price (Rs. 0 Profit)</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-bold text-neutral-700 mb-1">
-                    {markazProfitMode === 'percent' ? 'Profit Markup (%)' : 'Your Profit (PKR)'}
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    disabled={markazProfitMode === 'none'}
-                    value={markazProfitMode === 'none' ? '0' : markazProfitValue}
-                    onChange={(e) => handleMarkazPricingChange(markazProfitMode, e.target.value)}
-                    className="w-full px-2.5 py-2 rounded-lg border border-neutral-300 bg-white font-mono-num text-xs disabled:opacity-50"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-bold text-neutral-700 mb-1">
-                    Target Store Category
-                  </label>
-                  <select
-                    value={markazDefaultCategory}
-                    onChange={(e) => {
-                      const nextCat = e.target.value;
-                      setMarkazDefaultCategory(nextCat);
-                      if (markazRawJson.trim()) {
-                        runParseMarkazText(
-                          markazRawJson,
-                          markazProfitMode,
-                          markazProfitValue,
-                          nextCat,
-                          markazPublishActive
-                        );
-                      }
-                    }}
-                    className="w-full px-2.5 py-2 rounded-lg border border-neutral-300 bg-white text-xs font-semibold"
-                  >
-                    <option value="AUTO">Auto-Match Best Category</option>
-                    {categories.map((c) => (
-                      <option key={c.name} value={c.name}>
-                        {c.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-[11px] font-bold text-neutral-700 mb-1">
-                    Storefront Visibility
-                  </label>
-                  <select
-                    value={markazPublishActive ? 'active' : 'hidden'}
-                    onChange={(e) => {
-                      const nextAct = e.target.value === 'active';
-                      setMarkazPublishActive(nextAct);
-                      setMarkazParsedItems((prev) =>
-                        prev.map((item) => ({ ...item, isActive: nextAct }))
-                      );
-                    }}
-                    className="w-full px-2.5 py-2 rounded-lg border border-neutral-300 bg-white text-xs font-semibold"
-                  >
-                    <option value="active">Publish Live Immediately</option>
-                    <option value="hidden">Save as Hidden Draft</option>
-                  </select>
-                </div>
-              </div>
-
-              {markazParseError && (
-                <div className="rounded-xl bg-red-50 border border-red-200 p-3 text-xs text-red-800 flex items-start gap-2">
-                  <ShieldAlert className="w-4 h-4 text-red-600 shrink-0 mt-0.5" />
-                  <span>{markazParseError}</span>
-                </div>
-              )}
-
-              {markazWarnings.length > 0 && (
-                <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs text-amber-900 space-y-1">
-                  {markazWarnings.map((w, i) => (
-                    <p key={i}>• {w}</p>
-                  ))}
-                </div>
-              )}
-
-              {/* Step 3A: Parsed Categories & Subcategories Preview */}
-              {markazParsedCategories.length > 0 && (
-                <div className="space-y-2">
-                  <div className="flex flex-wrap items-center justify-between gap-2 bg-orange-50 border border-orange-200 rounded-xl px-3.5 py-2.5 text-xs">
-                    <div className="flex items-center gap-2 text-orange-950 font-bold">
-                      <FolderTree className="w-4 h-4 text-[#FB7701] shrink-0" />
-                      <span>
-                        {markazParsedCategories.filter((c) => c.selected).length}/
-                        {markazParsedCategories.length} Categories &amp; Subcategories
-                      </span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setMarkazParsedCategories((prev) =>
-                            prev.map((cat) => ({ ...cat, selected: true }))
-                          )
-                        }
-                        className="text-[11px] font-bold text-[#FB7701] hover:underline cursor-pointer"
-                      >
-                        Select All
-                      </button>
-                      <span className="text-neutral-300">|</span>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setMarkazParsedCategories((prev) =>
-                            prev.map((cat) => ({ ...cat, selected: false }))
-                          )
-                        }
-                        className="text-[11px] font-bold text-neutral-600 hover:underline cursor-pointer"
-                      >
-                        Deselect All
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-44 overflow-y-auto pr-1">
-                    {markazParsedCategories.map((cat) => (
-                      <label
-                        key={cat.tempId}
-                        className={`flex items-start gap-2.5 rounded-xl border p-2.5 cursor-pointer transition-colors ${
-                          cat.selected
-                            ? 'border-neutral-300 bg-white'
-                            : 'border-neutral-200 bg-neutral-50 opacity-60'
-                        }`}
-                      >
-                        <input
-                          type="checkbox"
-                          checked={cat.selected}
-                          onChange={(e) => {
-                            const checked = e.target.checked;
-                            setMarkazParsedCategories((prev) =>
-                              prev.map((row) =>
-                                row.tempId === cat.tempId ? { ...row, selected: checked } : row
-                              )
-                            );
-                          }}
-                          className="w-4 h-4 mt-0.5 rounded border-neutral-300 text-[#FB7701] cursor-pointer"
-                        />
-                        <OrderItemThumb
-                          primaryUrl={cat.imageUrl}
-                          fallbackUrl={getCategoryDefaultImage(cat.name)}
-                          title={cat.name}
-                          sizeClass="w-10 h-10"
-                        />
-                        <div className="min-w-0 flex-1">
-                          <div className="flex flex-wrap items-center gap-1.5">
-                            <span className="text-xs font-bold text-neutral-900 truncate">
-                              {cat.name}
-                            </span>
-                            {!cat.existsInStore ? (
-                              <span className="px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 text-[9px] font-bold">
-                                NEW CATEGORY
-                              </span>
-                            ) : cat.missingSubcategoriesCount > 0 ? (
-                              <span className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 text-[9px] font-bold">
-                                +{cat.missingSubcategoriesCount} NEW SUB
-                              </span>
-                            ) : (
-                              <span className="px-1.5 py-0.5 rounded bg-neutral-100 text-neutral-600 text-[9px] font-semibold">
-                                IN STORE
-                              </span>
-                            )}
-                          </div>
-                          {cat.subcategories.length > 0 && (
-                            <p className="text-[10px] text-neutral-500 mt-0.5 truncate">
-                              {cat.subcategories.map((s) => s.name).join(' · ')}
-                            </p>
-                          )}
-                        </div>
-                      </label>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {/* Step 3B: Parsed Products Preview & Inline Editor */}
-              {markazParsedItems.length > 0 && (
-                <div className="space-y-3">
-                  <div className="flex flex-wrap items-center justify-between gap-2 bg-emerald-50 border border-emerald-200 rounded-xl px-3.5 py-2.5 text-xs">
-                    <div className="flex flex-wrap items-center gap-2 text-emerald-950">
-                      <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
-                      <span className="font-bold">
-                        {markazParsedItems.filter((i) => i.selected).length}/{markazParsedItems.length} Products Ready
-                      </span>
-                      {markazDetectedFormat && (
-                        <span className="px-2 py-0.5 rounded bg-white border border-emerald-200 text-[10px] font-semibold text-emerald-800">
-                          {markazDetectedFormat}
-                        </span>
-                      )}
-                      {markazSkippedCount > 0 && (
-                        <span className="text-[11px] text-amber-800">
-                          ({markazSkippedCount} incomplete entries skipped)
-                        </span>
-                      )}
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setMarkazParsedItems((prev) =>
-                            prev.map((item) => ({ ...item, selected: true }))
-                          )
-                        }
-                        className="text-[11px] font-bold text-emerald-800 hover:underline cursor-pointer"
-                      >
-                        Select All
-                      </button>
-                      <span className="text-neutral-300">|</span>
-                      <button
-                        type="button"
-                        onClick={() =>
-                          setMarkazParsedItems((prev) =>
-                            prev.map((item) => ({ ...item, selected: false }))
-                          )
-                        }
-                        className="text-[11px] font-bold text-neutral-600 hover:underline cursor-pointer"
-                      >
-                        Deselect All
-                      </button>
-                    </div>
-                  </div>
-
-                  <div className="space-y-2.5 max-h-[340px] overflow-y-auto pr-1">
-                    {markazParsedItems.map((item) => (
-                      <div
-                        key={item.tempId}
-                        className={`rounded-xl border p-3 transition-colors ${
-                          item.selected
-                            ? 'border-neutral-300 bg-white'
-                            : 'border-neutral-200 bg-neutral-50 opacity-60'
-                        }`}
-                      >
-                        <div className="flex flex-col sm:flex-row sm:items-center gap-3">
-                          <div className="flex items-center gap-2.5 shrink-0">
-                            <input
-                              type="checkbox"
-                              checked={item.selected}
-                              onChange={(e) => {
-                                const checked = e.target.checked;
-                                setMarkazParsedItems((prev) =>
-                                  prev.map((row) =>
-                                    row.tempId === item.tempId ? { ...row, selected: checked } : row
-                                  )
-                                );
-                              }}
-                              className="w-4 h-4 rounded border-neutral-300 text-[#FB7701] cursor-pointer"
-                            />
-                            <OrderItemThumb
-                              primaryUrl={item.imageUrl}
-                              fallbackUrl={getCategoryDefaultImage(item.category)}
-                              title={item.title}
-                              sizeClass="w-14 h-14"
-                            />
-                          </div>
-
-                          <div className="flex-1 min-w-0 grid grid-cols-1 sm:grid-cols-12 gap-2 items-center">
-                            <div className="sm:col-span-5">
-                              <label className="block text-[10px] font-semibold text-neutral-500 mb-0.5">
-                                Product Title
-                              </label>
-                              <input
-                                type="text"
-                                value={item.title}
-                                onChange={(e) => {
-                                  const val = e.target.value;
-                                  setMarkazParsedItems((prev) =>
-                                    prev.map((row) =>
-                                      row.tempId === item.tempId ? { ...row, title: val } : row
-                                    )
-                                  );
-                                }}
-                                className="w-full px-2.5 py-1.5 rounded-lg border border-neutral-300 text-xs font-semibold"
-                              />
-                              <p className="text-[10px] text-neutral-500 mt-1 truncate">
-                                SKU: <span className="font-mono-num font-semibold">{item.sku}</span> ·{' '}
-                                {item.gallery.length} photo{item.gallery.length > 1 ? 's' : ''} ·{' '}
-                                Colors: {item.colors.slice(0, 3).join(', ')}
-                              </p>
-                            </div>
-
-                            <div className="sm:col-span-3">
-                              <label className="block text-[10px] font-semibold text-neutral-500 mb-0.5">
-                                Category
-                              </label>
-                              <select
-                                value={item.category}
-                                onChange={(e) => {
-                                  const nextCat = e.target.value;
-                                  const matched = categories.find((c) => c.name === nextCat);
-                                  const nextSub =
-                                    matched?.subcategories[0]?.name || nextCat;
-                                  setMarkazParsedItems((prev) =>
-                                    prev.map((row) =>
-                                      row.tempId === item.tempId
-                                        ? { ...row, category: nextCat, subcategory: nextSub }
-                                        : row
-                                    )
-                                  );
-                                }}
-                                className="w-full px-2 py-1.5 rounded-lg border border-neutral-300 bg-white text-xs"
-                              >
-                                {!categories.some((c) => c.name === item.category) && (
-                                  <option value={item.category}>{item.category}</option>
-                                )}
-                                {categories.map((c) => (
-                                  <option key={c.name} value={c.name}>
-                                    {c.name}
-                                  </option>
-                                ))}
-                              </select>
-                            </div>
-
-                            <div className="sm:col-span-2">
-                              <label className="block text-[10px] font-semibold text-neutral-500 mb-0.5">
-                                Sale Price (Cost {formatPkr(item.costPricePkr)})
-                              </label>
-                              <input
-                                type="number"
-                                min="1"
-                                value={item.pricePkr}
-                                onChange={(e) => {
-                                  const nextP = Math.max(1, Number(e.target.value) || 1);
-                                  setMarkazParsedItems((prev) =>
-                                    prev.map((row) =>
-                                      row.tempId === item.tempId
-                                        ? {
-                                            ...row,
-                                            pricePkr: nextP,
-                                            originalPricePkr: Math.max(nextP, row.originalPricePkr),
-                                          }
-                                        : row
-                                    )
-                                  );
-                                }}
-                                className="w-full px-2 py-1.5 rounded-lg border border-neutral-300 font-mono-num text-xs font-bold text-[#FB7701]"
-                              />
-                            </div>
-
-                            <div className="sm:col-span-2 flex items-end gap-1.5">
-                              <div className="flex-1">
-                                <label className="block text-[10px] font-semibold text-neutral-500 mb-0.5">
-                                  Stock
-                                </label>
-                                <input
-                                  type="number"
-                                  min="0"
-                                  value={item.stock}
-                                  onChange={(e) => {
-                                    const nextS = Math.max(0, Number(e.target.value) || 0);
-                                    const nextStatus: StockStatus =
-                                      nextS <= 0
-                                        ? 'out_of_stock'
-                                        : nextS <= 10
-                                        ? 'low_stock'
-                                        : 'in_stock';
-                                    setMarkazParsedItems((prev) =>
-                                      prev.map((row) =>
-                                        row.tempId === item.tempId
-                                          ? {
-                                              ...row,
-                                              stock: nextS,
-                                              stockStatus: nextStatus,
-                                              isAvailable: nextS > 0,
-                                            }
-                                          : row
-                                      )
-                                    );
-                                  }}
-                                  className="w-full px-2 py-1.5 rounded-lg border border-neutral-300 font-mono-num text-xs"
-                                />
-                              </div>
-                              <button
-                                type="button"
-                                aria-label={`Remove ${item.title}`}
-                                onClick={() =>
-                                  setMarkazParsedItems((prev) =>
-                                    prev.filter((row) => row.tempId !== item.tempId)
-                                  )
-                                }
-                                className="p-1.5 rounded-lg border border-neutral-200 hover:border-red-500 hover:text-red-600 text-neutral-400 cursor-pointer"
-                              >
-                                <Trash2 className="w-3.5 h-3.5" />
-                              </button>
-                            </div>
-                          </div>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
-
-              {markazImporting && markazImportProgress && (
-                <div className="rounded-xl bg-orange-50 border border-orange-200 p-3 text-xs text-orange-900 font-semibold">
-                  {markazImportProgress}
-                </div>
-              )}
-            </div>
-
-            <div className="px-5 py-3.5 border-t border-neutral-200 bg-neutral-50 flex flex-wrap items-center justify-between gap-3">
-              <p className="text-[11px] text-neutral-500">
-                Imported products automatically receive `ZM-` SKU tags &amp; Cash on Delivery badges.
-              </p>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  disabled={markazImporting}
-                  onClick={() => setShowMarkazModal(false)}
-                  className="px-4 py-2 rounded-lg border border-neutral-300 bg-white text-xs font-semibold cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  disabled={
-                    markazImporting ||
-                    (markazParsedItems.filter((i) => i.selected).length === 0 &&
-                      markazParsedCategories.filter((c) => c.selected).length === 0)
-                  }
-                  onClick={() => void handleMarkazImportPublish()}
-                  className="px-5 py-2 rounded-lg bg-[#FB7701] hover:bg-[#e56a00] disabled:opacity-50 text-white text-xs font-bold cursor-pointer flex items-center gap-1.5"
-                >
-                  <Check className="w-3.5 h-3.5" />
-                  {markazImporting
-                    ? 'Publishing to Store...'
-                    : `Import Selected (${
-                        markazParsedItems.filter((i) => i.selected).length
-                      } Products, ${
-                        markazParsedCategories.filter((c) => c.selected).length
-                      } Categories)`}
-                </button>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 };
