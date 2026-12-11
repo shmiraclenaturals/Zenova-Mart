@@ -98,7 +98,7 @@
         "notes": { "type": "string", "maxLength": 300 },
         "paymentMethod": { "type": "string", "enum": ["COD"] },
         "channel": { "type": "string", "enum": ["checkout_cod", "whatsapp_03367887262", "whatsapp_03214883442", "whatsapp_03314425942"] },
-        "status": { "type": "string", "enum": ["Pending", "Confirmed", "Dispatched", "Delivered", "Cancelled"] },
+        "status": { "type": "string", "enum": ["Pending", "Confirmed", "Dispatched", "Shipped", "Delivered", "Cancelled"] },
         "items": { "type": "array" },
         "subtotalPkr": { "type": "number" },
         "deliveryFeePkr": { "type": "number" },

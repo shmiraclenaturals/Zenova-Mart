@@ -1,3 +1,4 @@
+import type { User } from 'firebase/auth';
 import {
   collection,
   deleteDoc,
@@ -23,6 +24,7 @@ import {
 } from '../data/catalog';
 import { auth, db, getSessionId, handleFirestoreError, OperationType } from '../lib/firebase';
 import { sanitizeColorImageIndexes } from '../utils/colorMapping';
+import type { ParsedMarkazCategory, ParsedMarkazProduct } from '../utils/markazImport';
 import { normalizeSocialUrl, safeExternalUrl, safeLogoSrc } from '../utils/whatsapp';
 import {
   fetchStoreConfigFast,
@@ -81,7 +83,7 @@ function normalizeAssetUrl(url: string | undefined): string {
   return url;
 }
 
-async function ensureAdminWriteAccess() {
+async function ensureAdminWriteAccess(): Promise<User> {
   const authWithReady = auth as typeof auth & { authStateReady?: () => Promise<void> };
   if (typeof authWithReady.authStateReady === 'function') {
     await authWithReady.authStateReady();
@@ -112,6 +114,63 @@ async function ensureAdminWriteAccess() {
     }
   }
   return user;
+}
+
+function isFirestorePermissionError(error: unknown): boolean {
+  const code =
+    typeof error === 'object' && error !== null && 'code' in error
+      ? String((error as { code?: unknown }).code || '').toLowerCase()
+      : '';
+  const msg =
+    error instanceof Error
+      ? error.message.toLowerCase()
+      : String(error || '').toLowerCase();
+  return (
+    code.includes('permission-denied') ||
+    msg.includes('permission-denied') ||
+    msg.includes('insufficient permissions')
+  );
+}
+
+async function withAdminPermissionRetry<T>(
+  operationType: OperationType,
+  path: string,
+  fn: (user: User) => Promise<T>
+): Promise<T> {
+  const user = await ensureAdminWriteAccess();
+  try {
+    return await fn(user);
+  } catch (error) {
+    if (isFirestorePermissionError(error)) {
+      try {
+        await user.getIdToken(true);
+        const emailLower = (user.email || '').trim().toLowerCase();
+        if (emailLower && emailLower !== ADMIN_EMAIL.toLowerCase()) {
+          const adminSnap = await getDoc(doc(db, 'admins', user.uid));
+          if (!adminSnap.exists()) {
+            const invite = await findActiveInviteForEmail(emailLower);
+            if (invite && invite.status === 'Active') {
+              await claimInvitedAdminAccess(invite);
+            }
+          }
+        }
+        return await fn(user);
+      } catch (retryError) {
+        handleFirestoreError(retryError, operationType, path);
+      }
+    }
+    handleFirestoreError(error, operationType, path);
+  }
+}
+
+function sanitizeImageCandidate(raw: unknown, fallback: string): string {
+  if (typeof raw === 'string') {
+    const trimmed = raw.trim();
+    if (trimmed.length >= 5 && trimmed.length <= 245000) {
+      return trimmed;
+    }
+  }
+  return fallback;
 }
 
 export function subscribeProducts(
@@ -176,8 +235,6 @@ export function subscribeCategories(
 export async function createProduct(
   input: Omit<Product, 'id' | 'createdAt' | 'updatedAt' | 'createdBy' | 'imageLocked'>
 ): Promise<string> {
-  const user = await ensureAdminWriteAccess();
-
   const cleanTitle = input.title.trim().slice(0, 180);
   const cleanDesc = input.description.trim().slice(0, 2000);
   if (cleanTitle.length < 2) {
@@ -189,7 +246,7 @@ export async function createProduct(
 
   const safeId = slugifyId('zm', cleanTitle).slice(0, 40) + '-' + Date.now().toString(36);
 
-  const stockNum = Math.max(0, Math.round(Number(input.stock) || 0));
+  const stockNum = Math.max(0, Math.min(1000000, Math.round(Number(input.stock) || 0)));
   const resolvedStockStatus: StockStatus =
     input.stockStatus ||
     (stockNum <= 0 ? 'out_of_stock' : stockNum <= 10 ? 'low_stock' : 'in_stock');
@@ -205,57 +262,62 @@ export async function createProduct(
   const cleanCategory = (input.category || 'Featured').trim().slice(0, 80);
   const cleanSubcategory = (input.subcategory || cleanCategory).trim().slice(0, 80);
   const cleanColors = (input.colors || [])
-    .map((c) => c.trim())
+    .map((c) => c.trim().slice(0, 40))
     .filter(Boolean)
     .slice(0, 12);
-  const priceNum = Math.max(1, Math.round(Number(input.pricePkr) || 1));
-  const origPriceNum = Math.max(priceNum, Math.round(Number(input.originalPricePkr) || priceNum));
+  const priceNum = Math.min(10000000, Math.max(1, Math.round(Number(input.pricePkr) || 1)));
+  const origPriceNum = Math.min(
+    20000000,
+    Math.max(priceNum, Math.round(Number(input.originalPricePkr) || priceNum))
+  );
 
-  const resolvedGallery =
-    input.gallery.length > 0 ? input.gallery.slice(0, 6) : [input.imageUrl];
+  const fallbackImg = getCategoryDefaultImage(cleanCategory);
+  const rawGallery = (input.gallery || [])
+    .filter((img): img is string => typeof img === 'string' && img.trim().length >= 5 && img.trim().length <= 245000)
+    .slice(0, 6);
+  const safePrimaryImg = sanitizeImageCandidate(input.imageUrl, rawGallery[0] || fallbackImg);
+  const resolvedGallery = rawGallery.length > 0 ? rawGallery : [safePrimaryImg];
   const cleanColorImageIndexes = sanitizeColorImageIndexes(
     cleanColors,
     input.colorImageIndexes,
     resolvedGallery.length
   );
+  const cleanSpecs = sanitizeSpecsMap(input.specs);
 
-  const payload = {
-    title: cleanTitle,
-    brand: (input.brand || 'ZENOVA').trim().slice(0, 60) || 'ZENOVA',
-    category: cleanCategory.length >= 2 ? cleanCategory : 'Featured',
-    subcategory: cleanSubcategory.length >= 1 ? cleanSubcategory : 'General',
-    description: cleanDesc,
-    pricePkr: priceNum,
-    originalPricePkr: origPriceNum,
-    discountPercent: Math.min(99, Math.max(0, Math.round(Number(input.discountPercent) || 0))),
-    stock: resolvedStockStatus === 'out_of_stock' ? 0 : stockNum,
-    stockStatus: resolvedStockStatus,
-    isAvailable: resolvedAvailable,
-    sku: generatedSku,
-    soldCount: Math.max(0, Math.round(Number(input.soldCount || 0))),
-    rating: Math.min(5, Math.max(0, Number(input.rating || 4.8))),
-    reviewCount: Math.max(0, Math.round(Number(input.reviewCount || 1))),
-    imageUrl: input.imageUrl,
-    gallery: resolvedGallery,
-    colors: cleanColors,
-    ...(Object.keys(cleanColorImageIndexes).length > 0
-      ? { colorImageIndexes: cleanColorImageIndexes }
-      : {}),
-    specs: input.specs || {},
-    badgeText: (input.badgeText || '').trim().slice(0, 40),
-    isActive: Boolean(input.isActive),
-    imageLocked: true as const,
-    createdBy: user.uid,
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-  };
-
-  try {
+  return withAdminPermissionRetry(OperationType.CREATE, `products/${safeId}`, async (user) => {
+    const payload = {
+      title: cleanTitle,
+      brand: (input.brand || 'ZENOVA').trim().slice(0, 60) || 'ZENOVA',
+      category: cleanCategory.length >= 2 ? cleanCategory : 'Featured',
+      subcategory: cleanSubcategory.length >= 1 ? cleanSubcategory : 'General',
+      description: cleanDesc,
+      pricePkr: priceNum,
+      originalPricePkr: origPriceNum,
+      discountPercent: Math.min(99, Math.max(0, Math.round(Number(input.discountPercent) || 0))),
+      stock: resolvedStockStatus === 'out_of_stock' ? 0 : stockNum,
+      stockStatus: resolvedStockStatus,
+      isAvailable: resolvedAvailable,
+      sku: generatedSku,
+      soldCount: Math.max(0, Math.round(Number(input.soldCount || 0))),
+      rating: Math.min(5, Math.max(0, Number(input.rating || 4.8))),
+      reviewCount: Math.max(0, Math.round(Number(input.reviewCount || 1))),
+      imageUrl: safePrimaryImg,
+      gallery: resolvedGallery,
+      colors: cleanColors,
+      ...(Object.keys(cleanColorImageIndexes).length > 0
+        ? { colorImageIndexes: cleanColorImageIndexes }
+        : {}),
+      ...(Object.keys(cleanSpecs).length > 0 ? { specs: cleanSpecs } : {}),
+      badgeText: (input.badgeText || '').trim().slice(0, 40),
+      isActive: Boolean(input.isActive),
+      imageLocked: true as const,
+      createdBy: user.uid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
     await setDoc(doc(db, 'products', safeId), payload);
     return safeId;
-  } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, `products/${safeId}`);
-  }
+  });
 }
 
 /**
@@ -286,8 +348,6 @@ export async function updateProductDetails(
     isActive: boolean;
   }
 ): Promise<void> {
-  const user = await ensureAdminWriteAccess();
-
   const path = `products/${product.id}`;
   const cleanTitle = updates.title.trim().slice(0, 180);
   const cleanDesc = updates.description.trim().slice(0, 2000);
@@ -299,14 +359,23 @@ export async function updateProductDetails(
   }
 
   const cleanStock =
-    updates.stockStatus === 'out_of_stock' ? 0 : Math.max(0, Math.round(Number(updates.stock) || 0));
-  const priceNum = Math.max(1, Math.round(Number(updates.pricePkr) || 1));
-  const origNum = Math.max(priceNum, Math.round(Number(updates.originalPricePkr) || priceNum));
+    updates.stockStatus === 'out_of_stock'
+      ? 0
+      : Math.min(1000000, Math.max(0, Math.round(Number(updates.stock) || 0)));
+  const priceNum = Math.min(10000000, Math.max(1, Math.round(Number(updates.pricePkr) || 1)));
+  const origNum = Math.min(
+    20000000,
+    Math.max(priceNum, Math.round(Number(updates.originalPricePkr) || priceNum))
+  );
   const cleanCategory = (updates.category || 'Featured').trim().slice(0, 80);
   const cleanSubcategory = (updates.subcategory || cleanCategory).trim().slice(0, 80);
   const cleanBrand = updates.brand.trim().slice(0, 60) || product.brand || 'ZENOVA';
-  const cleanColors = updates.colors.map((c) => c.trim()).filter(Boolean).slice(0, 12);
+  const cleanColors = updates.colors
+    .map((c) => c.trim().slice(0, 40))
+    .filter(Boolean)
+    .slice(0, 12);
 
+  const fallbackImg = getCategoryDefaultImage(cleanCategory);
   const sourceGallery =
     updates.gallery && updates.gallery.length > 0
       ? updates.gallery
@@ -315,17 +384,21 @@ export async function updateProductDetails(
       : [updates.imageUrl || product.imageUrl];
 
   const cleanGallery = sourceGallery
-    .filter((img): img is string => typeof img === 'string' && img.trim().length >= 5)
+    .filter((img): img is string => typeof img === 'string' && img.trim().length >= 5 && img.trim().length <= 245000)
     .slice(0, 6);
-  const resolvedGallery = cleanGallery.length > 0 ? cleanGallery : [product.imageUrl];
-  const resolvedImageUrl = resolvedGallery[0] || updates.imageUrl || product.imageUrl;
+  const resolvedGallery =
+    cleanGallery.length > 0
+      ? cleanGallery
+      : [sanitizeImageCandidate(updates.imageUrl || product.imageUrl, fallbackImg)];
+  const resolvedImageUrl = resolvedGallery[0] || sanitizeImageCandidate(product.imageUrl, fallbackImg);
 
   const cleanColorImageIndexes =
     updates.colorImageIndexes !== undefined
       ? sanitizeColorImageIndexes(cleanColors, updates.colorImageIndexes, resolvedGallery.length)
       : sanitizeColorImageIndexes(cleanColors, product.colorImageIndexes, resolvedGallery.length);
+  const cleanSpecs = sanitizeSpecsMap(product.specs);
 
-  try {
+  await withAdminPermissionRetry(OperationType.WRITE, path, async (user) => {
     if (product.isSeedFallback) {
       const cleanSku = updates.sku !== undefined ? updates.sku.trim().slice(0, 40) : product.sku?.trim().slice(0, 40);
       await setDoc(doc(db, 'products', product.id), {
@@ -347,7 +420,7 @@ export async function updateProductDetails(
         ...(Object.keys(cleanColorImageIndexes).length > 0
           ? { colorImageIndexes: cleanColorImageIndexes }
           : {}),
-        ...(product.specs && Object.keys(product.specs).length > 0 ? { specs: product.specs } : {}),
+        ...(Object.keys(cleanSpecs).length > 0 ? { specs: cleanSpecs } : {}),
         badgeText: (updates.badgeText || '').trim().slice(0, 40),
         ...(cleanSku ? { sku: cleanSku } : {}),
         stockStatus: updates.stockStatus,
@@ -381,9 +454,76 @@ export async function updateProductDetails(
         updatedAt: serverTimestamp(),
       });
     }
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, path);
-  }
+  });
+}
+
+function buildAllowlistedSeedProductPayload(
+  item: Product,
+  userUid: string,
+  overrides: Partial<Product> = {}
+) {
+  const merged = { ...item, ...overrides };
+  const cleanCategory = (merged.category || 'Featured').trim().slice(0, 80);
+  const fallbackImg = getCategoryDefaultImage(cleanCategory);
+  const rawGallery = Array.isArray(merged.gallery)
+    ? merged.gallery
+        .filter((g): g is string => typeof g === 'string' && g.trim().length >= 5 && g.trim().length <= 245000)
+        .slice(0, 6)
+    : [];
+  const primaryImg = sanitizeImageCandidate(merged.imageUrl, rawGallery[0] || fallbackImg);
+  const gallery = rawGallery.length > 0 ? rawGallery : [primaryImg];
+  const colors = Array.isArray(merged.colors)
+    ? merged.colors.map((c) => String(c || '').trim().slice(0, 40)).filter(Boolean).slice(0, 12)
+    : [];
+  const specs = sanitizeSpecsMap(merged.specs);
+  const colorIdx = sanitizeColorImageIndexes(colors, merged.colorImageIndexes, gallery.length);
+  const pricePkr = Math.min(10000000, Math.max(1, Math.round(Number(merged.pricePkr) || 1)));
+  const originalPricePkr = Math.min(
+    20000000,
+    Math.max(pricePkr, Math.round(Number(merged.originalPricePkr) || pricePkr))
+  );
+  const stockStatus: StockStatus =
+    merged.stockStatus === 'low_stock' ||
+    merged.stockStatus === 'out_of_stock' ||
+    merged.stockStatus === 'pre_order'
+      ? merged.stockStatus
+      : 'in_stock';
+  const stock =
+    stockStatus === 'out_of_stock'
+      ? 0
+      : Math.min(1000000, Math.max(0, Math.round(Number(merged.stock) || 0)));
+
+  return {
+    title: (merged.title || 'Zenova Item').trim().slice(0, 180),
+    brand: (merged.brand || 'ZENOVA').trim().slice(0, 60) || 'ZENOVA',
+    category: cleanCategory.length >= 2 ? cleanCategory : 'Featured',
+    subcategory: (merged.subcategory || cleanCategory).trim().slice(0, 80) || 'General',
+    description:
+      (merged.description || '').trim().length >= 5
+        ? merged.description.trim().slice(0, 2000)
+        : `${(merged.title || 'Zenova Item').trim()} - Cash on Delivery nationwide.`,
+    pricePkr,
+    originalPricePkr,
+    discountPercent: Math.min(99, Math.max(0, Math.round(Number(merged.discountPercent) || 0))),
+    stock,
+    soldCount: Math.min(100000000, Math.max(0, Math.round(Number(merged.soldCount) || 0))),
+    rating: Math.min(5, Math.max(0, Number(merged.rating) || 4.8)),
+    reviewCount: Math.min(10000000, Math.max(0, Math.round(Number(merged.reviewCount) || 1))),
+    imageUrl: primaryImg,
+    gallery,
+    colors,
+    ...(Object.keys(colorIdx).length > 0 ? { colorImageIndexes: colorIdx } : {}),
+    ...(Object.keys(specs).length > 0 ? { specs } : {}),
+    badgeText: (merged.badgeText || '').trim().slice(0, 40),
+    ...(merged.sku ? { sku: String(merged.sku).trim().slice(0, 40) } : {}),
+    stockStatus,
+    isAvailable: Boolean(merged.isAvailable ?? stockStatus !== 'out_of_stock'),
+    isActive: Boolean(merged.isActive ?? true),
+    imageLocked: true as const,
+    createdBy: userUid,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  };
 }
 
 export async function updateProductStockStatus(
@@ -392,9 +532,6 @@ export async function updateProductStockStatus(
   nextAvailable: boolean,
   nextStock?: number
 ): Promise<void> {
-  const user = auth.currentUser;
-  if (!user) throw new Error('Admin login required');
-
   const resolvedStock =
     nextStatus === 'out_of_stock'
       ? 0
@@ -405,19 +542,16 @@ export async function updateProductStockStatus(
       : 25;
 
   const path = `products/${product.id}`;
-  try {
+  await withAdminPermissionRetry(OperationType.WRITE, path, async (user) => {
     if (product.isSeedFallback) {
-      const { isSeedFallback: _ignored, id, ...rest } = product;
-      await setDoc(doc(db, 'products', id), {
-        ...rest,
-        stock: resolvedStock,
-        stockStatus: nextStatus,
-        isAvailable: nextAvailable,
-        imageLocked: true,
-        createdBy: user.uid,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+      await setDoc(
+        doc(db, 'products', product.id),
+        buildAllowlistedSeedProductPayload(product, user.uid, {
+          stock: resolvedStock,
+          stockStatus: nextStatus,
+          isAvailable: nextAvailable,
+        })
+      );
     } else {
       await updateDoc(doc(db, 'products', product.id), {
         stock: resolvedStock,
@@ -426,49 +560,36 @@ export async function updateProductStockStatus(
         updatedAt: serverTimestamp(),
       });
     }
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, path);
-  }
+  });
 }
 
 export async function updateProductVisibility(
   product: Product,
   nextActive: boolean
 ): Promise<void> {
-  const user = auth.currentUser;
-  if (!user) throw new Error('Admin login required');
-
   const path = `products/${product.id}`;
-  try {
+  await withAdminPermissionRetry(OperationType.WRITE, path, async (user) => {
     if (product.isSeedFallback) {
-      const { isSeedFallback: _ignored, id, ...rest } = product;
-      await setDoc(doc(db, 'products', id), {
-        ...rest,
-        isActive: nextActive,
-        imageLocked: true,
-        createdBy: user.uid,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
+      await setDoc(
+        doc(db, 'products', product.id),
+        buildAllowlistedSeedProductPayload(product, user.uid, {
+          isActive: nextActive,
+        })
+      );
     } else {
       await updateDoc(doc(db, 'products', product.id), {
         isActive: nextActive,
         updatedAt: serverTimestamp(),
       });
     }
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, path);
-  }
+  });
 }
 
 export async function removeProduct(productId: string): Promise<void> {
-  await ensureAdminWriteAccess();
   const path = `products/${productId}`;
-  try {
+  await withAdminPermissionRetry(OperationType.DELETE, path, async () => {
     await deleteDoc(doc(db, 'products', productId));
-  } catch (error) {
-    handleFirestoreError(error, OperationType.DELETE, path);
-  }
+  });
 }
 
 /**
@@ -476,122 +597,107 @@ export async function removeProduct(productId: string): Promise<void> {
  * items already customized or stored in Firestore.
  */
 export async function seedStarterCatalog(): Promise<number> {
-  const user = auth.currentUser;
-  if (!user) throw new Error('Admin login required');
+  return withAdminPermissionRetry(OperationType.WRITE, 'products', async (user) => {
+    const existingSnap = await getDocs(collection(db, 'products'));
+    const existingIds = new Set(existingSnap.docs.map((d) => d.id));
+    const missing = INITIAL_SEED_PRODUCTS.filter((item) => !existingIds.has(item.id));
+    if (missing.length === 0) {
+      return 0;
+    }
 
-  const existingSnap = await getDocs(collection(db, 'products'));
-  const existingIds = new Set(existingSnap.docs.map((d) => d.id));
-  const missing = INITIAL_SEED_PRODUCTS.filter((item) => !existingIds.has(item.id));
-  if (missing.length === 0) {
-    return 0;
-  }
-
-  const batch = writeBatch(db);
-  for (const item of missing) {
-    const { isSeedFallback: _ignored, id, ...rest } = item;
-    batch.set(doc(db, 'products', id), {
-      ...rest,
-      imageLocked: true,
-      createdBy: user.uid,
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-  }
-
-  try {
+    const batch = writeBatch(db);
+    for (const item of missing) {
+      batch.set(
+        doc(db, 'products', item.id),
+        buildAllowlistedSeedProductPayload(item, user.uid)
+      );
+    }
     await batch.commit();
     return missing.length;
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, 'products');
-  }
+  });
 }
 
 // --- Categories CRUD with Image Upload & Locking ---
 
 export async function seedDefaultCategories(): Promise<number> {
-  const user = auth.currentUser;
-  if (!user) throw new Error('Admin login required');
+  return withAdminPermissionRetry(OperationType.WRITE, 'categories', async (user) => {
+    const existingSnap = await getDocs(collection(db, 'categories'));
+    const existingMap = new Map(existingSnap.docs.map((d) => [d.id, d.data()]));
+    const isSeedOrSvg = (url?: string) =>
+      !url ||
+      url.startsWith('data:image/svg+xml') ||
+      url.startsWith('./src/assets/images/') ||
+      url.startsWith('/src/assets/images/');
 
-  const existingSnap = await getDocs(collection(db, 'categories'));
-  const existingMap = new Map(existingSnap.docs.map((d) => [d.id, d.data()]));
-  const isSeedOrSvg = (url?: string) =>
-    !url ||
-    url.startsWith('data:image/svg+xml') ||
-    url.startsWith('./src/assets/images/') ||
-    url.startsWith('/src/assets/images/');
+    const batch = writeBatch(db);
+    let changeCount = 0;
 
-  const batch = writeBatch(db);
-  let changeCount = 0;
-
-  existingSnap.docs.forEach((docSnap) => {
-    if (LEGACY_SEED_CATEGORY_IDS.has(docSnap.id)) {
-      batch.delete(doc(db, 'categories', docSnap.id));
-      changeCount += 1;
-    }
-  });
-
-  MEGA_CATEGORIES.forEach((cat, idx) => {
-    const id = cat.id || slugifyId('cat', cat.name) + `-${idx}`;
-    const existing = existingMap.get(id);
-
-    if (!existing) {
-      batch.set(doc(db, 'categories', id), {
-        name: cat.name.slice(0, 80),
-        imageUrl: cat.imageUrl || getCategoryDefaultImage(cat.name),
-        imageLocked: false,
-        subcategories: cat.subcategories.slice(0, 30),
-        sortOrder: cat.sortOrder ?? idx,
-        createdBy: user.uid,
-        createdAt: serverTimestamp(),
-        updatedAt: serverTimestamp(),
-      });
-      changeCount += 1;
-      return;
-    }
-
-    const existingSubs: SubCategoryItem[] = Array.isArray(existing.subcategories)
-      ? existing.subcategories
-      : [];
-    const existingSubMap = new Map(
-      existingSubs.map((s) => [(s.name || '').trim().toLowerCase(), s])
-    );
-
-    let subsChanged = false;
-    const upgradedSubs: SubCategoryItem[] = cat.subcategories.map((seedSub) => {
-      const prevSub = existingSubMap.get(seedSub.name.trim().toLowerCase());
-      if (prevSub && prevSub.imageLocked && prevSub.imageUrl) {
-        return prevSub;
+    existingSnap.docs.forEach((docSnap) => {
+      if (LEGACY_SEED_CATEGORY_IDS.has(docSnap.id)) {
+        batch.delete(doc(db, 'categories', docSnap.id));
+        changeCount += 1;
       }
-      if (!prevSub || prevSub.imageUrl !== seedSub.imageUrl) {
-        subsChanged = true;
-      }
-      return seedSub;
     });
 
-    const targetCatImg = cat.imageUrl || getCategoryDefaultImage(cat.name);
-    const catNeedsUpgrade =
-      !existing.imageLocked &&
-      isSeedOrSvg(existing.imageUrl as string | undefined) &&
-      existing.imageUrl !== targetCatImg;
+    MEGA_CATEGORIES.forEach((cat, idx) => {
+      const id = cat.id || slugifyId('cat', cat.name) + `-${idx}`;
+      const existing = existingMap.get(id);
 
-    if (catNeedsUpgrade || subsChanged) {
-      batch.update(doc(db, 'categories', id), {
-        ...(catNeedsUpgrade ? { imageUrl: targetCatImg } : {}),
-        ...(subsChanged ? { subcategories: upgradedSubs.slice(0, 30) } : {}),
-        updatedAt: serverTimestamp(),
+      if (!existing) {
+        batch.set(doc(db, 'categories', id), {
+          name: cat.name.slice(0, 80),
+          imageUrl: cat.imageUrl || getCategoryDefaultImage(cat.name),
+          imageLocked: false,
+          subcategories: cat.subcategories.slice(0, 30),
+          sortOrder: cat.sortOrder ?? idx,
+          createdBy: user.uid,
+          createdAt: serverTimestamp(),
+          updatedAt: serverTimestamp(),
+        });
+        changeCount += 1;
+        return;
+      }
+
+      const existingSubs: SubCategoryItem[] = Array.isArray(existing.subcategories)
+        ? existing.subcategories
+        : [];
+      const existingSubMap = new Map(
+        existingSubs.map((s) => [(s.name || '').trim().toLowerCase(), s])
+      );
+
+      let subsChanged = false;
+      const upgradedSubs: SubCategoryItem[] = cat.subcategories.map((seedSub) => {
+        const prevSub = existingSubMap.get(seedSub.name.trim().toLowerCase());
+        if (prevSub && prevSub.imageLocked && prevSub.imageUrl) {
+          return prevSub;
+        }
+        if (!prevSub || prevSub.imageUrl !== seedSub.imageUrl) {
+          subsChanged = true;
+        }
+        return seedSub;
       });
-      changeCount += 1;
-    }
-  });
 
-  if (changeCount === 0) return 0;
+      const targetCatImg = cat.imageUrl || getCategoryDefaultImage(cat.name);
+      const catNeedsUpgrade =
+        !existing.imageLocked &&
+        isSeedOrSvg(existing.imageUrl as string | undefined) &&
+        existing.imageUrl !== targetCatImg;
 
-  try {
+      if (catNeedsUpgrade || subsChanged) {
+        batch.update(doc(db, 'categories', id), {
+          ...(catNeedsUpgrade ? { imageUrl: targetCatImg } : {}),
+          ...(subsChanged ? { subcategories: upgradedSubs.slice(0, 30) } : {}),
+          updatedAt: serverTimestamp(),
+        });
+        changeCount += 1;
+      }
+    });
+
+    if (changeCount === 0) return 0;
+
     await batch.commit();
     return changeCount;
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, 'categories');
-  }
+  });
 }
 
 export async function createCategoryRecord(input: {
@@ -600,32 +706,30 @@ export async function createCategoryRecord(input: {
   subcategories: SubCategoryItem[];
   sortOrder?: number;
 }): Promise<string> {
-  const user = await ensureAdminWriteAccess();
-
   const safeId = slugifyId('cat', input.name) + '-' + Date.now().toString(36);
   const cleanName = input.name.trim().slice(0, 80);
+  if (cleanName.length < 2) {
+    throw new Error('Category name must be at least 2 characters.');
+  }
   const hasUploadedImage = Boolean(input.imageUrl && input.imageUrl.trim().length > 0);
   const finalImageUrl = hasUploadedImage
-    ? input.imageUrl!.trim()
+    ? input.imageUrl!.trim().slice(0, 245000)
     : getCategoryDefaultImage(cleanName);
 
-  const payload = {
-    name: cleanName,
-    imageUrl: finalImageUrl,
-    imageLocked: hasUploadedImage,
-    subcategories: input.subcategories.slice(0, 30),
-    sortOrder: Math.max(0, Math.min(1000, Math.round(input.sortOrder ?? 50))),
-    createdBy: user.uid,
-    createdAt: serverTimestamp(),
-    updatedAt: serverTimestamp(),
-  };
-
-  try {
+  return withAdminPermissionRetry(OperationType.CREATE, `categories/${safeId}`, async (user) => {
+    const payload = {
+      name: cleanName,
+      imageUrl: finalImageUrl,
+      imageLocked: hasUploadedImage,
+      subcategories: input.subcategories.slice(0, 30),
+      sortOrder: Math.max(0, Math.min(1000, Math.round(input.sortOrder ?? 50))),
+      createdBy: user.uid,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    };
     await setDoc(doc(db, 'categories', safeId), payload);
     return safeId;
-  } catch (error) {
-    handleFirestoreError(error, OperationType.CREATE, `categories/${safeId}`);
-  }
+  });
 }
 
 export async function uploadCategoryCoverImageAndLock(
@@ -633,17 +737,15 @@ export async function uploadCategoryCoverImageAndLock(
   imageUrl: string,
   fallbackIndex = 0
 ): Promise<void> {
-  const user = auth.currentUser;
-  if (!user) throw new Error('Admin login required');
-
   const catId = category.id || slugifyId('cat', category.name);
   const path = `categories/${catId}`;
 
-  try {
+  await withAdminPermissionRetry(OperationType.WRITE, path, async (user) => {
+    const safeImg = sanitizeImageCandidate(imageUrl, getCategoryDefaultImage(category.name));
     if (category.isSeedFallback) {
       await setDoc(doc(db, 'categories', catId), {
         name: category.name.slice(0, 80),
-        imageUrl,
+        imageUrl: safeImg,
         imageLocked: false,
         subcategories: category.subcategories.slice(0, 30),
         sortOrder: category.sortOrder ?? fallbackIndex,
@@ -653,14 +755,12 @@ export async function uploadCategoryCoverImageAndLock(
       });
     } else {
       await updateDoc(doc(db, 'categories', catId), {
-        imageUrl,
+        imageUrl: safeImg,
         imageLocked: false,
         updatedAt: serverTimestamp(),
       });
     }
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, path);
-  }
+  });
 }
 
 export async function addOrUpdateSubcategoryImage(
@@ -668,9 +768,6 @@ export async function addOrUpdateSubcategoryImage(
   subcategory: SubCategoryItem,
   fallbackIndex = 0
 ): Promise<void> {
-  const user = auth.currentUser;
-  if (!user) throw new Error('Admin login required');
-
   const catId = category.id || slugifyId('cat', category.name);
   const path = `categories/${catId}`;
 
@@ -692,11 +789,11 @@ export async function addOrUpdateSubcategoryImage(
     nextSubs = [...category.subcategories, sanitizedSub].slice(0, 30);
   }
 
-  try {
+  await withAdminPermissionRetry(OperationType.WRITE, path, async (user) => {
     if (category.isSeedFallback) {
       await setDoc(doc(db, 'categories', catId), {
         name: category.name.slice(0, 80),
-        ...(category.imageUrl ? { imageUrl: category.imageUrl } : {}),
+        ...(category.imageUrl ? { imageUrl: category.imageUrl.slice(0, 245000) } : {}),
         imageLocked: false,
         subcategories: nextSubs,
         sortOrder: category.sortOrder ?? fallbackIndex,
@@ -710,9 +807,7 @@ export async function addOrUpdateSubcategoryImage(
         updatedAt: serverTimestamp(),
       });
     }
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, path);
-  }
+  });
 }
 
 export async function updateCategoryDetails(
@@ -725,8 +820,6 @@ export async function updateCategoryDetails(
   },
   fallbackIndex = 0
 ): Promise<void> {
-  const user = await ensureAdminWriteAccess();
-
   const catId = category.id || slugifyId('cat', category.name);
   const path = `categories/${catId}`;
 
@@ -735,23 +828,23 @@ export async function updateCategoryDetails(
     throw new Error('Category name must be at least 2 characters.');
   }
 
-  const cleanSortOrder = Math.max(0, Math.min(1000, Math.round(updates.sortOrder)));
+  const cleanSortOrder = Math.max(0, Math.min(1000, Math.round(updates.sortOrder || 0)));
   const cleanSubcategories: SubCategoryItem[] = updates.subcategories
     .filter((s) => s.name.trim().length >= 1)
     .slice(0, 30)
     .map((s) => ({
       name: s.name.trim().slice(0, 80),
       accent: (s.accent || '#FB7701').slice(0, 24),
-      ...(s.imageUrl ? { imageUrl: s.imageUrl } : {}),
+      ...(s.imageUrl ? { imageUrl: s.imageUrl.slice(0, 245000) } : {}),
       imageLocked: false,
     }));
 
-  try {
+  await withAdminPermissionRetry(OperationType.WRITE, path, async (user) => {
     if (category.isSeedFallback) {
       const finalImage = updates.newImageUrl || category.imageUrl;
       await setDoc(doc(db, 'categories', catId), {
         name: cleanName,
-        ...(finalImage ? { imageUrl: finalImage } : {}),
+        ...(finalImage ? { imageUrl: finalImage.slice(0, 245000) } : {}),
         imageLocked: false,
         subcategories: cleanSubcategories,
         sortOrder: cleanSortOrder || fallbackIndex,
@@ -765,24 +858,19 @@ export async function updateCategoryDetails(
         sortOrder: cleanSortOrder,
         subcategories: cleanSubcategories,
         ...(updates.newImageUrl
-          ? { imageUrl: updates.newImageUrl, imageLocked: false }
+          ? { imageUrl: updates.newImageUrl.slice(0, 245000), imageLocked: false }
           : { imageLocked: false }),
         updatedAt: serverTimestamp(),
       });
     }
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, path);
-  }
+  });
 }
 
 export async function removeCategoryRecord(categoryId: string): Promise<void> {
-  await ensureAdminWriteAccess();
   const path = `categories/${categoryId}`;
-  try {
+  await withAdminPermissionRetry(OperationType.DELETE, path, async () => {
     await deleteDoc(doc(db, 'categories', categoryId));
-  } catch (error) {
-    handleFirestoreError(error, OperationType.DELETE, path);
-  }
+  });
 }
 
 export async function createCodOrder(input: {
@@ -887,14 +975,12 @@ export async function updateOrderStatus(
   orderId: string,
   status: OrderStatus
 ): Promise<void> {
-  try {
+  await withAdminPermissionRetry(OperationType.UPDATE, `orders/${orderId}`, async () => {
     await updateDoc(doc(db, 'orders', orderId), {
       status,
       updatedAt: serverTimestamp(),
     });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, `orders/${orderId}`);
-  }
+  });
 }
 
 export async function logAnalyticsEvent(input: {
@@ -1059,14 +1145,16 @@ export async function updateSupportTicketStatus(
   ticketId: string,
   status: TicketStatus
 ): Promise<void> {
-  try {
-    await updateDoc(doc(db, 'support_tickets', ticketId), {
-      status,
-      updatedAt: serverTimestamp(),
-    });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, `support_tickets/${ticketId}`);
-  }
+  await withAdminPermissionRetry(
+    OperationType.UPDATE,
+    `support_tickets/${ticketId}`,
+    async () => {
+      await updateDoc(doc(db, 'support_tickets', ticketId), {
+        status,
+        updatedAt: serverTimestamp(),
+      });
+    }
+  );
 }
 
 // --- Team & Role Management (CEO, Manager, Admin, Staff) ---
@@ -1153,9 +1241,6 @@ export async function inviteOrUpdateTeamMember(input: {
   email: string;
   role: AdminRole;
 }): Promise<void> {
-  const user = auth.currentUser;
-  if (!user) throw new Error('Admin login required');
-
   const cleanEmail = input.email.trim().toLowerCase();
   if (!cleanEmail || !cleanEmail.includes('@')) {
     throw new Error('Please enter a valid Gmail address.');
@@ -1166,7 +1251,7 @@ export async function inviteOrUpdateTeamMember(input: {
 
   const inviteId = emailToInviteId(cleanEmail);
   const path = `team_invites/${inviteId}`;
-  try {
+  await withAdminPermissionRetry(OperationType.WRITE, path, async (user) => {
     await setDoc(doc(db, 'team_invites', inviteId), {
       name: input.name.trim().slice(0, 100),
       email: cleanEmail.slice(0, 160),
@@ -1177,9 +1262,7 @@ export async function inviteOrUpdateTeamMember(input: {
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
     });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, path);
-  }
+  });
 }
 
 export async function updateTeamMemberRoleOrStatus(
@@ -1189,7 +1272,7 @@ export async function updateTeamMemberRoleOrStatus(
   const path = `team_invites/${invite.id}`;
   const nextRole = updates.role || invite.role;
   const nextStatus = updates.status || invite.status;
-  try {
+  await withAdminPermissionRetry(OperationType.UPDATE, path, async () => {
     await updateDoc(doc(db, 'team_invites', invite.id), {
       role: nextRole,
       status: nextStatus,
@@ -1201,20 +1284,20 @@ export async function updateTeamMemberRoleOrStatus(
         status: nextStatus,
       });
     }
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, path);
-  }
+  });
 }
 
 export async function removeTeamMember(invite: TeamMemberInvite): Promise<void> {
-  try {
-    await deleteDoc(doc(db, 'team_invites', invite.id));
-    if (invite.claimedUid) {
-      await deleteDoc(doc(db, 'admins', invite.claimedUid));
+  await withAdminPermissionRetry(
+    OperationType.DELETE,
+    `team_invites/${invite.id}`,
+    async () => {
+      await deleteDoc(doc(db, 'team_invites', invite.id));
+      if (invite.claimedUid) {
+        await deleteDoc(doc(db, 'admins', invite.claimedUid));
+      }
     }
-  } catch (error) {
-    handleFirestoreError(error, OperationType.DELETE, `team_invites/${invite.id}`);
-  }
+  );
 }
 
 // --- Storefront CMS Configuration (store_config/main) ---
@@ -1287,27 +1370,38 @@ export function subscribeStoreConfig(
 }
 
 export async function saveStoreConfig(input: StoreConfig): Promise<void> {
-  const user = await ensureAdminWriteAccess();
-
   const clampStr = (val: string | undefined, fallback: string, min: number, max: number) => {
     const clean = (val || '').trim().slice(0, max);
     return clean.length >= min ? clean : fallback.slice(0, max);
   };
+  const safeNum = (val: unknown, fallback: number): number => {
+    const n = Number(val);
+    return Number.isFinite(n) ? n : fallback;
+  };
 
   const pageSize = Math.min(
     100,
-    Math.max(10, Math.round(Number(input.defaultPageSize) || DEFAULT_STORE_CONFIG.defaultPageSize))
+    Math.max(
+      10,
+      Math.round(safeNum(input.defaultPageSize, DEFAULT_STORE_CONFIG.defaultPageSize))
+    )
   );
   const deliveryFeePkr = Math.min(
     50000,
-    Math.max(0, Math.round(Number(input.deliveryFeePkr ?? DEFAULT_STORE_CONFIG.deliveryFeePkr)))
+    Math.max(
+      0,
+      Math.round(safeNum(input.deliveryFeePkr, DEFAULT_STORE_CONFIG.deliveryFeePkr))
+    )
   );
   const freeDeliveryThresholdPkr = Math.min(
     1000000,
     Math.max(
       0,
       Math.round(
-        Number(input.freeDeliveryThresholdPkr ?? DEFAULT_STORE_CONFIG.freeDeliveryThresholdPkr)
+        safeNum(
+          input.freeDeliveryThresholdPkr,
+          DEFAULT_STORE_CONFIG.freeDeliveryThresholdPkr
+        )
       )
     )
   );
@@ -1349,127 +1443,114 @@ export async function saveStoreConfig(input: StoreConfig): Promise<void> {
   }
   const cleanGaMeasurementId = rawGaId.slice(0, 32);
 
-  const payload = {
-    brandName: clampStr(input.brandName, DEFAULT_STORE_CONFIG.brandName, 2, 60),
-    ...(cleanLogo ? { logoUrl: cleanLogo.slice(0, 250000) } : {}),
-    showTopBar: Boolean(input.showTopBar),
-    shippingBarTitle: clampStr(
-      input.shippingBarTitle,
-      DEFAULT_STORE_CONFIG.shippingBarTitle,
-      2,
-      80
-    ),
-    shippingBarSubtitle: (input.shippingBarSubtitle || '').trim().slice(0, 100),
-    returnsBarTitle: clampStr(
-      input.returnsBarTitle,
-      DEFAULT_STORE_CONFIG.returnsBarTitle,
-      2,
-      80
-    ),
-    priceAdjustLabel: clampStr(
-      input.priceAdjustLabel,
-      DEFAULT_STORE_CONFIG.priceAdjustLabel,
-      2,
-      80
-    ),
-    showHeroBanner: Boolean(input.showHeroBanner),
-    heroKicker: clampStr(input.heroKicker, DEFAULT_STORE_CONFIG.heroKicker, 2, 100),
-    heroHeadline: clampStr(input.heroHeadline, DEFAULT_STORE_CONFIG.heroHeadline, 5, 160),
-    heroSubheadline: clampStr(
-      input.heroSubheadline,
-      DEFAULT_STORE_CONFIG.heroSubheadline,
-      5,
-      300
-    ),
-    heroCtaText: clampStr(input.heroCtaText, DEFAULT_STORE_CONFIG.heroCtaText, 2, 40),
-    heroTheme:
-      input.heroTheme === 'dark' || input.heroTheme === 'crimson' ? input.heroTheme : 'orange',
-    ...(input.heroBannerImage && input.heroBannerImage.trim().length > 0
-      ? { heroBannerImage: input.heroBannerImage.slice(0, 250000) }
-      : {}),
-    heroProductIds,
-    flashDealEnabled: input.flashDealEnabled !== false,
-    flashDealTitle: clampStr(
-      input.flashDealTitle,
-      DEFAULT_STORE_CONFIG.flashDealTitle || 'LIGHTNING DEALS · Limited-Time Flash Sale',
-      2,
-      100
-    ),
-    flashDealEndsAt,
-    flashDealProductIds,
-    announcementBar: (input.announcementBar || '').trim().slice(0, 180),
-    primaryWhatsapp: clampStr(
-      input.primaryWhatsapp,
-      DEFAULT_STORE_CONFIG.primaryWhatsapp,
-      7,
-      20
-    ),
-    secondaryWhatsapp: clampStr(
-      input.secondaryWhatsapp,
-      DEFAULT_STORE_CONFIG.secondaryWhatsapp,
-      7,
-      20
-    ),
-    tertiaryWhatsapp: clampStr(
-      input.tertiaryWhatsapp,
-      DEFAULT_STORE_CONFIG.tertiaryWhatsapp || '03314425942',
-      7,
-      20
-    ),
-    facebookUrl,
-    tiktokUrl,
-    instagramUrl,
-    supportHours: clampStr(input.supportHours, DEFAULT_STORE_CONFIG.supportHours, 2, 80),
-    codEnabled: Boolean(input.codEnabled),
-    freeShippingEnabled: Boolean(input.freeShippingEnabled),
-    deliveryFeePkr,
-    freeDeliveryThresholdPkr,
-    defaultPageSize: pageSize,
-    quickTabImages,
-    seoTitle: (input.seoTitle || '').trim().slice(0, 100),
-    seoDescription: (input.seoDescription || '').trim().slice(0, 300),
-    seoKeywords: (input.seoKeywords || '').trim().slice(0, 400),
-    ogSiteName: (input.ogSiteName || '').trim().slice(0, 60),
-    ogTitle: (input.ogTitle || '').trim().slice(0, 100),
-    ogDescription: (input.ogDescription || '').trim().slice(0, 300),
-    ogImageUrl: cleanOgImageUrl,
-    seoCanonicalUrl: cleanCanonical,
-    seoRobots: cleanSeoRobots,
-    gaMeasurementId: cleanGaMeasurementId,
-    aeoEnabled: input.aeoEnabled !== false,
-    aeoDirectAnswerTitle: (input.aeoDirectAnswerTitle || '').trim().slice(0, 120),
-    aeoSummarySnippet: (input.aeoSummarySnippet || '').trim().slice(0, 400),
-    aeoFaqs: sanitizeAeoFaqs(input.aeoFaqs),
-    geoEnabled: input.geoEnabled !== false,
-    geoEntitySummary: (input.geoEntitySummary || '').trim().slice(0, 500),
-    geoServiceRegions: (input.geoServiceRegions || '').trim().slice(0, 300),
-    geoTrustSignals: (input.geoTrustSignals || '').trim().slice(0, 300),
-    geoAiCitationPolicy:
-      input.geoAiCitationPolicy === 'summary_only' || input.geoAiCitationPolicy === 'restrict'
-        ? input.geoAiCitationPolicy
-        : ('allow' as const),
-    showDiscoveryOnStorefront: input.showDiscoveryOnStorefront !== false,
-    updatedBy: user.uid,
-    updatedAt: serverTimestamp(),
-  };
+  await withAdminPermissionRetry(OperationType.WRITE, 'store_config/main', async (user) => {
+    const payload = {
+      brandName: clampStr(input.brandName, DEFAULT_STORE_CONFIG.brandName, 2, 60),
+      ...(cleanLogo ? { logoUrl: cleanLogo.slice(0, 245000) } : {}),
+      showTopBar: Boolean(input.showTopBar),
+      shippingBarTitle: clampStr(
+        input.shippingBarTitle,
+        DEFAULT_STORE_CONFIG.shippingBarTitle,
+        2,
+        80
+      ),
+      shippingBarSubtitle: (input.shippingBarSubtitle || '').trim().slice(0, 100),
+      returnsBarTitle: clampStr(
+        input.returnsBarTitle,
+        DEFAULT_STORE_CONFIG.returnsBarTitle,
+        2,
+        80
+      ),
+      priceAdjustLabel: clampStr(
+        input.priceAdjustLabel,
+        DEFAULT_STORE_CONFIG.priceAdjustLabel,
+        2,
+        80
+      ),
+      showHeroBanner: Boolean(input.showHeroBanner),
+      heroKicker: clampStr(input.heroKicker, DEFAULT_STORE_CONFIG.heroKicker, 2, 100),
+      heroHeadline: clampStr(input.heroHeadline, DEFAULT_STORE_CONFIG.heroHeadline, 5, 160),
+      heroSubheadline: clampStr(
+        input.heroSubheadline,
+        DEFAULT_STORE_CONFIG.heroSubheadline,
+        5,
+        300
+      ),
+      heroCtaText: clampStr(input.heroCtaText, DEFAULT_STORE_CONFIG.heroCtaText, 2, 40),
+      heroTheme:
+        input.heroTheme === 'dark' || input.heroTheme === 'crimson' ? input.heroTheme : 'orange',
+      ...(input.heroBannerImage && input.heroBannerImage.trim().length > 0
+        ? { heroBannerImage: input.heroBannerImage.trim().slice(0, 245000) }
+        : {}),
+      heroProductIds,
+      flashDealEnabled: input.flashDealEnabled !== false,
+      flashDealTitle: clampStr(
+        input.flashDealTitle,
+        DEFAULT_STORE_CONFIG.flashDealTitle || 'LIGHTNING DEALS · Limited-Time Flash Sale',
+        2,
+        100
+      ),
+      flashDealEndsAt,
+      flashDealProductIds,
+      announcementBar: (input.announcementBar || '').trim().slice(0, 180),
+      primaryWhatsapp: clampStr(
+        input.primaryWhatsapp,
+        DEFAULT_STORE_CONFIG.primaryWhatsapp,
+        7,
+        20
+      ),
+      secondaryWhatsapp: clampStr(
+        input.secondaryWhatsapp,
+        DEFAULT_STORE_CONFIG.secondaryWhatsapp,
+        7,
+        20
+      ),
+      tertiaryWhatsapp: clampStr(
+        input.tertiaryWhatsapp,
+        DEFAULT_STORE_CONFIG.tertiaryWhatsapp || '03314425942',
+        7,
+        20
+      ),
+      facebookUrl,
+      tiktokUrl,
+      instagramUrl,
+      supportHours: clampStr(input.supportHours, DEFAULT_STORE_CONFIG.supportHours, 2, 80),
+      codEnabled: Boolean(input.codEnabled),
+      freeShippingEnabled: Boolean(input.freeShippingEnabled),
+      deliveryFeePkr,
+      freeDeliveryThresholdPkr,
+      defaultPageSize: pageSize,
+      quickTabImages,
+      seoTitle: (input.seoTitle || '').trim().slice(0, 100),
+      seoDescription: (input.seoDescription || '').trim().slice(0, 300),
+      seoKeywords: (input.seoKeywords || '').trim().slice(0, 400),
+      ogSiteName: (input.ogSiteName || '').trim().slice(0, 60),
+      ogTitle: (input.ogTitle || '').trim().slice(0, 100),
+      ogDescription: (input.ogDescription || '').trim().slice(0, 300),
+      ogImageUrl: cleanOgImageUrl,
+      seoCanonicalUrl: cleanCanonical,
+      seoRobots: cleanSeoRobots,
+      gaMeasurementId: cleanGaMeasurementId,
+      aeoEnabled: input.aeoEnabled !== false,
+      aeoDirectAnswerTitle: (input.aeoDirectAnswerTitle || '').trim().slice(0, 120),
+      aeoSummarySnippet: (input.aeoSummarySnippet || '').trim().slice(0, 400),
+      aeoFaqs: sanitizeAeoFaqs(input.aeoFaqs),
+      geoEnabled: input.geoEnabled !== false,
+      geoEntitySummary: (input.geoEntitySummary || '').trim().slice(0, 500),
+      geoServiceRegions: (input.geoServiceRegions || '').trim().slice(0, 300),
+      geoTrustSignals: (input.geoTrustSignals || '').trim().slice(0, 300),
+      geoAiCitationPolicy:
+        input.geoAiCitationPolicy === 'summary_only' || input.geoAiCitationPolicy === 'restrict'
+          ? input.geoAiCitationPolicy
+          : ('allow' as const),
+      showDiscoveryOnStorefront: input.showDiscoveryOnStorefront !== false,
+      updatedBy: user.uid,
+      updatedAt: serverTimestamp(),
+    };
 
-  try {
     await setDoc(doc(db, 'store_config', 'main'), payload);
     writeCachedStoreConfig(normalizeStoreConfig(payload as unknown as Partial<StoreConfig>));
-  } catch (error) {
-    const msg = error instanceof Error ? error.message.toLowerCase() : String(error || '').toLowerCase();
-    if (msg.includes('permission-denied') || msg.includes('insufficient permissions')) {
-      try {
-        await user.getIdToken(true);
-        await setDoc(doc(db, 'store_config', 'main'), payload);
-        writeCachedStoreConfig(normalizeStoreConfig(payload as unknown as Partial<StoreConfig>));
-        return;
-      } catch (retryError) {
-        handleFirestoreError(retryError, OperationType.WRITE, 'store_config/main');
-      }
-    }
-    handleFirestoreError(error, OperationType.WRITE, 'store_config/main');
-  }
+  });
 }
 
 // --- Customer Product Reviews (product_reviews) ---
@@ -1696,8 +1777,7 @@ export async function exportStoreBackup(options: {
   includeReviews?: boolean;
   includeOrdersAndTickets?: boolean;
 }): Promise<ZenovaBackupPayload> {
-  const user = auth.currentUser;
-  if (!user) throw new Error('Admin login required to export website backup.');
+  const user = await ensureAdminWriteAccess();
 
   const includeSeedDefaults = options.includeSeedDefaults !== false;
   const includeReviews = options.includeReviews !== false;
@@ -1991,8 +2071,7 @@ export async function restoreStoreBackup(
   payload: ZenovaBackupPayload,
   options: ZenovaRestoreOptions
 ): Promise<ZenovaRestoreResult> {
-  const user = auth.currentUser;
-  if (!user) throw new Error('Admin login required to restore backup.');
+  const user = await ensureAdminWriteAccess();
 
   const warnings: string[] = [];
   let restoredConfig = false;
@@ -2362,6 +2441,292 @@ export async function restoreStoreBackup(
     deletedCategoriesCount,
     deletedProductsCount,
     warnings,
+  };
+}
+
+/**
+ * Batch-imports validated Markaz App JSON categories (including new subcategories)
+ * and products into Firestore `categories` and `products` with permission retry.
+ */
+export async function importMarkazCatalogBatch(input: {
+  products: ParsedMarkazProduct[];
+  categories?: ParsedMarkazCategory[];
+  onProgress?: (message: string) => void;
+}): Promise<{
+  importedCount: number;
+  importedCategoriesCount: number;
+  updatedCategoriesCount: number;
+  failedCount: number;
+  errors: string[];
+}> {
+  const selectedProducts = (input.products || []).filter((item) => item.selected);
+  const selectedCategories = (input.categories || []).filter((cat) => cat.selected);
+
+  if (selectedProducts.length === 0 && selectedCategories.length === 0) {
+    throw new Error('Please select at least one product or category to import.');
+  }
+
+  let importedCount = 0;
+  let importedCategoriesCount = 0;
+  let updatedCategoriesCount = 0;
+  let failedCount = 0;
+  const errors: string[] = [];
+
+  // 1. Bulk create or merge categories + subcategories in Firestore `categories`
+  if (selectedCategories.length > 0) {
+    input.onProgress?.(`Checking store categories (${selectedCategories.length})...`);
+    try {
+      await withAdminPermissionRetry(OperationType.WRITE, 'categories', async (user) => {
+        const existingSnap = await getDocs(collection(db, 'categories'));
+        const existingByName = new Map<
+          string,
+          { id: string; subcategories: SubCategoryItem[] }
+        >();
+        existingSnap.docs.forEach((d) => {
+          const data = d.data();
+          const nameKey = String(data.name || '').trim().toLowerCase();
+          if (nameKey) {
+            existingByName.set(nameKey, {
+              id: d.id,
+              subcategories: Array.isArray(data.subcategories)
+                ? (data.subcategories as SubCategoryItem[])
+                : [],
+            });
+          }
+        });
+
+        const CAT_BATCH = 10;
+        for (let i = 0; i < selectedCategories.length; i += CAT_BATCH) {
+          const slice = selectedCategories.slice(i, i + CAT_BATCH);
+          const batch = writeBatch(db);
+          let batchOps = 0;
+          let batchCreated = 0;
+          let batchUpdated = 0;
+
+          slice.forEach((cat, offset) => {
+            const cleanName = (cat.name || '').trim().slice(0, 80);
+            if (cleanName.length < 2) return;
+            const key = cleanName.toLowerCase();
+            const safeImg = sanitizeImageCandidate(
+              cat.imageUrl,
+              getCategoryDefaultImage(cleanName)
+            );
+            const cleanSubs: SubCategoryItem[] = (cat.subcategories || [])
+              .filter((s) => s && typeof s.name === 'string' && s.name.trim().length > 0)
+              .slice(0, 30)
+              .map((s) => ({
+                name: s.name.trim().slice(0, 60),
+                accent: (s.accent || '#FB7701').slice(0, 24),
+                ...(s.imageUrl ? { imageUrl: sanitizeImageCandidate(s.imageUrl, safeImg) } : {}),
+                imageLocked: false,
+              }));
+
+            const existing = existingByName.get(key);
+            if (existing) {
+              const seenSubKeys = new Set(
+                existing.subcategories.map((s) => s.name.trim().toLowerCase())
+              );
+              const newSubsToAdd = cleanSubs.filter(
+                (s) => !seenSubKeys.has(s.name.trim().toLowerCase())
+              );
+              if (newSubsToAdd.length > 0) {
+                const mergedSubs = [...existing.subcategories, ...newSubsToAdd].slice(0, 30);
+                batch.update(doc(db, 'categories', existing.id), {
+                  subcategories: mergedSubs,
+                  updatedAt: serverTimestamp(),
+                });
+                existing.subcategories = mergedSubs;
+                batchOps += 1;
+                batchUpdated += 1;
+              }
+            } else {
+              const newCatId =
+                `${slugifyId('cat', cleanName).slice(0, 44)}-${Date.now().toString(36)}-${
+                  i + offset
+                }`.slice(0, 128);
+              batch.set(doc(db, 'categories', newCatId), {
+                name: cleanName,
+                imageUrl: safeImg,
+                imageLocked: false,
+                subcategories: cleanSubs,
+                sortOrder: Math.max(0, Math.min(1000, Math.round(Number(cat.sortOrder) || 50))),
+                createdBy: user.uid,
+                createdAt: serverTimestamp(),
+                updatedAt: serverTimestamp(),
+              });
+              existingByName.set(key, { id: newCatId, subcategories: cleanSubs });
+              batchOps += 1;
+              batchCreated += 1;
+            }
+          });
+
+          if (batchOps > 0) {
+            input.onProgress?.(
+              `Syncing categories (${Math.min(i + slice.length, selectedCategories.length)}/${
+                selectedCategories.length
+              })...`
+            );
+            await batch.commit();
+            importedCategoriesCount += batchCreated;
+            updatedCategoriesCount += batchUpdated;
+          }
+        }
+      });
+    } catch (err) {
+      errors.push(
+        err instanceof Error ? err.message : 'Failed while importing Markaz categories.'
+      );
+    }
+  }
+
+  // 2. Bulk import selected products in Firestore `products`
+  const BATCH_SIZE = 10;
+  for (let i = 0; i < selectedProducts.length; i += BATCH_SIZE) {
+    const slice = selectedProducts.slice(i, i + BATCH_SIZE);
+    input.onProgress?.(
+      `Publishing Markaz products (${Math.min(i + slice.length, selectedProducts.length)}/${
+        selectedProducts.length
+      })...`
+    );
+
+    try {
+      await withAdminPermissionRetry(OperationType.WRITE, 'products', async (user) => {
+        const batch = writeBatch(db);
+        slice.forEach((item, offset) => {
+          const idx = i + offset;
+          const cleanTitle = (item.title || '').trim().slice(0, 180);
+          const safeTitle = cleanTitle.length >= 2 ? cleanTitle : `Markaz Item ${idx + 1}`;
+          const docId =
+            `${slugifyId('zm-mkz', safeTitle).slice(0, 44)}-${Date.now().toString(36)}-${idx}`.slice(
+              0,
+              128
+            );
+
+          const cleanCategory = (item.category || 'Home Essentials').trim().slice(0, 80);
+          const resolvedCategory = cleanCategory.length >= 2 ? cleanCategory : 'Home Essentials';
+          const cleanSubcategory = (item.subcategory || resolvedCategory).trim().slice(0, 80);
+          const resolvedSubcategory = cleanSubcategory.length >= 1 ? cleanSubcategory : 'General';
+          const rawDesc = (item.description || '').trim();
+          const cleanDesc = (
+            rawDesc.length >= 5
+              ? rawDesc
+              : `${safeTitle} — Quality assured with Cash on Delivery nationwide.`
+          ).slice(0, 2000);
+
+          const pricePkr = Math.min(
+            10000000,
+            Math.max(1, Math.round(Number(item.pricePkr) || 1))
+          );
+          const originalPricePkr = Math.min(
+            20000000,
+            Math.max(pricePkr, Math.round(Number(item.originalPricePkr) || pricePkr))
+          );
+          const discountPercent =
+            originalPricePkr > pricePkr
+              ? Math.min(99, Math.round(((originalPricePkr - pricePkr) / originalPricePkr) * 100))
+              : Math.min(99, Math.max(0, Math.round(Number(item.discountPercent) || 0)));
+
+          const stockStatus: StockStatus =
+            item.stockStatus === 'low_stock' ||
+            item.stockStatus === 'out_of_stock' ||
+            item.stockStatus === 'pre_order'
+              ? item.stockStatus
+              : 'in_stock';
+          const stock =
+            stockStatus === 'out_of_stock'
+              ? 0
+              : Math.min(1000000, Math.max(0, Math.round(Number(item.stock) || 0)));
+
+          const fallbackImg = getCategoryDefaultImage(`${resolvedCategory} ${safeTitle}`);
+          const rawGallery = Array.isArray(item.gallery)
+            ? item.gallery
+                .filter(
+                  (img): img is string =>
+                    typeof img === 'string' &&
+                    img.trim().length >= 5 &&
+                    img.trim().length <= 245000
+                )
+                .slice(0, 6)
+            : [];
+          const primaryImg = sanitizeImageCandidate(item.imageUrl, rawGallery[0] || fallbackImg);
+          const gallery = rawGallery.length > 0 ? rawGallery : [primaryImg];
+
+          const colors = Array.isArray(item.colors)
+            ? item.colors
+                .map((c) => String(c || '').trim().slice(0, 40))
+                .filter(Boolean)
+                .slice(0, 12)
+            : [];
+          const specs = sanitizeSpecsMap(item.specs);
+          const sku = (item.sku || `ZM-MKZ${idx + 1}`).trim().slice(0, 40);
+
+          batch.set(doc(db, 'products', docId), {
+            title: safeTitle,
+            brand: (item.brand || 'ZENOVA').trim().slice(0, 60) || 'ZENOVA',
+            category: resolvedCategory,
+            subcategory: resolvedSubcategory,
+            description: cleanDesc,
+            pricePkr,
+            originalPricePkr,
+            discountPercent,
+            stock,
+            soldCount: 0,
+            rating: 4.9,
+            reviewCount: 1,
+            imageUrl: primaryImg,
+            gallery,
+            colors,
+            ...(Object.keys(specs).length > 0 ? { specs } : {}),
+            badgeText: (item.badgeText || 'Markaz Import').trim().slice(0, 40),
+            ...(sku ? { sku } : {}),
+            stockStatus,
+            isAvailable: Boolean(item.isAvailable ?? stockStatus !== 'out_of_stock'),
+            isActive: Boolean(item.isActive),
+            imageLocked: true as const,
+            createdBy: user.uid,
+            createdAt: serverTimestamp(),
+            updatedAt: serverTimestamp(),
+          });
+        });
+
+        await batch.commit();
+      });
+
+      importedCount += slice.length;
+    } catch (err) {
+      failedCount += slice.length;
+      errors.push(
+        err instanceof Error ? err.message : `Failed importing products batch starting at #${i + 1}.`
+      );
+    }
+  }
+
+  return {
+    importedCount,
+    importedCategoriesCount,
+    updatedCategoriesCount,
+    failedCount,
+    errors,
+  };
+}
+
+/**
+ * Batch-imports validated Markaz App JSON products into Firestore `products`
+ * with permission retry and strict schema compliance (`isValidProduct`).
+ */
+export async function importProductsBatch(
+  items: ParsedMarkazProduct[],
+  options?: { onProgress?: (message: string) => void }
+): Promise<{ importedCount: number; failedCount: number; errors: string[] }> {
+  const res = await importMarkazCatalogBatch({
+    products: items,
+    categories: [],
+    onProgress: options?.onProgress,
+  });
+  return {
+    importedCount: res.importedCount,
+    failedCount: res.failedCount,
+    errors: res.errors,
   };
 }
 

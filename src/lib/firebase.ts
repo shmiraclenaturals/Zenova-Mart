@@ -103,30 +103,20 @@ export function handleFirestoreError(
     operationType,
     path,
   };
-  if (import.meta.env.DEV) {
-    console.error('Firestore Error:', JSON.stringify(errInfo));
-  } else {
-    console.error(
-      'Firestore Error:',
-      JSON.stringify({
-        operationType,
-        path,
-        error: rawMessage.slice(0, 160),
-      })
-    );
-  }
+  console.error('Firestore Error: ', JSON.stringify(errInfo));
 
   const lower = rawMessage.toLowerCase();
   let friendly = rawMessage;
   if (lower.includes('permission-denied') || lower.includes('insufficient permissions')) {
     const signedEmail = auth.currentUser?.email;
+    const targetPath = path || 'database record';
     if (!auth.currentUser) {
       friendly =
         'Permission denied (session not active). Please sign in with an authorized account or refresh the page.';
     } else if (!auth.currentUser.emailVerified) {
       friendly = `Permission denied (Google email ${signedEmail || ''} is not verified). Please sign in with a verified Google account or refresh the page.`;
     } else {
-      friendly = `Permission denied for ${signedEmail || 'current account'}. Please sign in with an authorized account or refresh the page.`;
+      friendly = `Database write blocked at "${targetPath}" for ${signedEmail || 'current account'}. Please verify all fields meet length/image-size limits or refresh your session (${rawMessage}).`;
     }
   } else if (lower.includes('resource-exhausted') || lower.includes('maximum') || lower.includes('exceeds the maximum')) {
     friendly = 'Upload size is too large for one item. Please use smaller compressed photos.';

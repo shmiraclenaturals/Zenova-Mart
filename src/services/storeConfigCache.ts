@@ -23,7 +23,7 @@ export function sanitizeSeoImageUrl(raw: unknown): string {
   const trimmed = raw.trim();
   if (!trimmed || trimmed.length > 250000) return '';
   if (
-    /^(\/assets\/|\/src\/assets\/)[a-zA-Z0-9_./-]+$/.test(trimmed) ||
+    /^(\/assets\/|\/src\/assets\/|\.\/assets\/|\.\/src\/assets\/)[a-zA-Z0-9_./-]+$/.test(trimmed) ||
     /^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(trimmed)
   ) {
     return trimmed;

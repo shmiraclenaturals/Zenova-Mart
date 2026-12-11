@@ -140,7 +140,7 @@ service cloud.firestore {
       && (!('notes' in data) || (data.notes is string && data.notes.size() <= 300))
       && data.paymentMethod == 'COD'
       && data.channel in ['checkout_cod', 'whatsapp_03367887262', 'whatsapp_03214883442', 'whatsapp_03314425942']
-      && data.status in ['Pending', 'Confirmed', 'Dispatched', 'Delivered', 'Cancelled']
+      && data.status in ['Pending', 'Confirmed', 'Dispatched', 'Shipped', 'Delivered', 'Cancelled']
       && data.items is list && data.items.size() >= 1 && data.items.size() <= 30
       && data.items[0] is map
       && (!('subtotalPkr' in data) || (data.subtotalPkr is number && data.subtotalPkr > 0 && data.subtotalPkr <= 50000000))
@@ -316,7 +316,7 @@ service cloud.firestore {
       && (!('ogSiteName' in data) || (data.ogSiteName is string && data.ogSiteName.size() <= 60))
       && (!('ogTitle' in data) || (data.ogTitle is string && data.ogTitle.size() <= 100))
       && (!('ogDescription' in data) || (data.ogDescription is string && data.ogDescription.size() <= 300))
-      && (!('ogImageUrl' in data) || (data.ogImageUrl is string && data.ogImageUrl.size() <= 250000 && (data.ogImageUrl == '' || (data.ogImageUrl.size() >= 22 && data.ogImageUrl[0:11] == 'data:image/') || data.ogImageUrl.matches('^(https?://|/assets/|/src/assets/).*'))))
+      && (!('ogImageUrl' in data) || (data.ogImageUrl is string && data.ogImageUrl.size() <= 250000 && (data.ogImageUrl == '' || (data.ogImageUrl.size() >= 22 && data.ogImageUrl[0:11] == 'data:image/') || data.ogImageUrl.matches('^(https?://|/assets/|/src/assets/|\\./assets/|\\./src/assets/).*'))))
       && (!('seoCanonicalUrl' in data) || (data.seoCanonicalUrl is string && data.seoCanonicalUrl.size() <= 200 && (data.seoCanonicalUrl == '' || data.seoCanonicalUrl.matches('^https?://.*'))))
       && (!('seoRobots' in data) || data.seoRobots in ['index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1', 'index, follow', 'noindex, follow', 'noindex, nofollow'])
       && (!('gaMeasurementId' in data) || (data.gaMeasurementId is string && data.gaMeasurementId.size() <= 32 && (data.gaMeasurementId == '' || data.gaMeasurementId.matches('^G-[A-Z0-9]{4,20}$'))))
@@ -363,7 +363,7 @@ service cloud.firestore {
       allow update: if isAdmin()
         && isValidId(productId)
         && isValidProduct(incoming())
-        && incoming().imageLocked == existing().imageLocked
+        && (!('imageLocked' in existing()) || existing().imageLocked == false || incoming().imageLocked == existing().imageLocked)
         && incoming().createdBy == existing().createdBy
         && incoming().createdAt == existing().createdAt
         && incoming().updatedAt == request.time
