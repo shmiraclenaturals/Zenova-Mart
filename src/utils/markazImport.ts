@@ -78,15 +78,56 @@ function unwrapMongoExtendedValue(val: Record<string, unknown>): unknown {
   return undefined;
 }
 
-function sanitizeParsedJsonValue(val: unknown, depth = 0): unknown {
+const EMBEDDED_JSON_CONTAINER_KEYS = new Set([
+  'data',
+  'd',
+  'body',
+  'payload',
+  'result',
+  'response',
+  'products',
+  'items',
+  'categories',
+  'catalog',
+  'catalogue',
+  'list',
+  'records',
+]);
+
+function tryParseEmbeddedJsonString(raw: string): unknown | undefined {
+  const trimmed = raw.trim();
+  if (
+    (trimmed.startsWith('{') && trimmed.endsWith('}')) ||
+    (trimmed.startsWith('[') && trimmed.endsWith(']'))
+  ) {
+    try {
+      return JSON.parse(stripTrailingJsonCommas(trimmed));
+    } catch {
+      return undefined;
+    }
+  }
+  return undefined;
+}
+
+function sanitizeParsedJsonValue(val: unknown, depth = 0, parentKey = ''): unknown {
   if (depth > 18) return undefined;
-  if (val === null || typeof val === 'string' || typeof val === 'number' || typeof val === 'boolean') {
+  if (typeof val === 'string') {
+    const keyTok = normalizeKeyToken(parentKey);
+    if (EMBEDDED_JSON_CONTAINER_KEYS.has(keyTok) || depth === 0) {
+      const embedded = tryParseEmbeddedJsonString(val);
+      if (embedded !== undefined) {
+        return sanitizeParsedJsonValue(embedded, depth + 1, parentKey);
+      }
+    }
+    return val;
+  }
+  if (val === null || typeof val === 'number' || typeof val === 'boolean') {
     return val;
   }
   if (Array.isArray(val)) {
     const arr: unknown[] = [];
     for (const item of val) {
-      const clean = sanitizeParsedJsonValue(item, depth + 1);
+      const clean = sanitizeParsedJsonValue(item, depth + 1, parentKey);
       if (clean !== undefined) arr.push(clean);
     }
     return arr;
@@ -99,7 +140,7 @@ function sanitizeParsedJsonValue(val: unknown, depth = 0): unknown {
     const cleanObj: Record<string, unknown> = Object.create(null);
     for (const key of Object.keys(src)) {
       if (DISALLOWED_KEYS.has(key)) continue;
-      const cleanVal = sanitizeParsedJsonValue(src[key], depth + 1);
+      const cleanVal = sanitizeParsedJsonValue(src[key], depth + 1, key);
       if (cleanVal !== undefined) {
         cleanObj[key] = cleanVal;
       }
@@ -113,8 +154,32 @@ function stripTrailingJsonCommas(text: string): string {
   return text.replace(/,\s*([}\]])/g, '$1');
 }
 
+function unwrapJsonTransportWrapper(raw: string): string {
+  let text = raw.replace(/^\uFEFF/, '').trim();
+  // Strip markdown code fences (```json ... ``` or ``` ... ```)
+  const fenceMatch = text.match(/^```(?:json|json5|jsonl|ndjson|txt)?\s*\r?\n([\s\S]*?)\r?\n```\s*$/i);
+  if (fenceMatch) {
+    text = fenceMatch[1].trim();
+  }
+  // Strip trailing semicolon from JS/JSONP payloads
+  if (text.endsWith(';') && !text.endsWith('";')) {
+    text = text.slice(0, -1).trim();
+  }
+  // Strip simple JS variable assignment: e.g. `window.__DATA__ = {...}` or `export default {...}`
+  const assignMatch = text.match(/^(?:(?:const|let|var)\s+[a-zA-Z0-9_$]+\s*=|window\.[a-zA-Z0-9_$.]+\s*=|export\s+default\s+)\s*([\s\S]+)$/);
+  if (assignMatch && (assignMatch[1].trim().startsWith('{') || assignMatch[1].trim().startsWith('['))) {
+    text = assignMatch[1].trim();
+  }
+  // Strip JSONP function wrapper: e.g. `callback({...})`
+  const jsonpMatch = text.match(/^[a-zA-Z_$][a-zA-Z0-9_$.]*\s*\(\s*([\[{][\s\S]*[\]}])\s*\)\s*;?$/);
+  if (jsonpMatch) {
+    text = jsonpMatch[1].trim();
+  }
+  return text;
+}
+
 function parseFlexibleJsonInput(rawText: string): unknown {
-  const cleaned = rawText.replace(/^\uFEFF/, '').trim();
+  const cleaned = unwrapJsonTransportWrapper(rawText);
   if (!cleaned) {
     throw new Error('The uploaded JSON file is empty.');
   }
@@ -123,12 +188,12 @@ function parseFlexibleJsonInput(rawText: string): unknown {
     () => JSON.parse(cleaned),
     () => JSON.parse(stripTrailingJsonCommas(cleaned)),
     () => {
-      // Handle NDJSON / JSON Lines (one JSON object per line)
+      // Handle NDJSON / JSON Lines (one or more JSON objects per line)
       const lines = cleaned
         .split(/\r?\n/)
-        .map((line) => line.trim())
+        .map((line) => line.trim().replace(/,$/, ''))
         .filter((line) => line.startsWith('{') || line.startsWith('['));
-      if (lines.length < 2) throw new Error('Not NDJSON');
+      if (lines.length === 0) throw new Error('Not NDJSON');
       const parsedLines: unknown[] = [];
       for (const line of lines) {
         const obj = JSON.parse(stripTrailingJsonCommas(line));
@@ -157,7 +222,7 @@ function parseFlexibleJsonInput(rawText: string): unknown {
 
   // Handle double-encoded JSON string: "\"[{...}]\""
   if (typeof parsed === 'string') {
-    const inner = parsed.trim();
+    const inner = unwrapJsonTransportWrapper(parsed);
     if (inner.startsWith('{') || inner.startsWith('[')) {
       try {
         parsed = JSON.parse(stripTrailingJsonCommas(inner));
@@ -233,7 +298,29 @@ function parseNumericPrice(raw: unknown): number {
     }
   }
   if (isPlainRecord(raw)) {
-    const nested = raw.amount ?? raw.value ?? raw.pkr ?? raw.price ?? raw.min ?? raw.final;
+    const nested =
+      raw.amount ??
+      raw.value ??
+      raw.pkr ??
+      raw.pkr_price ??
+      raw.price ??
+      raw.selling_price ??
+      raw.selling ??
+      raw.sale_price ??
+      raw.sale ??
+      raw.reseller_price ??
+      raw.reseller ??
+      raw.wholesale_price ??
+      raw.wholesale ??
+      raw.discounted_price ??
+      raw.discounted ??
+      raw.current_price ??
+      raw.current ??
+      raw.final ??
+      raw.min ??
+      raw.cost ??
+      raw.regular ??
+      raw.max;
     if (nested !== undefined) return parseNumericPrice(nested);
   }
   return 0;
@@ -308,6 +395,8 @@ function extractImagesFromRecord(
         candidate.image_url ??
         candidate.imageUrl ??
         candidate.image ??
+        candidate.main ??
+        candidate.cover ??
         candidate.original ??
         candidate.large ??
         candidate.medium ??
@@ -368,6 +457,10 @@ function extractImagesFromRecord(
       val.forEach(pushUrl);
     } else if (typeof val === 'string') {
       val.split(/[,\n|]/).forEach((part) => pushUrl(part));
+    } else if (isPlainRecord(val)) {
+      pushUrl(val);
+      if (Array.isArray(val.gallery)) val.gallery.forEach(pushUrl);
+      if (Array.isArray(val.images)) val.images.forEach(pushUrl);
     }
   }
 
@@ -376,6 +469,7 @@ function extractImagesFromRecord(
     for (const v of variantsVal) {
       if (isPlainRecord(v)) {
         pushUrl(v.image ?? v.imageUrl ?? v.image_url ?? v.thumbnail ?? v.src ?? v.url);
+        if (Array.isArray(v.images)) v.images.forEach(pushUrl);
       }
     }
   }
@@ -531,13 +625,20 @@ const TITLE_ALIASES = [
   'title',
   'product_title',
   'productTitle',
+  'product_title_en',
   'item_title',
   'itemTitle',
+  'item_title_en',
   'name',
   'product_name',
   'productName',
   'item_name',
   'itemName',
+  'catalog_name',
+  'deal_title',
+  'goods_title',
+  'listing_title',
+  'offer_title',
   'heading',
   'headline',
   'label',
@@ -576,6 +677,12 @@ const PRICE_ALIASES = [
   'markazPrice',
   'pricePkr',
   'price_pkr',
+  'price_in_pkr',
+  'priceInPkr',
+  'product_price',
+  'productPrice',
+  'cod_price',
+  'codPrice',
   'price',
   'discounted_price',
   'discountedPrice',
@@ -598,6 +705,12 @@ const PRICE_ALIASES = [
   'base_price',
   'basePrice',
   'min_price',
+  'selling',
+  'reseller',
+  'wholesale',
+  'markaz',
+  'pricing',
+  'price_info',
   'rate',
   'amount',
   'pkr',
@@ -637,11 +750,30 @@ const PRODUCT_CONTAINER_TOKENS = new Set([
   'rows',
   'hits',
   'edges',
+  'nodes',
+  'feed',
+  'offers',
   'data',
   'list',
   'entries',
   'inventory',
   'stock',
+  'markazproducts',
+  'markazitems',
+  'markazcatalog',
+  'resellerproducts',
+  'supplierproducts',
+  'allproducts',
+  'catalogitems',
+  'catalogueitems',
+  'storeproducts',
+  'shopproducts',
+  'exportproducts',
+  'exportedproducts',
+  'featuredproducts',
+  'trendingproducts',
+  'productcatalog',
+  'productcatalogue',
 ]);
 
 const CATEGORY_CONTAINER_TOKENS = new Set([
@@ -652,9 +784,32 @@ const CATEGORY_CONTAINER_TOKENS = new Set([
   'sections',
   'groups',
   'categorytree',
+  'markazcategories',
+  'allcategories',
+  'productcategories',
+  'cats',
+  'catlist',
+  'taxonomy',
 ]);
 
-const NESTED_ITEM_WRAPPER_KEYS = ['product', 'node', 'item', 'attributes', 'details', 'basic_info', 'data'];
+const NESTED_ITEM_WRAPPER_KEYS = [
+  'product',
+  'node',
+  'item',
+  'attributes',
+  'details',
+  'basic_info',
+  'summary',
+  'info',
+  'product_data',
+  'productData',
+  'item_data',
+  'itemData',
+  'fields',
+  '_source',
+  'source',
+  'data',
+];
 
 function unwrapProductCandidate(
   rec: Record<string, unknown>,
@@ -678,15 +833,39 @@ function unwrapProductCandidate(
   return merged;
 }
 
-function hasAnyPriceOrImageOrSku(rec: Record<string, unknown>): boolean {
+function firstVariantPositivePrice(
+  rec: Record<string, unknown>,
+  normMap: Map<string, unknown>
+): number {
+  const variantsVal = readField(rec, normMap, ['variants', 'options', 'skus']);
+  if (Array.isArray(variantsVal)) {
+    for (const v of variantsVal) {
+      if (isPlainRecord(v)) {
+        const vNorm = buildNormalizedLookup(v);
+        const p = firstPositiveNumber(v, vNorm, PRICE_ALIASES);
+        if (p > 0) return p;
+      }
+    }
+  }
+  return 0;
+}
+
+function hasProductPriceOrSku(rec: Record<string, unknown>): boolean {
   const norm = buildNormalizedLookup(rec);
   if (firstPositiveNumber(rec, norm, PRICE_ALIASES) > 0) return true;
-  if (extractImagesFromRecord(rec, norm).length > 0) return true;
+  if (firstVariantPositivePrice(rec, norm) > 0) return true;
   if (
     firstNonEmptyString(rec, norm, ['sku', 'product_code', 'code', 'markaz_id', 'product_id', 'pid'])
   ) {
     return true;
   }
+  return false;
+}
+
+function hasAnyPriceOrImageOrSku(rec: Record<string, unknown>): boolean {
+  if (hasProductPriceOrSku(rec)) return true;
+  const norm = buildNormalizedLookup(rec);
+  if (extractImagesFromRecord(rec, norm).length > 0) return true;
   return false;
 }
 
@@ -726,6 +905,49 @@ function normalizeCategoryCandidate(item: unknown): Record<string, unknown> | nu
   return null;
 }
 
+function convertTabularRowsToObjects(arr: unknown[]): Record<string, unknown>[] | null {
+  if (arr.length < 2 || !Array.isArray(arr[0])) return null;
+  const headerRow = arr[0];
+  const headers = headerRow.map((h) => (typeof h === 'string' ? h.trim() : ''));
+  const nonEmptyHeaders = headers.filter(Boolean);
+  if (nonEmptyHeaders.length === 0) return null;
+
+  const hasKnownColumn = nonEmptyHeaders.some((h) =>
+    /title|name|product|item|price|cost|category|sku|image|photo|stock|desc/i.test(h)
+  );
+  if (!hasKnownColumn && nonEmptyHeaders.length < 2) return null;
+
+  const rows: Record<string, unknown>[] = [];
+  for (let i = 1; i < arr.length; i += 1) {
+    const row = arr[i];
+    if (!Array.isArray(row)) continue;
+    const obj: Record<string, unknown> = Object.create(null);
+    let hasValue = false;
+    headers.forEach((col, colIdx) => {
+      if (!col) return;
+      const cell = row[colIdx];
+      if (cell !== undefined && cell !== null && cell !== '') {
+        obj[col] = cell;
+        hasValue = true;
+      }
+    });
+    if (hasValue) rows.push(obj);
+  }
+  return rows.length > 0 ? rows : null;
+}
+
+function isGenericProductArrayKey(rawKey: string): boolean {
+  return /(product|item|catalog|catalogue|listing|deal|good|merch|invent|result|record|row|feed|export|markaz|reseller|supplier|offer)/i.test(
+    rawKey
+  );
+}
+
+function isMetadataContainerKey(rawKey: string): boolean {
+  return /^(meta|metadata|pagination|page|links|errors|warnings|filters|facets|settings|config|headers|analytics|summary)$/i.test(
+    rawKey.trim()
+  );
+}
+
 function extractCatalogEntities(parsed: unknown): {
   rawItems: Record<string, unknown>[];
   rawCategories: Record<string, unknown>[];
@@ -759,11 +981,37 @@ function extractCatalogEntities(parsed: unknown): {
     arr: unknown[],
     inheritedCategory?: string,
     preferCategories = false,
-    formatHint = ''
+    formatHint = '',
+    parentKey = ''
   ) => {
+    // Support tabular 2D array JSON exported from spreadsheet/CSV tools: [["Title","Price"], [...]]
+    const tabularObjects = convertTabularRowsToObjects(arr);
+    if (tabularObjects) {
+      tabularObjects.forEach((rowObj) => pushProduct(rowObj, inheritedCategory));
+      if (!detectedFormat) detectedFormat = 'Tabular Markaz Catalog JSON';
+      return;
+    }
+
+    const hasObjects = arr.some((el) => isPlainRecord(el) || Array.isArray(el));
+    const parentToken = normalizeKeyToken(parentKey);
+    const parentLooksProductList =
+      PRODUCT_CONTAINER_TOKENS.has(parentToken) || isGenericProductArrayKey(parentKey);
+
     for (const entry of arr) {
       if (typeof entry === 'string') {
-        if (preferCategories) pushCategory(entry);
+        const clean = entry.trim();
+        if (!clean) continue;
+        if (preferCategories) {
+          pushCategory(clean);
+        } else if (!hasObjects) {
+          if (parentLooksProductList) {
+            pushProduct({ title: clean }, inheritedCategory);
+            if (!detectedFormat) detectedFormat = 'Markaz Product List (Names)';
+          } else {
+            pushCategory(clean);
+            if (!detectedFormat) detectedFormat = 'Markaz Categories List';
+          }
+        }
         continue;
       }
       if (!isPlainRecord(entry)) continue;
@@ -776,7 +1024,7 @@ function extractCatalogEntities(parsed: unknown): {
         continue;
       }
 
-      if (preferCategories && !hasAnyPriceOrImageOrSku(entry)) {
+      if (preferCategories && !hasProductPriceOrSku(entry)) {
         pushCategory(entry);
         continue;
       }
@@ -786,7 +1034,7 @@ function extractCatalogEntities(parsed: unknown): {
       const hasSubs = Boolean(
         readField(entry, norm, ['subcategories', 'sub_categories', 'children', 'child_categories', 'subCats'])
       );
-      if (hasSubs && !hasAnyPriceOrImageOrSku(entry)) {
+      if (hasSubs && !hasProductPriceOrSku(entry)) {
         pushCategory(entry);
         continue;
       }
@@ -797,7 +1045,7 @@ function extractCatalogEntities(parsed: unknown): {
   };
 
   const walkNode = (node: unknown, depth = 0, parentKey = '') => {
-    if (depth > 8 || node === null || node === undefined) return;
+    if (depth > 10 || node === null || node === undefined) return;
     if (typeof node === 'object') {
       if (visited.has(node as object)) return;
       visited.add(node as object);
@@ -810,7 +1058,8 @@ function extractCatalogEntities(parsed: unknown): {
         node,
         undefined,
         isCatArr,
-        isCatArr ? 'Markaz Categories Array' : 'Markaz Product List (JSON Array)'
+        isCatArr ? 'Markaz Categories Array' : 'Markaz Product List (JSON Array)',
+        parentKey
       );
       return;
     }
@@ -818,20 +1067,22 @@ function extractCatalogEntities(parsed: unknown): {
     if (!isPlainRecord(node)) return;
 
     const entries = Object.entries(node);
+    const handledKeys = new Set<string>();
 
     // 1. Check category container keys first
     for (const [k, v] of entries) {
       const token = normalizeKeyToken(k);
       if (CATEGORY_CONTAINER_TOKENS.has(token)) {
+        handledKeys.add(k);
         if (Array.isArray(v)) {
-          walkArray(v, undefined, true, `Markaz Export (${k}[])`);
+          walkArray(v, undefined, true, `Markaz Export (${k}[])`, k);
         } else if (isPlainRecord(v)) {
           for (const [subK, subV] of Object.entries(v)) {
             if (typeof subV === 'string') {
               pushCategory({ name: subV });
             } else if (Array.isArray(subV)) {
               pushCategory({ name: subK });
-              walkArray(subV, subK, false, `Markaz Category Export (${subK})`);
+              walkArray(subV, subK, false, `Markaz Category Export (${subK})`, subK);
             } else if (isPlainRecord(subV)) {
               const normSub = buildNormalizedLookup(subV);
               const subName = firstNonEmptyString(subV, normSub, CATEGORY_NAME_ALIASES) || subK;
@@ -846,8 +1097,9 @@ function extractCatalogEntities(parsed: unknown): {
     for (const [k, v] of entries) {
       const token = normalizeKeyToken(k);
       if (PRODUCT_CONTAINER_TOKENS.has(token)) {
+        handledKeys.add(k);
         if (Array.isArray(v)) {
-          walkArray(v, undefined, false, `Markaz Export (${k}[])`);
+          walkArray(v, undefined, false, `Markaz Export (${k}[])`, k);
         } else if (isPlainRecord(v)) {
           // Could be wrapper { data: { products: [...] } } or keyed map { "id1": { title... }, "id2": ... }
           const vEntries = Object.entries(v);
@@ -860,7 +1112,8 @@ function extractCatalogEntities(parsed: unknown): {
                   Boolean(firstNonEmptyString(child, buildNormalizedLookup(child), TITLE_ALIASES)))
             ) &&
             !vEntries.some(([childKey]) =>
-              PRODUCT_CONTAINER_TOKENS.has(normalizeKeyToken(childKey))
+              PRODUCT_CONTAINER_TOKENS.has(normalizeKeyToken(childKey)) ||
+              CATEGORY_CONTAINER_TOKENS.has(normalizeKeyToken(childKey))
             );
 
           if (looksLikeKeyedProductMap) {
@@ -881,26 +1134,56 @@ function extractCatalogEntities(parsed: unknown): {
     for (const [k, v] of entries) {
       const token = normalizeKeyToken(k);
       if ((token === 'product' || token === 'item') && isPlainRecord(v)) {
+        handledKeys.add(k);
         pushProduct(v);
         if (!detectedFormat) detectedFormat = `Markaz Single Product (${k})`;
       }
     }
 
-    // 4. Check category-grouped map at current object: `{ "Women's Lawn": [ { title, price }, ... ], "Shoes": [...] }`
+    // 4. Check category-grouped or custom-keyed product arrays at current object
     if (rawItems.length === 0) {
       let foundGroupedProducts = false;
       for (const [k, v] of entries) {
         const token = normalizeKeyToken(k);
         if (
           Array.isArray(v) &&
+          !handledKeys.has(k) &&
           !PRODUCT_CONTAINER_TOKENS.has(token) &&
-          !CATEGORY_CONTAINER_TOKENS.has(token)
+          !CATEGORY_CONTAINER_TOKENS.has(token) &&
+          !isMetadataContainerKey(k)
         ) {
-          const objs = v.filter(isPlainRecord);
-          if (objs.length > 0 && objs.some((o) => hasAnyPriceOrImageOrSku(o) || Object.keys(o).length >= 2)) {
+          const tabular = convertTabularRowsToObjects(v);
+          if (tabular) {
             foundGroupedProducts = true;
-            pushCategory({ name: k });
-            walkArray(objs, k, false, 'Markaz Category-Grouped JSON');
+            handledKeys.add(k);
+            const useInherited = !isGenericProductArrayKey(k);
+            if (useInherited) pushCategory({ name: k });
+            tabular.forEach((rowObj) => pushProduct(rowObj, useInherited ? k : undefined));
+            if (!detectedFormat) detectedFormat = 'Tabular Markaz Catalog JSON';
+            continue;
+          }
+          const objs = v.filter(isPlainRecord);
+          if (
+            objs.length > 0 &&
+            objs.some(
+              (o) =>
+                hasAnyPriceOrImageOrSku(o) ||
+                Boolean(firstNonEmptyString(o, buildNormalizedLookup(o), TITLE_ALIASES))
+            )
+          ) {
+            foundGroupedProducts = true;
+            handledKeys.add(k);
+            const treatAsGenericContainer = isGenericProductArrayKey(k);
+            if (!treatAsGenericContainer) {
+              pushCategory({ name: k });
+            }
+            walkArray(
+              objs,
+              treatAsGenericContainer ? undefined : k,
+              false,
+              treatAsGenericContainer ? `Markaz Export (${k}[])` : 'Markaz Category-Grouped JSON',
+              k
+            );
           }
         }
       }
@@ -928,31 +1211,33 @@ function extractCatalogEntities(parsed: unknown): {
       }
     }
 
-    // 6. Single product at current node
-    const nodeNorm = buildNormalizedLookup(node);
-    const hasTitle = Boolean(firstNonEmptyString(node, nodeNorm, TITLE_ALIASES));
-    if (
-      rawItems.length === 0 &&
-      (hasTitle || hasAnyPriceOrImageOrSku(node)) &&
-      !entries.some(
-        ([k, v]) =>
-          Array.isArray(v) &&
-          (PRODUCT_CONTAINER_TOKENS.has(normalizeKeyToken(k)) ||
-            CATEGORY_CONTAINER_TOKENS.has(normalizeKeyToken(k)))
-      )
-    ) {
-      pushProduct(node);
-      if (!detectedFormat) detectedFormat = 'Markaz Single Product JSON';
-      return;
-    }
-
-    // 7. Deep fallback traversal across nested objects (e.g. `{ response: { payload: { catalog: [...] } } }`)
-    if (rawItems.length === 0 && rawCategories.length === 0) {
+    // 6. Deep fallback traversal across nested objects BEFORE checking if current wrapper is a single product
+    if (rawItems.length === 0) {
       for (const [k, v] of entries) {
+        if (handledKeys.has(k) || isMetadataContainerKey(k)) continue;
         if (isPlainRecord(v) || Array.isArray(v)) {
           walkNode(v, depth + 1, k);
         }
       }
+    }
+
+    // 7. Single product at current node (only if deep traversal found nothing and node itself isn't an empty container envelope)
+    const nodeNorm = buildNormalizedLookup(node);
+    const hasTitle = Boolean(firstNonEmptyString(node, nodeNorm, TITLE_ALIASES));
+    const hasExplicitContainerArray = entries.some(
+      ([k, v]) =>
+        Array.isArray(v) &&
+        (PRODUCT_CONTAINER_TOKENS.has(normalizeKeyToken(k)) ||
+          CATEGORY_CONTAINER_TOKENS.has(normalizeKeyToken(k)) ||
+          isGenericProductArrayKey(k))
+    );
+    if (
+      rawItems.length === 0 &&
+      !hasExplicitContainerArray &&
+      (hasTitle || hasAnyPriceOrImageOrSku(node))
+    ) {
+      pushProduct(node);
+      if (!detectedFormat) detectedFormat = 'Markaz Single Product JSON';
     }
   };
 
@@ -1248,7 +1533,10 @@ export function parseMarkazJsonCatalog(
       options.defaultCategory
     );
 
-    const costPricePkr = Math.max(1, firstPositiveNumber(rec, norm, PRICE_ALIASES) || 999);
+    const costPricePkr = Math.max(
+      1,
+      firstPositiveNumber(rec, norm, PRICE_ALIASES) || firstVariantPositivePrice(rec, norm) || 999
+    );
 
     const pricePkr = computeMarkazFinalPrice(costPricePkr, options);
     const rawOrig = firstPositiveNumber(rec, norm, [

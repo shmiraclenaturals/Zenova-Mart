@@ -61,8 +61,36 @@
   will-change: transform;
 }
 
+@keyframes cod-status-pulse {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(245, 158, 11, 0.24);
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgba(245, 158, 11, 0);
+  }
+}
+
+@keyframes cod-confirmed-pulse {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(37, 99, 235, 0.22);
+  }
+  50% {
+    box-shadow: 0 0 0 4px rgba(37, 99, 235, 0);
+  }
+}
+
+.animate-cod-pulse-pending {
+  animation: cod-status-pulse 2.4s ease-in-out infinite;
+}
+
+.animate-cod-pulse-confirmed {
+  animation: cod-confirmed-pulse 2.4s ease-in-out infinite;
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .animate-cart-bounce {
+  .animate-cart-bounce,
+  .animate-cod-pulse-pending,
+  .animate-cod-pulse-confirmed {
     animation: none;
   }
 }

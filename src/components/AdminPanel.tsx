@@ -181,6 +181,53 @@ function normalizeAdminImgSrc(raw?: string): string {
   return clean;
 }
 
+const OrderStatusBadge: React.FC<{ status: OrderStatus }> = ({ status }) => {
+  if (status === 'Pending') {
+    return (
+      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber-50 text-amber-800 border border-amber-300 text-[10px] font-bold whitespace-nowrap animate-cod-pulse-pending">
+        <span className="relative flex h-2 w-2 shrink-0">
+          <span className="motion-safe:animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-70" />
+          <span className="relative inline-flex rounded-full h-2 w-2 bg-amber-500" />
+        </span>
+        COD · Pending
+      </span>
+    );
+  }
+  if (status === 'Confirmed') {
+    return (
+      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-blue-50 text-blue-800 border border-blue-300 text-[10px] font-bold whitespace-nowrap animate-cod-pulse-confirmed">
+        <span className="relative flex h-2 w-2 shrink-0">
+          <span className="motion-safe:animate-ping absolute inline-flex h-full w-full rounded-full bg-blue-400 opacity-70" />
+          <span className="relative inline-flex rounded-full h-2 w-2 bg-blue-600" />
+        </span>
+        COD · Confirmed
+      </span>
+    );
+  }
+  if (status === 'Dispatched') {
+    return (
+      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-indigo-50 text-indigo-800 border border-indigo-200 text-[10px] font-bold whitespace-nowrap">
+        <Truck className="w-3 h-3 text-indigo-600 shrink-0" />
+        COD · Shipped
+      </span>
+    );
+  }
+  if (status === 'Delivered') {
+    return (
+      <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 text-[10px] font-bold whitespace-nowrap">
+        <CheckCircle2 className="w-3 h-3 text-emerald-600 shrink-0" />
+        COD · Delivered
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-neutral-100 text-neutral-600 border border-neutral-200 text-[10px] font-bold whitespace-nowrap">
+      <X className="w-3 h-3 text-neutral-500 shrink-0" />
+      Cancelled
+    </span>
+  );
+};
+
 const OrderItemThumb: React.FC<{
   primaryUrl: string;
   fallbackUrl?: string;
@@ -523,6 +570,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           profitMode: markazProfitMode,
           profitValue: profitNum,
           defaultCategory: markazDefaultCategory,
+          storeBrandName:
+            cmsDraft.brandName || storeConfig.brandName || DEFAULT_STORE_CONFIG.brandName,
         });
         setMarkazParsedItems(
           summary.items.map((item) => ({ ...item, isActive: markazPublishActive }))
@@ -3338,7 +3387,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                       Upload Markaz .json
                       <input
                         type="file"
-                        accept=".json,application/json"
+                        accept=".json,.txt,.ndjson,.jsonl,application/json,text/plain"
                         aria-label="Upload Markaz App JSON export file"
                         onChange={(e) => void handleSelectMarkazJsonFile(e, true)}
                         className="hidden"
@@ -4597,11 +4646,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
                       return (
                         <div key={ord.id} className="p-4 space-y-3 bg-white">
-                          <div className="flex items-center justify-between gap-2">
-                            <div className="flex items-center gap-2">
+                          <div className="flex flex-wrap items-center justify-between gap-2">
+                            <div className="flex flex-wrap items-center gap-2">
                               <span className="font-mono-num text-sm font-extrabold text-neutral-900">
                                 {ord.orderCode}
                               </span>
+                              <OrderStatusBadge status={ord.status} />
                               <span
                                 className={`px-2 py-0.5 rounded-md text-[10px] font-bold ${
                                   ord.channel.startsWith('whatsapp')
@@ -4871,6 +4921,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                               </td>
 
                               <td className="py-3.5 px-4 space-y-1.5">
+                                <div>
+                                  <OrderStatusBadge status={ord.status} />
+                                </div>
                                 <select
                                   value={ord.status}
                                   onChange={(e) => {

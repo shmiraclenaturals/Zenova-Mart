@@ -254,7 +254,7 @@ export const AdminMarkazImportTab: React.FC<AdminMarkazImportTabProps> = ({
               </p>
               <input
                 type="file"
-                accept=".json,application/json"
+                accept=".json,.txt,.ndjson,.jsonl,application/json,text/plain"
                 aria-label="Select Markaz App JSON export file"
                 onChange={onSelectFile}
                 className="hidden"
