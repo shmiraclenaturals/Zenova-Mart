@@ -37,3 +37,33 @@
 [data-netlify-badge] {
   display: none !important;
 }
+
+@keyframes cart-badge-bounce {
+  0% {
+    transform: translateY(0) scale(1);
+  }
+  28% {
+    transform: translateY(-5px) scale(1.38);
+  }
+  56% {
+    transform: translateY(1px) scale(0.92);
+  }
+  78% {
+    transform: translateY(-2px) scale(1.14);
+  }
+  100% {
+    transform: translateY(0) scale(1);
+  }
+}
+
+.animate-cart-bounce {
+  animation: cart-badge-bounce 480ms cubic-bezier(0.34, 1.56, 0.64, 1) 1;
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-cart-bounce {
+    animation: none;
+  }
+}
+

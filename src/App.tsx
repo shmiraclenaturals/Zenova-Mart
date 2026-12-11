@@ -1263,6 +1263,15 @@ function ZenovaMartApp() {
   };
 
   const totalCartCount = cart.reduce((acc, item) => acc + item.quantity, 0);
+  const [cartBounceTick, setCartBounceTick] = useState(0);
+  const prevCartCountRef = useRef(totalCartCount);
+
+  useEffect(() => {
+    if (totalCartCount > prevCartCountRef.current) {
+      setCartBounceTick((prev) => prev + 1);
+    }
+    prevCartCountRef.current = totalCartCount;
+  }, [totalCartCount]);
   const primaryWaDisplay = formatWhatsAppDisplay(storeConfig.primaryWhatsapp);
   const primaryWaIntl = toIntlWhatsApp(storeConfig.primaryWhatsapp);
   const secondaryWaDisplay = formatWhatsAppDisplay(storeConfig.secondaryWhatsapp);
@@ -1380,6 +1389,7 @@ function ZenovaMartApp() {
         onSelectCategory={handleSelectCategory}
         onGoHome={handleGoHome}
         cartCount={totalCartCount}
+        cartBounceTick={cartBounceTick}
         onOpenCart={() => setCartOpen(true)}
         onOpenAccount={() => setAccountOpen(true)}
         onOpenSupport={() => setSupportOpen(true)}
@@ -2482,7 +2492,12 @@ function ZenovaMartApp() {
             <span className="relative">
               <ShoppingCart className="w-5 h-5" />
               {totalCartCount > 0 && (
-                <span className="absolute -top-1.5 -right-2.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#C94500] text-white text-[10px] font-bold font-mono-num flex items-center justify-center">
+                <span
+                  key={cartBounceTick}
+                  className={`absolute -top-1.5 -right-2.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#C94500] text-white text-[10px] font-bold font-mono-num flex items-center justify-center ${
+                    cartBounceTick > 0 ? 'animate-cart-bounce' : ''
+                  }`}
+                >
                   {totalCartCount}
                 </span>
               )}

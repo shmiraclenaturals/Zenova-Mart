@@ -43,6 +43,7 @@ interface HeaderProps {
   onSelectCategory: (category: string, subcategory?: string) => void;
   onGoHome?: () => void;
   cartCount: number;
+  cartBounceTick?: number;
   onOpenCart: () => void;
   onOpenAccount: () => void;
   onOpenSupport: () => void;
@@ -67,6 +68,7 @@ export const Header: React.FC<HeaderProps> = ({
   onSelectCategory,
   onGoHome,
   cartCount,
+  cartBounceTick = 0,
   onOpenCart,
   onOpenAccount,
   onOpenSupport,
@@ -703,7 +705,12 @@ export const Header: React.FC<HeaderProps> = ({
           >
             <ShoppingCart className="w-5 h-5" />
             {cartCount > 0 && (
-              <span className="min-w-[18px] h-[18px] px-1 rounded-full bg-[#C94500] text-white text-[10px] font-bold font-mono-num flex items-center justify-center">
+              <span
+                key={cartBounceTick}
+                className={`min-w-[18px] h-[18px] px-1 rounded-full bg-[#C94500] text-white text-[10px] font-bold font-mono-num flex items-center justify-center ${
+                  cartBounceTick > 0 ? 'animate-cart-bounce' : ''
+                }`}
+              >
                 {cartCount}
               </span>
             )}
