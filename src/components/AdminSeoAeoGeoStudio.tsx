@@ -31,7 +31,9 @@ import {
   buildDynamicLlmsTxt,
   buildGeoKnowledgeGraphJsonLd,
   computeOptimizationScores,
+  isUnresolvedCustomCanonical,
   parseGeoServiceRegions,
+  resolveSafeCanonicalOrigin,
   splitCommaTokens,
 } from '../utils/seoAeoGeo';
 
@@ -77,13 +79,14 @@ export const AdminSeoAeoGeoStudio: React.FC<AdminSeoAeoGeoStudioProps> = ({
     (cmsDraft.ogSiteName || '').trim() || cmsDraft.brandName || 'Zenova Mart';
   const resolvedOgTitle = (cmsDraft.ogTitle || '').trim() || resolvedTitle;
   const resolvedOgDesc = (cmsDraft.ogDescription || '').trim() || resolvedDesc;
-  const resolvedCanonical =
-    (cmsDraft.seoCanonicalUrl || '').trim() || 'https://zenovamart.indevs.in/';
+  const resolvedCanonicalOrigin = resolveSafeCanonicalOrigin(cmsDraft.seoCanonicalUrl);
+  const resolvedCanonical = `${resolvedCanonicalOrigin}/`;
+  const hasStaleIndevsCanonical = isUnresolvedCustomCanonical(cmsDraft.seoCanonicalUrl);
   const resolvedDomainLabel = (() => {
     try {
       return new URL(resolvedCanonical).hostname.toUpperCase();
     } catch {
-      return 'ZENOVAMART.INDEVS.IN';
+      return 'ZENOVA MART';
     }
   })();
   const resolvedOgPreviewImg =
@@ -641,9 +644,35 @@ export const AdminSeoAeoGeoStudio: React.FC<AdminSeoAeoGeoStudioProps> = ({
                     onChange={(e) =>
                       setCmsDraft((p) => ({ ...p, seoCanonicalUrl: e.target.value }))
                     }
-                    placeholder="https://zenovamart.indevs.in/"
+                    placeholder={
+                      typeof window !== 'undefined'
+                        ? `${window.location.origin}/`
+                        : 'https://ais-pre-536g7dsd7jmjr2xefzbrsi-480064575641.asia-southeast1.run.app/'
+                    }
                     className="w-full px-3 py-2 rounded-lg border border-neutral-300 text-xs"
                   />
+                  {hasStaleIndevsCanonical && (
+                    <div className="mt-1.5 rounded-lg bg-amber-50 border border-amber-200 p-2 text-[11px] text-amber-900 flex flex-wrap items-center justify-between gap-2">
+                      <span>
+                        <strong>zenovamart.indevs.in</strong> DNS is not active (NXDOMAIN). Auto-fallback to live domain is active — click to update saved canonical:
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setCmsDraft((p) => ({
+                            ...p,
+                            seoCanonicalUrl:
+                              typeof window !== 'undefined'
+                                ? `${window.location.origin}/`
+                                : '',
+                          }))
+                        }
+                        className="px-2 py-1 rounded bg-[#FB7701] hover:bg-[#e56a00] text-white font-bold text-[10px] cursor-pointer"
+                      >
+                        Use Live Store URL
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 <div>

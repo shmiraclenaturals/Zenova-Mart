@@ -168,6 +168,7 @@ import {
   buildAeoFaqJsonLd,
   buildGeoKnowledgeGraphJsonLd,
   formatMetaDescription,
+  resolveSafeCanonicalOrigin,
 } from './utils/seoAeoGeo';
 import {
   buildWhatsAppSupportUrl,
@@ -639,10 +640,10 @@ function ZenovaMartApp() {
 
   useEffect(() => {
     const brand = storeConfig.brandName || 'Zenova Mart';
-    const rawOrigin = (storeConfig.seoCanonicalUrl || '').trim();
-    const canonicalRoot = rawOrigin
-      ? rawOrigin.replace(/\/+$/, '')
-      : window.location.origin;
+    const canonicalRoot = resolveSafeCanonicalOrigin(
+      storeConfig.seoCanonicalUrl,
+      window.location.origin
+    );
     const canonicalBase = `${canonicalRoot}/`;
     const defaultTitle =
       storeConfig.seoTitle?.trim() ||

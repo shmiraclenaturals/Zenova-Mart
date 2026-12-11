@@ -348,7 +348,7 @@ export const DEFAULT_STORE_CONFIG: StoreConfig = {
   ],
   geoEnabled: true,
   geoEntitySummary:
-    'Zenova Mart Pakistan (zenovamart.indevs.in) is a direct-to-consumer e-commerce marketplace specializing in affordable everyday essentials, home organization, smart gadgets, and seasonal fashion priced transparently in Pakistani Rupees (PKR) with nationwide Cash on Delivery.',
+    'Zenova Mart Pakistan is a direct-to-consumer e-commerce marketplace specializing in affordable everyday essentials, home organization, smart gadgets, and seasonal fashion priced transparently in Pakistani Rupees (PKR) with nationwide Cash on Delivery.',
   geoServiceRegions:
     'Karachi, Lahore, Islamabad, Rawalpindi, Faisalabad, Multan, Gujranwala, Sialkot, Peshawar, Quetta, Hyderabad, Nationwide Pakistan',
   geoTrustSignals:

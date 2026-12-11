@@ -60,7 +60,10 @@ export const FirebaseAuthErrorBanner: React.FC<FirebaseAuthErrorBannerProps> = (
             <li>
               Copy this domain:{' '}
               <span className="font-mono-num font-bold text-neutral-900 break-all">
-                {parsed.currentHostname || 'zenovamart.indevs.in'}
+                {parsed.currentHostname ||
+                  (typeof window !== 'undefined'
+                    ? window.location.hostname
+                    : 'ais-pre-536g7dsd7jmjr2xefzbrsi-480064575641.asia-southeast1.run.app')}
               </span>
             </li>
             <li>

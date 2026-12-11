@@ -799,13 +799,50 @@ interface PublicStoreSeoConfig {
   seoRobots: string;
 }
 
+const UNRESOLVED_CUSTOM_HOSTS = new Set([
+  'zenovamart.indevs.in',
+  'www.zenovamart.indevs.in',
+]);
+
+function resolveSafeCanonicalOrigin(
+  configuredCanonical: string | undefined,
+  activeOrigin: string
+): string {
+  const cleanActive = (activeOrigin || process.env.APP_URL || 'https://ais-pre-536g7dsd7jmjr2xefzbrsi-480064575641.asia-southeast1.run.app')
+    .trim()
+    .replace(/\/+$/, '');
+  const trimmed = (configuredCanonical || '').trim();
+  if (!trimmed.startsWith('https://')) {
+    return cleanActive;
+  }
+  try {
+    const parsedConfig = new URL(trimmed);
+    const activeHost = (() => {
+      try {
+        return new URL(cleanActive).hostname.toLowerCase();
+      } catch {
+        return '';
+      }
+    })();
+    if (
+      UNRESOLVED_CUSTOM_HOSTS.has(parsedConfig.hostname.toLowerCase()) &&
+      !UNRESOLVED_CUSTOM_HOSTS.has(activeHost)
+    ) {
+      return cleanActive;
+    }
+    return parsedConfig.origin;
+  } catch {
+    return cleanActive;
+  }
+}
+
 const DEFAULT_PUBLIC_SEO: PublicStoreSeoConfig = {
   brandName: 'Zenova Mart',
   seoTitle: 'Zenova Mart — Pakistan Online Shopping & Cash on Delivery',
   seoDescription:
     'Shop Zenova Mart Pakistan for homeware, smart gadgets, fashion & everyday essentials with fast nationwide Cash on Delivery and WhatsApp order support.',
   seoKeywords:
-    'Zenova Mart, Zenova Mart Pakistan, zenovamart.indevs.in, online shopping Pakistan, Cash on Delivery Pakistan, homeware, smart gadgets, lightning deals',
+    'Zenova Mart, Zenova Mart Pakistan, online shopping Pakistan, Cash on Delivery Pakistan, homeware, smart gadgets, lightning deals',
   ogSiteName: 'Zenova Mart',
   ogTitle: '',
   ogDescription: '',
@@ -886,9 +923,7 @@ function injectProductOpenGraph(
 ): string {
   const brand = seo.brandName || 'Zenova Mart';
   const cleanPath = normalizePathname(pathname);
-  const canonicalOrigin = seo.seoCanonicalUrl?.trim().startsWith('https://')
-    ? seo.seoCanonicalUrl.trim().replace(/\/+$/, '')
-    : origin;
+  const canonicalOrigin = resolveSafeCanonicalOrigin(seo.seoCanonicalUrl, origin);
 
   let baseTitle = seo.seoTitle || DEFAULT_PUBLIC_SEO.seoTitle;
   let baseDesc = seo.seoDescription || DEFAULT_PUBLIC_SEO.seoDescription;
@@ -990,6 +1025,8 @@ function injectProductOpenGraph(
   const safeRobots = escapeHtmlAttr(robotsDirective);
 
   const updated = html
+    .replace(/https:\/\/(?:www\.)?zenovamart\.indevs\.in/gi, canonicalOrigin)
+    .replace(/\(zenovamart\.indevs\.in\)/gi, '')
     .replace(/__OG_TITLE__/g, ogTitle)
     .replace(/__OG_DESCRIPTION__/g, ogDesc)
     .replace(/__OG_IMAGE__/g, ogImage)
@@ -1733,8 +1770,24 @@ async function startServer() {
     res.status(404).json({ error: 'API route not found' });
   });
 
-  // Serve llms.txt cleanly for AI crawlers & LLM discovery
-  app.get('/llms.txt', (_req, res) => {
+  // Serve dynamic robots.txt anchored to the live reachable origin
+  app.get('/robots.txt', async (req, res) => {
+    const seo = await fetchPublicStoreSeoConfig();
+    const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim();
+    const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
+    const reqOrigin = host ? `${proto}://${host}` : process.env.APP_URL || '';
+    const baseOrigin = resolveSafeCanonicalOrigin(seo.seoCanonicalUrl, reqOrigin);
+    res
+      .status(200)
+      .set({
+        'Content-Type': 'text/plain; charset=utf-8',
+        'Cache-Control': 'public, max-age=3600',
+      })
+      .send(`User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /admin\n\nSitemap: ${baseOrigin}/sitemap.xml\n`);
+  });
+
+  // Serve llms.txt dynamically anchored to the live reachable origin
+  app.get('/llms.txt', async (req, res) => {
     const prodPath = path.resolve(__dirname, 'dist', 'llms.txt');
     const pubPath = path.resolve(__dirname, 'public', 'llms.txt');
     const targetPath = fs.existsSync(prodPath) ? prodPath : pubPath;
@@ -1742,19 +1795,27 @@ async function startServer() {
       res.status(404).type('text/plain').send('Not found');
       return;
     }
+    const seo = await fetchPublicStoreSeoConfig();
+    const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim();
+    const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
+    const reqOrigin = host ? `${proto}://${host}` : process.env.APP_URL || '';
+    const baseOrigin = resolveSafeCanonicalOrigin(seo.seoCanonicalUrl, reqOrigin);
+    const body = fs
+      .readFileSync(targetPath, 'utf8')
+      .replace(/https:\/\/(?:www\.)?zenovamart\.indevs\.in/gi, baseOrigin)
+      .replace(/https:\/\/ais-pre-536g7dsd7jmjr2xefzbrsi-480064575641\.asia-southeast1\.run\.app/gi, baseOrigin);
     res.setHeader('Content-Type', 'text/plain; charset=utf-8');
     res.setHeader('Cache-Control', 'public, max-age=3600');
-    res.sendFile(targetPath);
+    res.status(200).send(body);
   });
 
   // Dynamic XML Sitemap combining storefront routes & catalog product URLs
   app.get('/sitemap.xml', async (req, res) => {
     const seo = await fetchPublicStoreSeoConfig();
-    const proto = (req.headers['x-forwarded-proto'] as string) || req.protocol || 'https';
-    const host = req.headers.host || 'zenovamart.indevs.in';
-    const baseOrigin = seo.seoCanonicalUrl?.trim().startsWith('https://')
-      ? seo.seoCanonicalUrl.trim().replace(/\/+$/, '')
-      : `${proto}://${host}`;
+    const proto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https').split(',')[0].trim();
+    const host = String(req.headers['x-forwarded-host'] || req.headers.host || '').split(',')[0].trim();
+    const reqOrigin = host ? `${proto}://${host}` : process.env.APP_URL || '';
+    const baseOrigin = resolveSafeCanonicalOrigin(seo.seoCanonicalUrl, reqOrigin);
     const today = new Date().toISOString().slice(0, 10);
 
     const urlEntries: Array<{ loc: string; changefreq: string; priority: string }> = [

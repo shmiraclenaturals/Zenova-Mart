@@ -104,7 +104,7 @@ export const BlogPage: React.FC<BlogPageProps> = ({
     const shareUrl =
       typeof window !== 'undefined'
         ? `${window.location.origin}/blog?post=${encodeURIComponent(post.slug)}`
-        : `https://zenovamart.indevs.in/blog?post=${encodeURIComponent(post.slug)}`;
+        : `https://ais-pre-536g7dsd7jmjr2xefzbrsi-480064575641.asia-southeast1.run.app/blog?post=${encodeURIComponent(post.slug)}`;
     return `https://wa.me/?text=${encodeURIComponent(`${post.title} — ${brand} Blog\n${shareUrl}`)}`;
   };
 

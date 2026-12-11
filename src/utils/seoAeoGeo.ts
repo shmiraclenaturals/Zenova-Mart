@@ -1,6 +1,65 @@
 import { DEFAULT_STORE_CONFIG, Product, StoreConfig, WHATSAPP_NUMBERS } from '../types';
 import { formatPkr, formatWhatsAppDisplay, getDisplayProductId, safeExternalUrl, toIntlWhatsApp } from './whatsapp';
 
+export const LIVE_FALLBACK_ORIGIN =
+  'https://ais-pre-536g7dsd7jmjr2xefzbrsi-480064575641.asia-southeast1.run.app';
+
+const UNRESOLVED_CUSTOM_HOSTS = new Set([
+  'zenovamart.indevs.in',
+  'www.zenovamart.indevs.in',
+]);
+
+export function isUnresolvedCustomCanonical(rawUrl: string | undefined): boolean {
+  const trimmed = (rawUrl || '').trim();
+  if (!trimmed) return false;
+  try {
+    const parsed = new URL(trimmed.startsWith('http') ? trimmed : `https://${trimmed}`);
+    const currentHost =
+      typeof window !== 'undefined' ? window.location.hostname.toLowerCase() : '';
+    return (
+      UNRESOLVED_CUSTOM_HOSTS.has(parsed.hostname.toLowerCase()) &&
+      !UNRESOLVED_CUSTOM_HOSTS.has(currentHost)
+    );
+  } catch {
+    return trimmed.toLowerCase().includes('zenovamart.indevs.in');
+  }
+}
+
+export function resolveSafeCanonicalOrigin(
+  configuredCanonical: string | undefined,
+  activeOrigin?: string
+): string {
+  const browserOrigin =
+    typeof window !== 'undefined' && window.location?.origin
+      ? window.location.origin
+      : LIVE_FALLBACK_ORIGIN;
+  const cleanActive = (activeOrigin || browserOrigin).trim().replace(/\/+$/, '');
+  const trimmed = (configuredCanonical || '').trim();
+  if (!trimmed) return cleanActive;
+  try {
+    const parsed = new URL(trimmed.startsWith('http') ? trimmed : `https://${trimmed}`);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+      return cleanActive;
+    }
+    const activeHost = (() => {
+      try {
+        return new URL(cleanActive).hostname.toLowerCase();
+      } catch {
+        return '';
+      }
+    })();
+    if (
+      UNRESOLVED_CUSTOM_HOSTS.has(parsed.hostname.toLowerCase()) &&
+      !UNRESOLVED_CUSTOM_HOSTS.has(activeHost)
+    ) {
+      return cleanActive;
+    }
+    return parsed.origin;
+  } catch {
+    return cleanActive;
+  }
+}
+
 export interface OptimizationAuditScore {
   seoScore: number;
   aeoScore: number;
@@ -185,12 +244,13 @@ export function buildAeoFaqJsonLd(config: StoreConfig, canonicalUrl: string) {
   );
   if (config.aeoEnabled === false || faqs.length === 0) return null;
 
-  const cleanUrl = (canonicalUrl || 'https://zenovamart.indevs.in/').trim();
-  let rootOrigin = 'https://zenovamart.indevs.in';
+  const cleanUrl = (canonicalUrl || `${resolveSafeCanonicalOrigin(config.seoCanonicalUrl)}/`).trim();
+  let rootOrigin = resolveSafeCanonicalOrigin(config.seoCanonicalUrl);
   try {
-    rootOrigin = new URL(cleanUrl).origin;
+    const candidateOrigin = new URL(cleanUrl).origin;
+    rootOrigin = resolveSafeCanonicalOrigin(candidateOrigin, rootOrigin);
   } catch {
-    rootOrigin = 'https://zenovamart.indevs.in';
+    rootOrigin = resolveSafeCanonicalOrigin(config.seoCanonicalUrl);
   }
 
   return {
@@ -303,7 +363,7 @@ export function buildGeoKnowledgeGraphJsonLd(config: StoreConfig, canonicalBase:
 
 export function buildDynamicLlmsTxt(config: StoreConfig, products: Product[]): string {
   const brand = config.brandName || 'Zenova Mart';
-  const baseUrl = (config.seoCanonicalUrl || '').trim().replace(/\/+$/, '') || 'https://zenovamart.indevs.in';
+  const baseUrl = resolveSafeCanonicalOrigin(config.seoCanonicalUrl);
   const regions = parseGeoServiceRegions(config.geoServiceRegions || DEFAULT_STORE_CONFIG.geoServiceRegions).allEntries;
   const signals = splitCommaTokens(config.geoTrustSignals || DEFAULT_STORE_CONFIG.geoTrustSignals);
   const faqs = (config.aeoFaqs || []).slice(0, 6);

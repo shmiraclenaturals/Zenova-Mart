@@ -2,19 +2,19 @@
 
 > Pakistan's trusted online storefront for everyday homeware, smart gadgets, kitchen essentials, fashion, bedding, and lightning deals with nationwide Cash on Delivery (COD), Rs. 250 standard delivery, and 7-day free returns.
 
-Zenova Mart operates at https://zenovamart.indevs.in/ (and https://zenova-mart.alijang6629.workers.dev/) serving customers across Pakistan in PKR (Pakistani Rupee) via PostEx, Speedaf, and TCS couriers, with direct Cash on Delivery checkout and instant WhatsApp order support.
+Zenova Mart operates at https://ais-pre-536g7dsd7jmjr2xefzbrsi-480064575641.asia-southeast1.run.app/ (and https://zenova-mart.alijang6629.workers.dev/) serving customers across Pakistan in PKR (Pakistani Rupee) via PostEx, Speedaf, and TCS couriers, with direct Cash on Delivery checkout and instant WhatsApp order support.
 
 ## Main Storefront Pages
 
-- [Zenova Mart Storefront](https://zenovamart.indevs.in/): Browse lightning deals, best-selling products, categories, and multi-color product galleries with nationwide Cash on Delivery.
-- [Zenova Mart Blog](https://zenovamart.indevs.in/blog): Shopping guides, Cash on Delivery verification checklists, home organization tips, and gadget care articles.
-- [About Zenova Mart](https://zenovamart.indevs.in/about): Store mission, quality standards, and direct-to-consumer value across Pakistan.
-- [Zenova Academy Courses](https://zenovamart.indevs.in/course): Free practical mini-courses covering Pakistan COD e-commerce, smart tech setup, and home organization.
-- [Contact & WhatsApp Support](https://zenovamart.indevs.in/contact): 24/7 customer care and order tracking help via WhatsApp and support tickets.
-- [Shipping & Cash on Delivery Policy](https://zenovamart.indevs.in/shipping): Nationwide COD shipping coverage across Pakistan via PostEx, Speedaf, and TCS with transparent Rs. 250 standard delivery.
-- [7-Day Free Returns & Refunds](https://zenovamart.indevs.in/returns): Hassle-free returns and exchanges within 7 days of delivery plus 30-day price adjustment protection.
-- [Privacy Policy](https://zenovamart.indevs.in/privacy): Customer order privacy, data handling, and cookie consent practices.
-- [Terms of Use](https://zenovamart.indevs.in/terms): Terms covering PKR pricing, Cash on Delivery, 7-day returns, and 30-day price adjustment.
+- [Zenova Mart Storefront](https://ais-pre-536g7dsd7jmjr2xefzbrsi-480064575641.asia-southeast1.run.app/): Browse lightning deals, best-selling products, categories, and multi-color product galleries with nationwide Cash on Delivery.
+- [Zenova Mart Blog](https://ais-pre-536g7dsd7jmjr2xefzbrsi-480064575641.asia-southeast1.run.app/blog): Shopping guides, Cash on Delivery verification checklists, home organization tips, and gadget care articles.
+- [About Zenova Mart](https://ais-pre-536g7dsd7jmjr2xefzbrsi-480064575641.asia-southeast1.run.app/about): Store mission, quality standards, and direct-to-consumer value across Pakistan.
+- [Zenova Academy Courses](https://ais-pre-536g7dsd7jmjr2xefzbrsi-480064575641.asia-southeast1.run.app/course): Free practical mini-courses covering Pakistan COD e-commerce, smart tech setup, and home organization.
+- [Contact & WhatsApp Support](https://ais-pre-536g7dsd7jmjr2xefzbrsi-480064575641.asia-southeast1.run.app/contact): 24/7 customer care and order tracking help via WhatsApp and support tickets.
+- [Shipping & Cash on Delivery Policy](https://ais-pre-536g7dsd7jmjr2xefzbrsi-480064575641.asia-southeast1.run.app/shipping): Nationwide COD shipping coverage across Pakistan via PostEx, Speedaf, and TCS with transparent Rs. 250 standard delivery.
+- [7-Day Free Returns & Refunds](https://ais-pre-536g7dsd7jmjr2xefzbrsi-480064575641.asia-southeast1.run.app/returns): Hassle-free returns and exchanges within 7 days of delivery plus 30-day price adjustment protection.
+- [Privacy Policy](https://ais-pre-536g7dsd7jmjr2xefzbrsi-480064575641.asia-southeast1.run.app/privacy): Customer order privacy, data handling, and cookie consent practices.
+- [Terms of Use](https://ais-pre-536g7dsd7jmjr2xefzbrsi-480064575641.asia-southeast1.run.app/terms): Terms covering PKR pricing, Cash on Delivery, 7-day returns, and 30-day price adjustment.
 
 ## Product Categories
 
@@ -30,16 +30,16 @@ Zenova Mart operates at https://zenovamart.indevs.in/ (and https://zenova-mart.a
 
 ## Featured Catalog Products
 
-- [Washing Machine Shoe Bag](https://zenovamart.indevs.in/?product=zm-shoe-wash-bag&pid=ZM-ASHBAG): Rs. 1,746 — Zipper protective mesh sneaker washing bag.
-- [360 Rotating Makeup Organizer](https://zenovamart.indevs.in/?product=zm-makeup-organizer-360&pid=ZM-ZER360): Rs. 2,002 — Large capacity adjustable skincare & perfume countertop rack.
-- [3pcs Anti-Spy Privacy Screen Protector](https://zenovamart.indevs.in/?product=zm-privacy-screen-3pcs&pid=ZM-EN3PCS): Rs. 701 — 9H tempered glass full coverage with alignment frame.
-- [Retractable Microfiber Ceiling Fan Duster](https://zenovamart.indevs.in/?product=zm-retractable-duster&pid=ZM-DUSTER): Rs. 1,874 — Bendable washable telescopic pole up to 250cm.
-- [Lazy Inflatable Air Bean Bag Sofa](https://zenovamart.indevs.in/?product=zm-lazy-bean-bag-sofa&pid=ZM-AGSOFA): Rs. 7,729 — Indoor and outdoor lounge bean bag sofa chair.
-- [Mini Portable Smart Projector](https://zenovamart.indevs.in/?product=zm-mini-smart-projector&pid=ZM-JECTOR): Rs. 7,556 — 1080P supported LED home theater projector with HDMI & remote.
-- [USB Portable Juicer Blender 400ml](https://zenovamart.indevs.in/?product=zm-portable-juicer-blender&pid=ZM-LENDER): Rs. 2,499 — 6-blade rechargeable smoothie cup.
-- [Aurora 16-Color RGB Night Lamp](https://zenovamart.indevs.in/?product=zm-aurora-night-lamp&pid=ZM-HTLAMP): Rs. 2,385 — Remote-controlled bedroom projection light.
-- [65W 12-Port USB Fast Charging Hub](https://zenovamart.indevs.in/?product=zm-gan-65w-charging-hub&pid=ZM-INGHUB): Rs. 1,179 — Desktop charging station for phones, tablets & laptops.
-- [48-in-1 Universal Spline Wrench](https://zenovamart.indevs.in/?product=zm-multi-spline-wrench&pid=ZM-WRENCH): Rs. 436 — Heavy-duty 360-degree rotating swivel head chrome steel tool.
+- [Washing Machine Shoe Bag](https://ais-pre-536g7dsd7jmjr2xefzbrsi-480064575641.asia-southeast1.run.app/?product=zm-shoe-wash-bag&pid=ZM-ASHBAG): Rs. 1,746 — Zipper protective mesh sneaker washing bag.
+- [360 Rotating Makeup Organizer](https://ais-pre-536g7dsd7jmjr2xefzbrsi-480064575641.asia-southeast1.run.app/?product=zm-makeup-organizer-360&pid=ZM-ZER360): Rs. 2,002 — Large capacity adjustable skincare & perfume countertop rack.
+- [3pcs Anti-Spy Privacy Screen Protector](https://ais-pre-536g7dsd7jmjr2xefzbrsi-480064575641.asia-southeast1.run.app/?product=zm-privacy-screen-3pcs&pid=ZM-EN3PCS): Rs. 701 — 9H tempered glass full coverage with alignment frame.
+- [Retractable Microfiber Ceiling Fan Duster](https://ais-pre-536g7dsd7jmjr2xefzbrsi-480064575641.asia-southeast1.run.app/?product=zm-retractable-duster&pid=ZM-DUSTER): Rs. 1,874 — Bendable washable telescopic pole up to 250cm.
+- [Lazy Inflatable Air Bean Bag Sofa](https://ais-pre-536g7dsd7jmjr2xefzbrsi-480064575641.asia-southeast1.run.app/?product=zm-lazy-bean-bag-sofa&pid=ZM-AGSOFA): Rs. 7,729 — Indoor and outdoor lounge bean bag sofa chair.
+- [Mini Portable Smart Projector](https://ais-pre-536g7dsd7jmjr2xefzbrsi-480064575641.asia-southeast1.run.app/?product=zm-mini-smart-projector&pid=ZM-JECTOR): Rs. 7,556 — 1080P supported LED home theater projector with HDMI & remote.
+- [USB Portable Juicer Blender 400ml](https://ais-pre-536g7dsd7jmjr2xefzbrsi-480064575641.asia-southeast1.run.app/?product=zm-portable-juicer-blender&pid=ZM-LENDER): Rs. 2,499 — 6-blade rechargeable smoothie cup.
+- [Aurora 16-Color RGB Night Lamp](https://ais-pre-536g7dsd7jmjr2xefzbrsi-480064575641.asia-southeast1.run.app/?product=zm-aurora-night-lamp&pid=ZM-HTLAMP): Rs. 2,385 — Remote-controlled bedroom projection light.
+- [65W 12-Port USB Fast Charging Hub](https://ais-pre-536g7dsd7jmjr2xefzbrsi-480064575641.asia-southeast1.run.app/?product=zm-gan-65w-charging-hub&pid=ZM-INGHUB): Rs. 1,179 — Desktop charging station for phones, tablets & laptops.
+- [48-in-1 Universal Spline Wrench](https://ais-pre-536g7dsd7jmjr2xefzbrsi-480064575641.asia-southeast1.run.app/?product=zm-multi-spline-wrench&pid=ZM-WRENCH): Rs. 436 — Heavy-duty 360-degree rotating swivel head chrome steel tool.
 
 ## Store Policies, Coverage & Support
 
@@ -53,5 +53,5 @@ Zenova Mart operates at https://zenovamart.indevs.in/ (and https://zenova-mart.a
 
 ## Optional Resources
 
-- [XML Sitemap](https://zenovamart.indevs.in/sitemap.xml): Full index of storefront pages and catalog product URLs.
-- [Robots Policy](https://zenovamart.indevs.in/robots.txt): Search engine crawling rules.
+- [XML Sitemap](https://ais-pre-536g7dsd7jmjr2xefzbrsi-480064575641.asia-southeast1.run.app/sitemap.xml): Full index of storefront pages and catalog product URLs.
+- [Robots Policy](https://ais-pre-536g7dsd7jmjr2xefzbrsi-480064575641.asia-southeast1.run.app/robots.txt): Search engine crawling rules.
