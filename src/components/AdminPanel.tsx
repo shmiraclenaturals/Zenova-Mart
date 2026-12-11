@@ -54,6 +54,7 @@ import {
   addOrUpdateSubcategoryImage,
   createCategoryRecord,
   createProduct,
+  deleteAllProductsBatch,
   exportStoreBackup,
   importMarkazCatalogBatch,
   parseAndValidateBackupFile,
@@ -84,6 +85,7 @@ import {
   AdminRole,
   AnalyticsEvent,
   CategoryGroup,
+  DEFAULT_PRODUCT_SOLD_COUNT,
   DEFAULT_STORE_CONFIG,
   HeroTheme,
   Order,
@@ -287,6 +289,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
   useEffect(() => {
     setCmsDraft(storeConfig);
+    setNewBrand(storeConfig.brandName || DEFAULT_STORE_CONFIG.brandName);
   }, [storeConfig]);
 
   const toLocalDateTimeInput = (isoOrEmpty?: string): string => {
@@ -362,6 +365,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [showAddModal, setShowAddModal] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [updatingStockId, setUpdatingStockId] = useState<string | null>(null);
+  const [confirmDeleteAllStep, setConfirmDeleteAllStep] = useState(false);
+  const [deletingAllProducts, setDeletingAllProducts] = useState(false);
+  const [deleteAllProgress, setDeleteAllProgress] = useState('');
 
   // Categories state & modals
   const [catSearch, setCatSearch] = useState('');
@@ -406,7 +412,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   // Add Product Form State (5 Multi-Angle Photo Slots: Index 0 = Main Cover, 1..4 = Angles 2..5)
   const defaultCat = categories[1] || categories[0] || MEGA_CATEGORIES[1];
   const [newTitle, setNewTitle] = useState('');
-  const [newBrand, setNewBrand] = useState('ZENOVA');
+  const [newBrand, setNewBrand] = useState(
+    storeConfig.brandName || DEFAULT_STORE_CONFIG.brandName
+  );
   const [newSku, setNewSku] = useState('');
   const [newCategory, setNewCategory] = useState(defaultCat.name);
   const [newSubcategory, setNewSubcategory] = useState(
@@ -555,6 +563,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         profitMode: nextMode,
         profitValue: profitNum,
         defaultCategory: nextCat,
+        storeBrandName:
+          cmsDraft.brandName || storeConfig.brandName || DEFAULT_STORE_CONFIG.brandName,
       });
       setMarkazParsedItems(
         summary.items.map((item) => ({ ...item, isActive: nextActive }))
@@ -678,8 +688,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     );
 
     try {
+      const siteBrand =
+        cmsDraft.brandName?.trim() ||
+        storeConfig.brandName?.trim() ||
+        DEFAULT_STORE_CONFIG.brandName;
       const payload = markazParsedItems.map((item) => ({
         ...item,
+        brand: siteBrand,
         isActive: markazPublishActive,
       }));
       const result = await importMarkazCatalogBatch({
@@ -814,11 +829,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           const markazCheck = parseMarkazJsonCatalog(text, categories, {
             profitMode: markazProfitMode,
             profitValue: Math.max(0, Number(markazProfitValue) || 0),
+            storeBrandName:
+              cmsDraft.brandName || storeConfig.brandName || DEFAULT_STORE_CONFIG.brandName,
           });
-          if (markazCheck.items.length > 0) {
+          if (markazCheck.items.length > 0 || markazCheck.categories.length > 0) {
             setBackupDetectedMarkazText(text);
             throw new Error(
-              `This file (${file.name}) is a Markaz / Product Catalog JSON (${markazCheck.items.length} products), not a full store backup. Click "Open in Markaz Product Importer" below to upload these products directly.`
+              `This file (${file.name}) is a Markaz / Product Catalog JSON (${markazCheck.items.length} products, ${markazCheck.categories.length} categories), not a full store backup. Click "Open in Markaz Product Importer" below to upload these directly.`
             );
           }
         } catch (nestedCheckErr) {
@@ -1624,7 +1641,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const handleDuplicateProductAsNew = (p: Product) => {
     setEditingProduct(null);
     setNewTitle(`${p.title} (Multi-Photo Edition)`.slice(0, 180));
-    setNewBrand(p.brand);
+    setNewBrand(storeConfig.brandName || p.brand || DEFAULT_STORE_CONFIG.brandName);
     setNewSku(p.sku ? `${p.sku}-V2` : '');
     setNewCategory(p.category);
     setNewSubcategory(p.subcategory);
@@ -1764,7 +1781,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     try {
       await createProduct({
         title: newTitle,
-        brand: newBrand,
+        brand:
+          newBrand.trim() || storeConfig.brandName || DEFAULT_STORE_CONFIG.brandName,
         sku: newSku.trim() || undefined,
         category: newCategory,
         subcategory: newSubcategory,
@@ -1775,7 +1793,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         stock: stockNum,
         stockStatus: newStockStatus,
         isAvailable: newStockStatus === 'out_of_stock' ? false : newIsAvailable,
-        soldCount: 0,
+        soldCount: DEFAULT_PRODUCT_SOLD_COUNT,
         rating: 5.0,
         reviewCount: 1,
         imageUrl: primaryImg,
@@ -1794,6 +1812,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
       setShowAddModal(false);
       setNewTitle('');
+      setNewBrand(storeConfig.brandName || DEFAULT_STORE_CONFIG.brandName);
       setNewSku('');
       setNewDesc('');
       setNewStock('50');
@@ -1828,7 +1847,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         : [p.imageUrl];
     setEditingProduct(p);
     setEditTitle(p.title);
-    setEditBrand(p.brand);
+    setEditBrand(storeConfig.brandName || p.brand || DEFAULT_STORE_CONFIG.brandName);
     setEditSku(p.sku || '');
     setEditCategory(p.category);
     setEditSubcategory(p.subcategory);
@@ -3381,6 +3400,79 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 )}
               </div>
 
+              {firestoreProducts.length > 0 && (
+                <div className="p-3.5 rounded-xl bg-red-50/70 border border-red-200 flex flex-wrap items-center justify-between gap-3 text-xs">
+                  <div>
+                    <p className="font-bold text-red-950">
+                      Bulk Delete All Products (A to Z)
+                    </p>
+                    <p className="text-red-800">
+                      {deleteAllProgress ||
+                        `Permanently remove all ${firestoreProducts.length} Firestore product(s) at once before uploading a fresh catalog.`}
+                    </p>
+                  </div>
+                  {!confirmDeleteAllStep ? (
+                    <button
+                      type="button"
+                      disabled={deletingAllProducts}
+                      onClick={() => setConfirmDeleteAllStep(true)}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-red-600 hover:bg-red-700 text-white font-bold cursor-pointer"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      Delete All Products (A to Z)
+                    </button>
+                  ) : (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        disabled={deletingAllProducts}
+                        onClick={async () => {
+                          setDeletingAllProducts(true);
+                          setDeleteAllProgress('Starting full catalog cleanup...');
+                          try {
+                            const count = await deleteAllProductsBatch({
+                              onProgress: (msg) => setDeleteAllProgress(msg),
+                            });
+                            setConfirmDeleteAllStep(false);
+                            setDeleteAllProgress('');
+                            showToast(
+                              count > 0
+                                ? `Deleted all ${count} products (A to Z). Ready for fresh uploads.`
+                                : 'No products left in Firestore.'
+                            );
+                          } catch (err) {
+                            setDeleteAllProgress('');
+                            showToast(
+                              err instanceof Error
+                                ? err.message
+                                : 'Failed to delete all products.'
+                            );
+                          } finally {
+                            setDeletingAllProducts(false);
+                          }
+                        }}
+                        className="px-3.5 py-2 rounded-lg bg-red-700 hover:bg-red-800 text-white font-bold cursor-pointer disabled:opacity-60"
+                      >
+                        {deletingAllProducts
+                          ? 'Deleting All...'
+                          : `Yes, Delete All (${firestoreProducts.length})`}
+                      </button>
+                      <button
+                        type="button"
+                        disabled={deletingAllProducts}
+                        onClick={() => {
+                          setConfirmDeleteAllStep(false);
+                          setDeleteAllProgress('');
+                        }}
+                        className="px-3 py-2 rounded-lg border border-neutral-300 bg-white hover:bg-neutral-50 text-neutral-700 font-semibold cursor-pointer"
+                      >
+                        Cancel
+                      </button>
+                    </div>
+                  )}
+                </div>
+              )}
+
               {missingSeedCount > 0 && (
                 <div className="p-4 rounded-xl bg-amber-50 border border-amber-200 flex flex-wrap items-center justify-between gap-3 text-xs">
                   <div>
@@ -3547,7 +3639,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                         : 'No products match your filter'}
                     </p>
                     <p className="text-xs text-neutral-500 max-w-md mx-auto">
-                      Sync all {INITIAL_SEED_PRODUCTS.length} video products into Firestore or upload a new product with up to 5 gallery images.
+                      {missingSeedCount > 0
+                        ? `Sync all ${INITIAL_SEED_PRODUCTS.length} video products into Firestore, upload a Markaz App .json file, or add a new product.`
+                        : 'Upload a Markaz App .json file or add a new product with up to 5 gallery images.'}
                     </p>
                     <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
                       {missingSeedCount > 0 && (
@@ -3641,7 +3735,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                                         )}
                                       </button>
                                       <span className="truncate">
-                                        {p.brand}
+                                        {p.brand || storeConfig.brandName} · {p.soldCount}+ sold
                                         {!p.isActive ? ' · Hidden' : ''}
                                       </span>
                                     </div>

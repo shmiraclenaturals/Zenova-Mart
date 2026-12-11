@@ -41,6 +41,7 @@ import {
   AnalyticsEventType,
   CategoryGroup,
   CategoryRecord,
+  DEFAULT_PRODUCT_SOLD_COUNT,
   DEFAULT_STORE_CONFIG,
   Order,
   OrderChannel,
@@ -186,6 +187,7 @@ export function subscribeProducts(
         return {
           id: d.id,
           ...raw,
+          soldCount: DEFAULT_PRODUCT_SOLD_COUNT,
           imageUrl: normalizeAssetUrl(raw.imageUrl),
           gallery: Array.isArray(raw.gallery)
             ? raw.gallery.map((g) => normalizeAssetUrl(g))
@@ -273,7 +275,8 @@ export async function createProduct(
 
   const fallbackImg = getCategoryDefaultImage(cleanCategory);
   const rawGallery = (input.gallery || [])
-    .filter((img): img is string => typeof img === 'string' && img.trim().length >= 5 && img.trim().length <= 245000)
+    .map((img) => sanitizeImageCandidate(img, ''))
+    .filter(Boolean)
     .slice(0, 6);
   const safePrimaryImg = sanitizeImageCandidate(input.imageUrl, rawGallery[0] || fallbackImg);
   const resolvedGallery = rawGallery.length > 0 ? rawGallery : [safePrimaryImg];
@@ -287,7 +290,9 @@ export async function createProduct(
   return withAdminPermissionRetry(OperationType.CREATE, `products/${safeId}`, async (user) => {
     const payload = {
       title: cleanTitle,
-      brand: (input.brand || 'ZENOVA').trim().slice(0, 60) || 'ZENOVA',
+      brand:
+        (input.brand || DEFAULT_STORE_CONFIG.brandName).trim().slice(0, 60) ||
+        DEFAULT_STORE_CONFIG.brandName,
       category: cleanCategory.length >= 2 ? cleanCategory : 'Featured',
       subcategory: cleanSubcategory.length >= 1 ? cleanSubcategory : 'General',
       description: cleanDesc,
@@ -298,7 +303,7 @@ export async function createProduct(
       stockStatus: resolvedStockStatus,
       isAvailable: resolvedAvailable,
       sku: generatedSku,
-      soldCount: Math.max(0, Math.round(Number(input.soldCount || 0))),
+      soldCount: DEFAULT_PRODUCT_SOLD_COUNT,
       rating: Math.min(5, Math.max(0, Number(input.rating || 4.8))),
       reviewCount: Math.max(0, Math.round(Number(input.reviewCount || 1))),
       imageUrl: safePrimaryImg,
@@ -369,7 +374,8 @@ export async function updateProductDetails(
   );
   const cleanCategory = (updates.category || 'Featured').trim().slice(0, 80);
   const cleanSubcategory = (updates.subcategory || cleanCategory).trim().slice(0, 80);
-  const cleanBrand = updates.brand.trim().slice(0, 60) || product.brand || 'ZENOVA';
+  const cleanBrand =
+    updates.brand.trim().slice(0, 60) || product.brand || DEFAULT_STORE_CONFIG.brandName;
   const cleanColors = updates.colors
     .map((c) => c.trim().slice(0, 40))
     .filter(Boolean)
@@ -384,7 +390,8 @@ export async function updateProductDetails(
       : [updates.imageUrl || product.imageUrl];
 
   const cleanGallery = sourceGallery
-    .filter((img): img is string => typeof img === 'string' && img.trim().length >= 5 && img.trim().length <= 245000)
+    .map((img) => sanitizeImageCandidate(img, ''))
+    .filter(Boolean)
     .slice(0, 6);
   const resolvedGallery =
     cleanGallery.length > 0
@@ -411,7 +418,7 @@ export async function updateProductDetails(
         originalPricePkr: origNum,
         discountPercent: Math.min(99, Math.max(0, Math.round(Number(updates.discountPercent) || 0))),
         stock: cleanStock,
-        soldCount: Math.max(0, Math.round(Number(product.soldCount || 0))),
+        soldCount: DEFAULT_PRODUCT_SOLD_COUNT,
         rating: Math.min(5, Math.max(0, Number(product.rating || 4.8))),
         reviewCount: Math.max(0, Math.round(Number(product.reviewCount || 1))),
         imageUrl: resolvedImageUrl,
@@ -442,6 +449,7 @@ export async function updateProductDetails(
         originalPricePkr: origNum,
         discountPercent: Math.min(99, Math.max(0, Math.round(Number(updates.discountPercent) || 0))),
         stock: cleanStock,
+        soldCount: DEFAULT_PRODUCT_SOLD_COUNT,
         stockStatus: updates.stockStatus,
         isAvailable: Boolean(updates.isAvailable),
         ...(updates.sku !== undefined ? { sku: updates.sku.trim().slice(0, 40) } : {}),
@@ -467,7 +475,8 @@ function buildAllowlistedSeedProductPayload(
   const fallbackImg = getCategoryDefaultImage(cleanCategory);
   const rawGallery = Array.isArray(merged.gallery)
     ? merged.gallery
-        .filter((g): g is string => typeof g === 'string' && g.trim().length >= 5 && g.trim().length <= 245000)
+        .map((g) => sanitizeImageCandidate(g, ''))
+        .filter(Boolean)
         .slice(0, 6)
     : [];
   const primaryImg = sanitizeImageCandidate(merged.imageUrl, rawGallery[0] || fallbackImg);
@@ -495,7 +504,9 @@ function buildAllowlistedSeedProductPayload(
 
   return {
     title: (merged.title || 'Zenova Item').trim().slice(0, 180),
-    brand: (merged.brand || 'ZENOVA').trim().slice(0, 60) || 'ZENOVA',
+    brand:
+      (merged.brand || DEFAULT_STORE_CONFIG.brandName).trim().slice(0, 60) ||
+      DEFAULT_STORE_CONFIG.brandName,
     category: cleanCategory.length >= 2 ? cleanCategory : 'Featured',
     subcategory: (merged.subcategory || cleanCategory).trim().slice(0, 80) || 'General',
     description:
@@ -506,7 +517,7 @@ function buildAllowlistedSeedProductPayload(
     originalPricePkr,
     discountPercent: Math.min(99, Math.max(0, Math.round(Number(merged.discountPercent) || 0))),
     stock,
-    soldCount: Math.min(100000000, Math.max(0, Math.round(Number(merged.soldCount) || 0))),
+    soldCount: DEFAULT_PRODUCT_SOLD_COUNT,
     rating: Math.min(5, Math.max(0, Number(merged.rating) || 4.8)),
     reviewCount: Math.min(10000000, Math.max(0, Math.round(Number(merged.reviewCount) || 1))),
     imageUrl: primaryImg,
@@ -589,6 +600,67 @@ export async function removeProduct(productId: string): Promise<void> {
   const path = `products/${productId}`;
   await withAdminPermissionRetry(OperationType.DELETE, path, async () => {
     await deleteDoc(doc(db, 'products', productId));
+  });
+}
+
+export async function deleteAllProductsBatch(options?: {
+  createdBeforeMs?: number;
+  onProgress?: (msg: string) => void;
+}): Promise<number> {
+  return withAdminPermissionRetry(OperationType.DELETE, 'products', async () => {
+    const snap = await getDocs(collection(db, 'products'));
+    const targets = snap.docs.filter((docSnap) => {
+      if (options?.createdBeforeMs === undefined) return true;
+      const createdMs = getTimestampMillis(docSnap.data()?.createdAt);
+      return createdMs === 0 || createdMs < options.createdBeforeMs;
+    });
+    if (targets.length === 0) return 0;
+
+    let deleted = 0;
+    const BATCH_SIZE = 20;
+    for (let i = 0; i < targets.length; i += BATCH_SIZE) {
+      const chunk = targets.slice(i, i + BATCH_SIZE);
+      options?.onProgress?.(
+        `Deleting products (${Math.min(i + chunk.length, targets.length)}/${targets.length})...`
+      );
+      const batch = writeBatch(db);
+      chunk.forEach((docSnap) => batch.delete(doc(db, 'products', docSnap.id)));
+      await batch.commit();
+      deleted += chunk.length;
+    }
+    return deleted;
+  });
+}
+
+export async function syncAllProductsSoldAndBrand(brandName: string): Promise<number> {
+  const cleanBrand =
+    brandName.trim().slice(0, 60) || DEFAULT_STORE_CONFIG.brandName;
+  return withAdminPermissionRetry(OperationType.WRITE, 'products', async () => {
+    const snap = await getDocs(collection(db, 'products'));
+    const targets = snap.docs.filter((docSnap) => {
+      const data = docSnap.data();
+      const currSold = Number(data?.soldCount);
+      const currBrand = typeof data?.brand === 'string' ? data.brand.trim() : '';
+      return currSold !== DEFAULT_PRODUCT_SOLD_COUNT || currBrand !== cleanBrand;
+    });
+    if (targets.length === 0) return 0;
+
+    let updated = 0;
+    const BATCH_SIZE = 20;
+    for (let i = 0; i < targets.length; i += BATCH_SIZE) {
+      const chunk = targets.slice(i, i + BATCH_SIZE);
+      const batch = writeBatch(db);
+      chunk.forEach((docSnap) => {
+        batch.update(doc(db, 'products', docSnap.id), {
+          soldCount: DEFAULT_PRODUCT_SOLD_COUNT,
+          brand: cleanBrand,
+          updatedAt: serverTimestamp(),
+        });
+      });
+      await batch.commit();
+      updated += chunk.length;
+    }
+    return updated;
   });
 }
 
@@ -2213,7 +2285,9 @@ export async function restoreStoreBackup(
         const prodId = safeDocIdOrSlug(prod.id, 'zm', cleanTitle, idx);
         restoredProdIds.add(prodId);
 
-        const cleanBrand = String(prod.brand || 'ZENOVA').trim().slice(0, 60) || 'ZENOVA';
+        const cleanBrand =
+          String(prod.brand || DEFAULT_STORE_CONFIG.brandName).trim().slice(0, 60) ||
+          DEFAULT_STORE_CONFIG.brandName;
         const cleanCategory =
           String(prod.category || 'Featured').trim().slice(0, 80) || 'Featured';
         const cleanSubcategory =
@@ -2251,10 +2325,7 @@ export async function restoreStoreBackup(
           stockStatus === 'out_of_stock'
             ? 0
             : Math.min(1000000, Math.max(0, Math.round(Number(prod.stock) || 0)));
-        const soldCount = Math.min(
-          100000000,
-          Math.max(0, Math.round(Number(prod.soldCount) || 0))
-        );
+        const soldCount = DEFAULT_PRODUCT_SOLD_COUNT;
         const rating = Math.min(5, Math.max(0, Number(prod.rating) || 4.8));
         const reviewCount = Math.min(
           10000000,
@@ -2262,17 +2333,14 @@ export async function restoreStoreBackup(
         );
 
         const rawGallery = Array.isArray(prod.gallery)
-          ? prod.gallery.filter(
-              (img): img is string =>
-                typeof img === 'string' && img.trim().length >= 5 && img.trim().length <= 250000
-            )
+          ? prod.gallery.map((img) => sanitizeImageCandidate(img, '')).filter(Boolean).slice(0, 6)
           : [];
-        const fallbackImg =
-          typeof prod.imageUrl === 'string' && prod.imageUrl.trim().length >= 5
-            ? prod.imageUrl.trim().slice(0, 250000)
-            : '/assets/hero-banner-studio.jpg';
-        const gallery = (rawGallery.length > 0 ? rawGallery : [fallbackImg]).slice(0, 6);
-        const imageUrl = gallery[0] || fallbackImg;
+        const fallbackImg = sanitizeImageCandidate(
+          prod.imageUrl,
+          '/assets/hero-banner-studio.jpg'
+        );
+        const gallery = rawGallery.length > 0 ? rawGallery : [fallbackImg];
+        const imageUrl = sanitizeImageCandidate(prod.imageUrl, gallery[0] || fallbackImg);
 
         const colors = Array.isArray(prod.colors)
           ? prod.colors
@@ -2640,12 +2708,8 @@ export async function importMarkazCatalogBatch(input: {
           const fallbackImg = getCategoryDefaultImage(`${resolvedCategory} ${safeTitle}`);
           const rawGallery = Array.isArray(item.gallery)
             ? item.gallery
-                .filter(
-                  (img): img is string =>
-                    typeof img === 'string' &&
-                    img.trim().length >= 5 &&
-                    img.trim().length <= 245000
-                )
+                .map((img) => sanitizeImageCandidate(img, ''))
+                .filter(Boolean)
                 .slice(0, 6)
             : [];
           const primaryImg = sanitizeImageCandidate(item.imageUrl, rawGallery[0] || fallbackImg);
@@ -2662,7 +2726,9 @@ export async function importMarkazCatalogBatch(input: {
 
           batch.set(doc(db, 'products', docId), {
             title: safeTitle,
-            brand: (item.brand || 'ZENOVA').trim().slice(0, 60) || 'ZENOVA',
+            brand:
+              (item.brand || DEFAULT_STORE_CONFIG.brandName).trim().slice(0, 60) ||
+              DEFAULT_STORE_CONFIG.brandName,
             category: resolvedCategory,
             subcategory: resolvedSubcategory,
             description: cleanDesc,
@@ -2670,7 +2736,7 @@ export async function importMarkazCatalogBatch(input: {
             originalPricePkr,
             discountPercent,
             stock,
-            soldCount: 0,
+            soldCount: DEFAULT_PRODUCT_SOLD_COUNT,
             rating: 4.9,
             reviewCount: 1,
             imageUrl: primaryImg,

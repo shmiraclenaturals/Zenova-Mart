@@ -21,6 +21,8 @@ export const WHATSAPP_NUMBERS = {
 
 export const ADMIN_EMAIL = 'alijang6629@gmail.com';
 
+export const DEFAULT_PRODUCT_SOLD_COUNT = 25000;
+
 export type StockStatus = 'in_stock' | 'low_stock' | 'out_of_stock' | 'pre_order';
 
 export type AdminRole = 'CEO' | 'Manager' | 'Admin' | 'Staff';

@@ -30,10 +30,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
     !isPreOrder &&
     (product.stockStatus === 'low_stock' || product.stock <= 10);
 
-  const soldLabel =
-    product.soldCount >= 1000
-      ? `${(product.soldCount / 1000).toFixed(product.soldCount >= 10000 ? 0 : 1)}K+ sold`
-      : `${product.soldCount}+ sold`;
+  const soldLabel = `${product.soldCount}+ sold`;
 
   return (
     <article

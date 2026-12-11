@@ -150,6 +150,8 @@ import {
   CartItem,
   CategoryGroup,
   CategoryRecord,
+  DEFAULT_PRODUCT_SOLD_COUNT,
+  DEFAULT_STORE_CONFIG,
   Product,
   StoreConfig,
   WHATSAPP_NUMBERS,
@@ -599,18 +601,91 @@ function ZenovaMartApp() {
     );
   }, [liveCategories]);
 
+  const resolvedSiteBrand =
+    storeConfig.brandName?.trim() || DEFAULT_STORE_CONFIG.brandName;
+
   const allProducts = useMemo(() => {
     const liveMap = new Map(liveProducts.map((p) => [p.id, p]));
-    const activeLive = liveProducts.filter((p) => p.isActive);
-    const fallbackNotInDb = INITIAL_SEED_PRODUCTS.filter((p) => !liveMap.has(p.id));
+    const activeLive = liveProducts
+      .filter((p) => p.isActive)
+      .map((p) => ({
+        ...p,
+        brand: resolvedSiteBrand,
+        soldCount: DEFAULT_PRODUCT_SOLD_COUNT,
+      }));
+    const fallbackNotInDb = INITIAL_SEED_PRODUCTS.filter((p) => !liveMap.has(p.id)).map(
+      (p) => ({
+        ...p,
+        brand: resolvedSiteBrand,
+        soldCount: DEFAULT_PRODUCT_SOLD_COUNT,
+      })
+    );
     return [...activeLive, ...fallbackNotInDb];
-  }, [liveProducts]);
+  }, [liveProducts, resolvedSiteBrand]);
 
   const adminProducts = useMemo(() => {
     const liveMap = new Map(liveProducts.map((p) => [p.id, p]));
-    const fallbackNotInDb = INITIAL_SEED_PRODUCTS.filter((p) => !liveMap.has(p.id));
-    return [...liveProducts, ...fallbackNotInDb];
-  }, [liveProducts]);
+    const normalizedLive = liveProducts.map((p) => ({
+      ...p,
+      brand: resolvedSiteBrand,
+      soldCount: DEFAULT_PRODUCT_SOLD_COUNT,
+    }));
+    const fallbackNotInDb = INITIAL_SEED_PRODUCTS.filter((p) => !liveMap.has(p.id)).map(
+      (p) => ({
+        ...p,
+        brand: resolvedSiteBrand,
+        soldCount: DEFAULT_PRODUCT_SOLD_COUNT,
+      })
+    );
+    return [...normalizedLive, ...fallbackNotInDb];
+  }, [liveProducts, resolvedSiteBrand]);
+
+  useEffect(() => {
+    const emailLower = (user?.email || '').trim().toLowerCase();
+    if (!productsLoaded || !user?.emailVerified || emailLower !== ADMIN_EMAIL.toLowerCase()) {
+      return;
+    }
+
+    const PURGE_FLAG_KEY = 'zm_a2z_purge_20261211_v1';
+    const ONE_TIME_PURGE_CUTOFF_MS = 1796989511000;
+    let cancelled = false;
+
+    const runOneTimePurgeAndSync = async () => {
+      try {
+        const fsSvc = await import('./services/firestoreService');
+        if (cancelled) return;
+
+        let alreadyPurged = false;
+        try {
+          alreadyPurged = localStorage.getItem(PURGE_FLAG_KEY) === '1';
+        } catch {
+          alreadyPurged = false;
+        }
+
+        if (!alreadyPurged) {
+          await fsSvc.deleteAllProductsBatch({
+            createdBeforeMs: ONE_TIME_PURGE_CUTOFF_MS,
+          });
+          try {
+            localStorage.setItem(PURGE_FLAG_KEY, '1');
+          } catch {
+            // ignore storage quota errors
+          }
+        }
+
+        if (!cancelled) {
+          await fsSvc.syncAllProductsSoldAndBrand(resolvedSiteBrand);
+        }
+      } catch (err) {
+        console.warn('Owner catalog cleanup/sync deferred:', err);
+      }
+    };
+
+    void runOneTimePurgeAndSync();
+    return () => {
+      cancelled = true;
+    };
+  }, [productsLoaded, resolvedSiteBrand, user]);
 
   const activeSelectedProduct = useMemo(() => {
     if (!selectedProduct) return null;
@@ -2316,24 +2391,45 @@ function ZenovaMartApp() {
             )}
 
             {displayedProducts.length === 0 ? (
-              <div className="border border-neutral-200 rounded-xl p-10 sm:p-12 text-center space-y-3">
-                <Package className="w-10 h-10 text-neutral-400 mx-auto" />
-                <p className="text-sm font-bold text-neutral-900">No matching products found</p>
-                <p className="text-xs text-neutral-600">
-                  Try clearing your search or selecting another category from Zenova Mart.
-                </p>
-                <button
-                  type="button"
-                  onClick={() => {
-                    setSearchQuery('');
-                    setActiveTab('Recommended');
-                    setSelectedSubcategory(null);
-                  }}
-                  className="px-5 py-2.5 min-h-[44px] rounded-full bg-[#C94500] hover:bg-[#B43C00] text-white text-xs font-bold cursor-pointer"
-                >
-                  View All Products
-                </button>
-              </div>
+              allProducts.length === 0 ? (
+                <div className="border border-neutral-200 rounded-xl p-10 sm:p-12 text-center space-y-3 bg-white">
+                  <Package className="w-10 h-10 text-[#FB7701] mx-auto" />
+                  <p className="text-sm font-bold text-neutral-900">
+                    New products are being added to {resolvedSiteBrand}
+                  </p>
+                  <p className="text-xs text-neutral-600 max-w-md mx-auto">
+                    Our fresh catalog is getting updated. Please check back shortly or message us directly on WhatsApp to place an order.
+                  </p>
+                  <a
+                    href={buildWhatsAppSupportUrl(primaryWaIntl)}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="inline-flex items-center gap-2 px-5 py-2.5 min-h-[44px] rounded-full bg-[#25D366] hover:bg-[#1ebe5d] text-white text-xs font-bold"
+                  >
+                    <WhatsAppIcon className="w-4 h-4" />
+                    Order via WhatsApp
+                  </a>
+                </div>
+              ) : (
+                <div className="border border-neutral-200 rounded-xl p-10 sm:p-12 text-center space-y-3">
+                  <Package className="w-10 h-10 text-neutral-400 mx-auto" />
+                  <p className="text-sm font-bold text-neutral-900">No matching products found</p>
+                  <p className="text-xs text-neutral-600">
+                    Try clearing your search or selecting another category from {resolvedSiteBrand}.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchQuery('');
+                      setActiveTab('Recommended');
+                      setSelectedSubcategory(null);
+                    }}
+                    className="px-5 py-2.5 min-h-[44px] rounded-full bg-[#C94500] hover:bg-[#B43C00] text-white text-xs font-bold cursor-pointer"
+                  >
+                    View All Products
+                  </button>
+                </div>
+              )
             ) : (
               <>
                 <h2 className="sr-only">Featured Cash on Delivery Products</h2>

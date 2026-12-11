@@ -220,12 +220,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
 
   const effectiveRating = reviewStats.rating;
 
-  const soldLabel =
-    product.soldCount >= 1000000
-      ? `${(product.soldCount / 1000000).toFixed(1)}M+`
-      : product.soldCount >= 1000
-      ? `${(product.soldCount / 1000).toFixed(1)}K+`
-      : `${product.soldCount}+`;
+  const soldLabel = `${product.soldCount}+`;
 
   const specEntries = product.specs ? Object.entries(product.specs) : [];
 
@@ -871,7 +866,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                   <div className="space-y-0.5">
                     <div className="flex items-center gap-2">
                       <p className="text-sm font-bold text-neutral-900">
-                        Zenova {product.brand} Official
+                        {product.brand || storeConfig.brandName} Official
                       </p>
                       <span className="px-1.5 py-0.5 rounded bg-purple-700 text-white text-[10px] font-bold">
                         5 star seller
