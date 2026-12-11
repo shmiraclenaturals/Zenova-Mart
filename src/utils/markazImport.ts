@@ -178,10 +178,449 @@ function unwrapJsonTransportWrapper(raw: string): string {
   return text;
 }
 
+function detectCsvDelimiter(rawText: string): string {
+  const firstLine = rawText.replace(/^\uFEFF/, '').split(/\r?\n/, 1)[0] || '';
+  let inQuotes = false;
+  let commas = 0;
+  let semicolons = 0;
+  let tabs = 0;
+  for (let i = 0; i < firstLine.length; i += 1) {
+    const ch = firstLine[i];
+    if (ch === '"') {
+      if (inQuotes && firstLine[i + 1] === '"') {
+        i += 1;
+      } else {
+        inQuotes = !inQuotes;
+      }
+    } else if (!inQuotes) {
+      if (ch === ',') commas += 1;
+      else if (ch === ';') semicolons += 1;
+      else if (ch === '\t') tabs += 1;
+    }
+  }
+  if (tabs >= commas && tabs >= semicolons && tabs >= 1) return '\t';
+  if (semicolons > commas && semicolons >= 1) return ';';
+  return ',';
+}
+
+function parseCsvMatrix(rawText: string, delimiter: string): string[][] {
+  const text = rawText.replace(/^\uFEFF/, '');
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = '';
+  let inQuotes = false;
+
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (inQuotes) {
+      if (ch === '"') {
+        if (text[i + 1] === '"') {
+          cell += '"';
+          i += 1;
+        } else {
+          inQuotes = false;
+        }
+      } else {
+        cell += ch;
+      }
+      continue;
+    }
+
+    if (ch === '"') {
+      inQuotes = true;
+    } else if (ch === delimiter) {
+      row.push(cell);
+      cell = '';
+    } else if (ch === '\r') {
+      if (text[i + 1] === '\n') i += 1;
+      row.push(cell);
+      if (row.some((c) => c.trim().length > 0)) rows.push(row);
+      row = [];
+      cell = '';
+    } else if (ch === '\n') {
+      row.push(cell);
+      if (row.some((c) => c.trim().length > 0)) rows.push(row);
+      row = [];
+      cell = '';
+    } else {
+      cell += ch;
+    }
+  }
+
+  row.push(cell);
+  if (row.some((c) => c.trim().length > 0)) rows.push(row);
+  return rows;
+}
+
+function splitImageListString(raw: string): string[] {
+  return raw
+    .split(/(?:,\s*(?=https?:\/\/|\/assets|\/src\/assets|data:image)|[\n|])/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+}
+
+function parseWooCommerceAttributeFields(row: Record<string, unknown>): {
+  colors: string[];
+  sizes: string[];
+  extraSpecs: Record<string, string>;
+} {
+  const colors: string[] = [];
+  const sizes: string[] = [];
+  const extraSpecs: Record<string, string> = {};
+  const seenColors = new Set<string>();
+  const seenSizes = new Set<string>();
+
+  const pushColor = (val: string) => {
+    const clean = val.trim().slice(0, 40);
+    if (!clean) return;
+    const key = clean.toLowerCase();
+    if (!seenColors.has(key) && colors.length < 12) {
+      seenColors.add(key);
+      colors.push(clean);
+    }
+  };
+
+  const pushSize = (val: string) => {
+    const clean = val.trim().slice(0, 40);
+    if (!clean) return;
+    const key = clean.toLowerCase();
+    if (!seenSizes.has(key) && sizes.length < 24) {
+      seenSizes.add(key);
+      sizes.push(clean);
+    }
+  };
+
+  for (let n = 1; n <= 6; n += 1) {
+    const attrNameRaw = String(
+      row[`Attribute ${n} name`] ?? row[`attribute_${n}_name`] ?? ''
+    ).trim();
+    const attrValsRaw = String(
+      row[`Attribute ${n} value(s)`] ??
+        row[`Attribute ${n} values`] ??
+        row[`attribute_${n}_values`] ??
+        ''
+    ).trim();
+    if (!attrNameRaw || !attrValsRaw) continue;
+
+    const attrNameLower = attrNameRaw.toLowerCase();
+    const parts = attrValsRaw
+      .split(/[,|]/)
+      .map((s) => s.trim())
+      .filter(Boolean);
+
+    // Handle composite attribute names like "Suitable for height-Color" -> "100cm-Red"
+    const hyphenNames = attrNameRaw.split('-').map((s) => s.trim().toLowerCase());
+    const colorSubIdx = hyphenNames.findIndex((p) => p === 'color' || p === 'colour');
+    if (hyphenNames.length > 1 && colorSubIdx !== -1) {
+      parts.forEach((token) => {
+        const segs = token.split('-').map((s) => s.trim());
+        if (segs.length >= hyphenNames.length) {
+          const colorVal = segs.slice(colorSubIdx).join(' ').trim();
+          pushColor(colorVal);
+          const otherSeg = segs.filter((_, idx) => idx < colorSubIdx).join(' ').trim();
+          if (otherSeg) pushSize(otherSeg);
+        } else {
+          pushColor(token);
+        }
+      });
+      continue;
+    }
+
+    if (attrNameLower.includes('color') || attrNameLower.includes('colour')) {
+      parts.forEach(pushColor);
+    } else if (
+      attrNameLower.includes('size') ||
+      attrNameLower.includes('age') ||
+      attrNameLower.includes('height')
+    ) {
+      parts.forEach(pushSize);
+    } else {
+      const uniqueVals = Array.from(new Set(parts)).join(', ');
+      if (uniqueVals) extraSpecs[attrNameRaw.slice(0, 40)] = uniqueVals.slice(0, 180);
+    }
+  }
+
+  return { colors, sizes, extraSpecs };
+}
+
+function parseDelimitedCatalogPayload(rawText: string): unknown | null {
+  const delimiter = detectCsvDelimiter(rawText);
+  const matrix = parseCsvMatrix(rawText, delimiter);
+  if (matrix.length < 2) return null;
+
+  const headers = matrix[0].map((h) => h.trim());
+  if (headers.filter(Boolean).length < 2) return null;
+
+  const headerTokens = headers.map((h) => normalizeKeyToken(h));
+  const looksLikeCatalogHeaders = headerTokens.some((tok) =>
+    [
+      'name',
+      'title',
+      'productname',
+      'producttitle',
+      'sku',
+      'regularprice',
+      'saleprice',
+      'price',
+      'sellingprice',
+      'categories',
+      'category',
+      'images',
+      'image',
+    ].includes(tok)
+  );
+  if (!looksLikeCatalogHeaders) return null;
+
+  const rawRows: Record<string, unknown>[] = [];
+  for (let r = 1; r < matrix.length; r += 1) {
+    const cells = matrix[r];
+    const obj: Record<string, unknown> = Object.create(null);
+    let nonEmpty = 0;
+    headers.forEach((h, idx) => {
+      if (!h) return;
+      const val = (cells[idx] ?? '').trim();
+      if (val !== '') {
+        obj[h] = val;
+        nonEmpty += 1;
+      }
+    });
+    if (nonEmpty > 0) rawRows.push(obj);
+  }
+  if (rawRows.length === 0) return null;
+
+  // Detect WooCommerce CSV format (`Type`: simple | variable | variation, `Parent`, `SKU`, `Categories`: `A > B`)
+  const hasWooType = headerTokens.includes('type');
+  const hasWooParent = headerTokens.includes('parent');
+
+  if (!hasWooType && !hasWooParent) {
+    const categoryRecords: Array<{ name: string; subcategories?: string[]; image?: string }> = [];
+    const seenCats = new Map<string, { name: string; subcategories: Set<string>; image?: string }>();
+    const normalizedRows = rawRows.map((row) => {
+      const rec: Record<string, unknown> = { ...row };
+      const rawCat = String(row.Categories ?? row.Category ?? row.categories ?? row.category ?? '').trim();
+      if (rawCat) {
+        const firstPath = rawCat.split(',')[0].trim();
+        const segs = firstPath.split('>').map((s) => s.trim()).filter(Boolean);
+        if (segs.length >= 1) {
+          rec.category = segs[0];
+          if (segs.length >= 2) rec.subcategory = segs.slice(1).join(' / ');
+          const key = segs[0].toLowerCase();
+          if (!seenCats.has(key)) {
+            seenCats.set(key, { name: segs[0], subcategories: new Set<string>() });
+          }
+          if (segs.length >= 2) {
+            seenCats.get(key)!.subcategories.add(segs.slice(1).join(' / '));
+          }
+        }
+      }
+      return rec;
+    });
+    seenCats.forEach((entry) => {
+      categoryRecords.push({
+        name: entry.name,
+        subcategories: Array.from(entry.subcategories),
+      });
+    });
+    return {
+      format: 'markaz-csv-catalog',
+      source: 'Markaz CSV Catalog',
+      categories: categoryRecords,
+      products: normalizedRows,
+    };
+  }
+
+  const variationsByParent = new Map<string, Record<string, unknown>[]>();
+  const parentRows: Record<string, unknown>[] = [];
+  const parentSkuSet = new Set<string>();
+
+  rawRows.forEach((row) => {
+    const rowType = String(row.Type ?? row.type ?? 'simple').trim().toLowerCase();
+    const rowSku = String(row.SKU ?? row.sku ?? '').trim().toUpperCase();
+    const parentSku = String(row.Parent ?? row.parent ?? '').trim().toUpperCase();
+
+    if (rowType === 'variation' && parentSku) {
+      const list = variationsByParent.get(parentSku) || [];
+      list.push(row);
+      variationsByParent.set(parentSku, list);
+      return;
+    }
+
+    if (rowSku) {
+      if (parentSkuSet.has(rowSku)) return; // deduplicate identical SKU exports
+      parentSkuSet.add(rowSku);
+    }
+    parentRows.push(row);
+  });
+
+  // Include orphan variations (when parent variable row was omitted)
+  variationsByParent.forEach((children, parentSku) => {
+    if (!parentSkuSet.has(parentSku) && children.length > 0) {
+      parentRows.push({
+        ...children[0],
+        Type: 'variable',
+        SKU: parentSku,
+        Name:
+          children[0].Name ||
+          children[0].name ||
+          `Markaz Product ${parentSku}`,
+      });
+      parentSkuSet.add(parentSku);
+    }
+  });
+
+  const categoryMap = new Map<string, { name: string; subcategories: Set<string>; image?: string }>();
+  const products: Record<string, unknown>[] = [];
+
+  for (const row of parentRows) {
+    const rowSku = String(row.SKU ?? row.sku ?? '').trim().toUpperCase();
+    const childVariations = rowSku ? variationsByParent.get(rowSku) || [] : [];
+
+    // Aggregate prices from parent + child variations
+    const saleCandidates: number[] = [];
+    const regularCandidates: number[] = [];
+    const inspectPriceRow = (r: Record<string, unknown>) => {
+      const saleNum = parseNumericPrice(r['Sale price'] ?? r.sale_price ?? r.salePrice);
+      const regNum = parseNumericPrice(
+        r['Regular price'] ?? r.regular_price ?? r.regularPrice ?? r.Price ?? r.price
+      );
+      if (saleNum > 0) saleCandidates.push(saleNum);
+      if (regNum > 0) regularCandidates.push(regNum);
+    };
+    inspectPriceRow(row);
+    childVariations.forEach(inspectPriceRow);
+
+    const minSale = saleCandidates.length > 0 ? Math.min(...saleCandidates) : 0;
+    const minReg = regularCandidates.length > 0 ? Math.min(...regularCandidates) : 0;
+    const effectivePrice = minSale > 0 ? minSale : minReg;
+    const originalPrice = minSale > 0 && minReg > minSale ? minReg : 0;
+
+    // Aggregate images from parent + child variations
+    const imgSet = new Set<string>();
+    const collectImgs = (r: Record<string, unknown>) => {
+      const rawImgs = String(r.Images ?? r.images ?? r.Image ?? r.image ?? '');
+      if (rawImgs) {
+        splitImageListString(rawImgs).forEach((u) => imgSet.add(u));
+      }
+    };
+    collectImgs(row);
+    childVariations.forEach(collectImgs);
+    const images = Array.from(imgSet).slice(0, 8);
+
+    // Aggregate colors & sizes from parent + variations
+    const colorSet = new Set<string>();
+    const sizeSet = new Set<string>();
+    const collectAttrs = (r: Record<string, unknown>) => {
+      const parsedAttrs = parseWooCommerceAttributeFields(r);
+      parsedAttrs.colors.forEach((c) => colorSet.add(c));
+      parsedAttrs.sizes.forEach((s) => sizeSet.add(s));
+    };
+    collectAttrs(row);
+    childVariations.forEach(collectAttrs);
+
+    // Fallback color extraction from description list items if attributes only listed sizes
+    const rawDescHtml = String(
+      row.Description ?? row.description ?? row['Short description'] ?? row.short_description ?? ''
+    );
+    if (colorSet.size === 0 && rawDescHtml) {
+      const colorBulletMatch = rawDescHtml.match(/(?:Color|Colour)\s*:\s*([^<\n]+)/i);
+      if (colorBulletMatch && colorBulletMatch[1]) {
+        colorBulletMatch[1]
+          .split(/[,/|]/)
+          .map((c) => c.trim())
+          .filter((c) => c.length >= 2 && c.length <= 32)
+          .forEach((c) => colorSet.add(c));
+      }
+    }
+
+    // Aggregate stock & availability
+    const inStockFlags = [row, ...childVariations]
+      .map((r) => String(r['In stock?'] ?? r.in_stock ?? r.InStock ?? '').trim().toLowerCase())
+      .filter(Boolean);
+    const hasExplicitStockTrue = inStockFlags.some((f) => f === '1' || f === 'true' || f === 'yes');
+    const hasExplicitStockFalse =
+      inStockFlags.length > 0 &&
+      inStockFlags.every((f) => f === '0' || f === 'false' || f === 'no' || f === 'outofstock');
+
+    const numericStocks = [row, ...childVariations]
+      .map((r) => {
+        const s = r.Stock ?? r.stock;
+        if (s === undefined || s === null || String(s).trim() === '') return null;
+        return parseNumericPrice(s);
+      })
+      .filter((n): n is number => n !== null);
+    const totalStock =
+      numericStocks.length > 0
+        ? numericStocks.reduce((sum, n) => sum + n, 0)
+        : hasExplicitStockFalse
+        ? 0
+        : hasExplicitStockTrue
+        ? 30
+        : 30;
+
+    // Categories (`Cosmetics > Hair Dryers`, `Kids Clothing > Kid's Jacket`)
+    const rawCatField = String(row.Categories ?? row.categories ?? row.Category ?? row.category ?? '').trim();
+    let category = '';
+    let subcategory = '';
+    if (rawCatField) {
+      const firstPath = rawCatField.split(',')[0].trim();
+      const segs = firstPath
+        .split('>')
+        .map((s) => s.trim())
+        .filter(Boolean);
+      if (segs.length >= 1) {
+        category = segs[0];
+        if (segs.length >= 2) {
+          subcategory = segs.slice(1).join(' / ');
+        }
+        const key = category.toLowerCase();
+        if (!categoryMap.has(key)) {
+          categoryMap.set(key, {
+            name: category,
+            subcategories: new Set<string>(),
+            image: images[0],
+          });
+        }
+        if (subcategory) {
+          categoryMap.get(key)!.subcategories.add(subcategory);
+        }
+      }
+    }
+
+    products.push({
+      title: row.Name ?? row.name ?? row.Title ?? row.title ?? '',
+      sku: rowSku,
+      description: rawDescHtml,
+      short_description: row['Short description'] ?? '',
+      category,
+      subcategory,
+      selling_price: effectivePrice,
+      ...(originalPrice > 0 ? { original_price: originalPrice } : {}),
+      stock: totalStock,
+      in_stock: !hasExplicitStockFalse && totalStock > 0,
+      images,
+      colors: Array.from(colorSet),
+      sizes: Array.from(sizeSet),
+    });
+  }
+
+  const categories = Array.from(categoryMap.values()).map((c) => ({
+    name: c.name,
+    ...(c.image ? { image: c.image } : {}),
+    subcategories: Array.from(c.subcategories),
+  }));
+
+  return {
+    format: 'markaz-woocommerce-csv',
+    source: 'Markaz WooCommerce CSV Export',
+    categories,
+    products,
+  };
+}
+
 function parseFlexibleJsonInput(rawText: string): unknown {
   const cleaned = unwrapJsonTransportWrapper(rawText);
   if (!cleaned) {
-    throw new Error('The uploaded JSON file is empty.');
+    throw new Error('The uploaded file is empty.');
   }
 
   const attempts: Array<() => unknown> = [
@@ -217,7 +656,13 @@ function parseFlexibleJsonInput(rawText: string): unknown {
   }
 
   if (!lastSucceeded) {
-    throw new Error('Invalid JSON syntax. Please select a valid .json file from Markaz App.');
+    const csvPayload = parseDelimitedCatalogPayload(rawText);
+    if (csvPayload) {
+      return sanitizeParsedJsonValue(csvPayload);
+    }
+    throw new Error(
+      'Invalid file format. Please select a valid Markaz App export (.csv or .json).'
+    );
   }
 
   // Handle double-encoded JSON string: "\"[{...}]\""
@@ -274,13 +719,18 @@ function readField(
 
 function stripHtmlTags(raw: string): string {
   return raw
+    .replace(/<p[^>]*>\s*<a[^>]*markaz\.app[^>]*>.*?<\/a>\s*<\/p>/gi, '')
+    .replace(/<a[^>]*markaz\.app[^>]*>.*?<\/a>/gi, '')
+    .replace(/View this product on Markaz/gi, '')
     .replace(/<br\s*\/?>/gi, '\n')
     .replace(/<\/(p|div|li|h[1-6])>/gi, '\n')
     .replace(/<[^>]+>/g, ' ')
     .replace(/&nbsp;/gi, ' ')
     .replace(/&amp;/gi, '&')
     .replace(/&quot;/gi, '"')
-    .replace(/&#39;/gi, "'")
+    .replace(/&#39;|&rsquo;|&lsquo;/gi, "'")
+    .replace(/&ldquo;|&rdquo;/gi, '"')
+    .replace(/&ndash;|&mdash;/gi, '-')
     .replace(/[ \t]+/g, ' ')
     .replace(/\n{3,}/g, '\n\n')
     .trim();
@@ -456,7 +906,7 @@ function extractImagesFromRecord(
     if (Array.isArray(val)) {
       val.forEach(pushUrl);
     } else if (typeof val === 'string') {
-      val.split(/[,\n|]/).forEach((part) => pushUrl(part));
+      splitImageListString(val).forEach((part) => pushUrl(part));
     } else if (isPlainRecord(val)) {
       pushUrl(val);
       if (Array.isArray(val.gallery)) val.gallery.forEach(pushUrl);
@@ -554,7 +1004,9 @@ function resolveStoreCategory(
   }
 
   const candidate = (rawCategory || '').trim();
-  if (candidate) {
+  const isGenericCandidate =
+    !candidate || /^(uncategorized|general|other|default|misc)$/i.test(candidate);
+  if (candidate && !isGenericCandidate) {
     const exact = pool.find((c) => c.name.toLowerCase() === candidate.toLowerCase());
     if (exact) {
       return {
@@ -573,6 +1025,10 @@ function resolveStoreCategory(
         subcategory: (rawSubcategory || pickFallbackSub(partial)).slice(0, 80),
       };
     }
+    return {
+      category: candidate.slice(0, 80),
+      subcategory: (rawSubcategory || candidate).slice(0, 80),
+    };
   }
 
   const combinedText = `${candidate} ${rawSubcategory} ${title}`.toLowerCase();
@@ -709,6 +1165,8 @@ const PRICE_ALIASES = [
   'reseller',
   'wholesale',
   'markaz',
+  'regular_price',
+  'regularPrice',
   'pricing',
   'price_info',
   'rate',
@@ -966,13 +1424,25 @@ function extractCatalogEntities(parsed: unknown): {
     if (cat) rawCategories.push(cat);
   };
 
-  // Fast-path: Zenova backup format
-  if (isPlainRecord(parsed) && parsed.format === 'zenova-mart-backup' && Array.isArray(parsed.products)) {
+  // Fast-path: Zenova backup format or parsed Markaz WooCommerce CSV format
+  if (
+    isPlainRecord(parsed) &&
+    (parsed.format === 'zenova-mart-backup' ||
+      parsed.format === 'markaz-woocommerce-csv' ||
+      parsed.format === 'markaz-csv-catalog') &&
+    Array.isArray(parsed.products)
+  ) {
     parsed.products.filter(isPlainRecord).forEach((p) => pushProduct(p));
     if (Array.isArray(parsed.categories)) {
       parsed.categories.forEach(pushCategory);
     }
-    return { rawItems, rawCategories, detectedFormat: 'Zenova Catalog JSON' };
+    const fastLabel =
+      parsed.format === 'markaz-woocommerce-csv'
+        ? 'Markaz WooCommerce CSV Export'
+        : parsed.format === 'markaz-csv-catalog'
+        ? 'Markaz CSV Catalog'
+        : 'Zenova Catalog JSON';
+    return { rawItems, rawCategories, detectedFormat: fastLabel };
   }
 
   const visited = new Set<object>();
@@ -1597,8 +2067,17 @@ export function parseMarkazJsonCatalog(
       'stock_qty',
       'count',
     ]);
-    const parsedStockVal = parseNumericPrice(stockRaw ?? 30);
-    const explicitOutOfStock = rec.in_stock === false || rec.isAvailable === false;
+    const hasExplicitStockQty =
+      stockRaw !== undefined && stockRaw !== null && String(stockRaw).trim() !== '';
+    const parsedStockVal = hasExplicitStockQty ? parseNumericPrice(stockRaw) : 30;
+    const inStockField = readField(rec, norm, ['in_stock', 'inStock', 'isAvailable', 'is_available']);
+    const explicitOutOfStock =
+      inStockField === false ||
+      inStockField === 0 ||
+      inStockField === '0' ||
+      String(inStockField || '').toLowerCase() === 'false' ||
+      String(inStockField || '').toLowerCase() === 'no' ||
+      (hasExplicitStockQty && parsedStockVal <= 0);
     const stock = explicitOutOfStock ? 0 : Math.min(1000000, Math.max(0, parsedStockVal || 30));
     const stockStatus: StockStatus =
       stock <= 0 ? 'out_of_stock' : stock <= 10 ? 'low_stock' : 'in_stock';
@@ -1618,11 +2097,12 @@ export function parseMarkazJsonCatalog(
     const rawMaterial = firstNonEmptyString(rec, norm, ['material', 'fabric']);
     if (rawMaterial) specs.Material = rawMaterial.slice(0, 200);
     const sizesVal = readField(rec, norm, ['sizes', 'size']);
-    const rawSizes = Array.isArray(sizesVal)
-      ? sizesVal.map((s) => String(s)).join(', ')
+    const rawSizesList = Array.isArray(sizesVal)
+      ? sizesVal.map((s) => String(s).trim()).filter(Boolean)
       : typeof sizesVal === 'string'
-      ? sizesVal
-      : '';
+      ? sizesVal.split(/[,|]/).map((s) => s.trim()).filter(Boolean)
+      : [];
+    const rawSizes = Array.from(new Set(rawSizesList)).join(', ');
     if (rawSizes) specs.Sizes = rawSizes.slice(0, 200);
     const rawWeight = firstNonEmptyString(rec, norm, ['weight']);
     if (rawWeight) specs.Weight = rawWeight.slice(0, 200);

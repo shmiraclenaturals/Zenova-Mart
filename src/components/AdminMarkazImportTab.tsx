@@ -167,6 +167,10 @@ export const AdminMarkazImportTab: React.FC<AdminMarkazImportTabProps> = ({
           <p className="text-xs text-neutral-600 max-w-2xl">
             Pick products from the Markaz App and upload your exported{' '}
             <code className="font-mono text-[11px] bg-neutral-100 px-1.5 py-0.5 rounded border border-neutral-200">
+              .csv
+            </code>{' '}
+            or{' '}
+            <code className="font-mono text-[11px] bg-neutral-100 px-1.5 py-0.5 rounded border border-neutral-200">
               .json
             </code>{' '}
             file here. Set your reseller profit margin, review categories &amp; products, and publish
@@ -204,7 +208,7 @@ export const AdminMarkazImportTab: React.FC<AdminMarkazImportTabProps> = ({
       <div className="bg-white border border-neutral-200 rounded-xl p-5 space-y-4">
         <div className="flex items-center justify-between gap-2">
           <h3 className="text-sm font-bold text-neutral-900">
-            1. Upload Markaz Export File (.json) or Paste JSON
+            1. Upload Markaz Export File (.csv / .json) or Paste Content
           </h3>
           {markazRawJson && (
             <button
@@ -244,18 +248,16 @@ export const AdminMarkazImportTab: React.FC<AdminMarkazImportTabProps> = ({
               <p className="text-sm font-bold text-neutral-900">
                 {markazFileName
                   ? `Loaded: ${markazFileName}`
-                  : 'Drag & Drop or Click to Select Markaz File (.json)'}
+                  : 'Drag & Drop or Click to Select Markaz File (.csv or .json)'}
               </p>
               <p className="text-xs text-neutral-600 mt-1">
-                Supports single product, product arrays <code className="font-mono">[...]</code>, or
-                wrapped{' '}
-                <code className="font-mono">{'{ categories: [...], products: [...] }'}</code> up
-                to 20 MB
+                Supports Markaz WooCommerce CSV exports (<code className="font-mono">.csv</code>) as
+                well as JSON arrays &amp; objects up to 20 MB
               </p>
               <input
                 type="file"
-                accept=".json,.txt,.ndjson,.jsonl,application/json,text/plain"
-                aria-label="Select Markaz App JSON export file"
+                accept=".csv,.json,.txt,.ndjson,.jsonl,text/csv,application/csv,application/vnd.ms-excel,application/json,text/plain"
+                aria-label="Select Markaz App CSV or JSON export file"
                 onChange={onSelectFile}
                 className="hidden"
               />
@@ -282,7 +284,7 @@ export const AdminMarkazImportTab: React.FC<AdminMarkazImportTabProps> = ({
 
           <div className="space-y-1.5">
             <label className="block text-xs font-bold text-neutral-800">
-              Or Paste Markaz JSON Content Directly
+              Or Paste Markaz CSV / JSON Content Directly
             </label>
             <textarea
               rows={6}

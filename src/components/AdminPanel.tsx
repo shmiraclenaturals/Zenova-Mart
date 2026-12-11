@@ -3367,7 +3367,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     <div>
                       <div className="flex flex-wrap items-center gap-2">
                         <h3 className="text-sm font-bold text-neutral-900">
-                          Markaz App JSON Bulk Product &amp; Category Uploader
+                          Markaz App Bulk Product &amp; Category Uploader (.csv / .json)
                         </h3>
                         {markazFileName && (
                           <span className="px-2 py-0.5 rounded bg-white border border-emerald-200 text-[10px] font-semibold text-emerald-800">
@@ -3376,7 +3376,15 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                         )}
                       </div>
                       <p className="text-xs text-neutral-600 mt-0.5">
-                        Drag &amp; drop or choose a Markaz App <code className="font-mono text-[11px] bg-white px-1 py-0.5 rounded border border-neutral-200">.json</code> export file to parse and bulk-import both products and categories/subcategories.
+                        Drag &amp; drop or choose a Markaz App{' '}
+                        <code className="font-mono text-[11px] bg-white px-1 py-0.5 rounded border border-neutral-200">
+                          .csv
+                        </code>{' '}
+                        or{' '}
+                        <code className="font-mono text-[11px] bg-white px-1 py-0.5 rounded border border-neutral-200">
+                          .json
+                        </code>{' '}
+                        export file to parse and bulk-import both products and categories/subcategories.
                       </p>
                     </div>
                   </div>
@@ -3384,11 +3392,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   <div className="flex flex-wrap items-center gap-2 shrink-0">
                     <label className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold cursor-pointer">
                       <Upload className="w-3.5 h-3.5" />
-                      Upload Markaz .json
+                      Upload Markaz .csv / .json
                       <input
                         type="file"
-                        accept=".json,.txt,.ndjson,.jsonl,application/json,text/plain"
-                        aria-label="Upload Markaz App JSON export file"
+                        accept=".csv,.json,.txt,.ndjson,.jsonl,text/csv,application/csv,application/vnd.ms-excel,application/json,text/plain"
+                        aria-label="Upload Markaz App CSV or JSON export file"
                         onChange={(e) => void handleSelectMarkazJsonFile(e, true)}
                         className="hidden"
                       />
