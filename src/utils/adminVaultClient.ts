@@ -1,8 +1,20 @@
 import { User } from 'firebase/auth';
-import { doc, getDoc, serverTimestamp, setDoc, updateDoc } from 'firebase/firestore';
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  limit,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+} from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { emailToInviteId, findActiveInviteForEmail } from '../services/firestoreService';
 import { ADMIN_EMAIL, AdminRole } from '../types';
+
+export const MAX_TEAM_INVITES = 2; // Owner + 2 authorized team admins = 3 Admins total
 
 export interface SafeApiResult<T> {
   apiAvailable: boolean;
@@ -182,6 +194,7 @@ export async function fetchAdminLockStatus(
   canConfigureLock: boolean;
   envOverride: boolean;
   unlocked: boolean;
+  rosterLocked: boolean;
 }> {
   const idToken = await user.getIdToken();
   const api = await safeApiJson<{
@@ -189,6 +202,7 @@ export async function fetchAdminLockStatus(
     canConfigureLock: boolean;
     envOverride: boolean;
     unlocked: boolean;
+    rosterLocked?: boolean;
   }>('/api/admin-lock/status', {
     headers: {
       Authorization: `Bearer ${idToken}`,
@@ -200,19 +214,25 @@ export async function fetchAdminLockStatus(
     if (!api.ok || !api.data) {
       throw new Error('Could not verify lock configuration.');
     }
-    return api.data;
+    return {
+      ...api.data,
+      rosterLocked: Boolean(api.data.rosterLocked),
+    };
   }
 
   // Static / Shared App Hosting fallback via Firestore security_settings/admin_lock
   const isOwner = (user.email || '').toLowerCase() === ADMIN_EMAIL.toLowerCase();
   try {
     const snap = await getDoc(doc(db, 'security_settings', 'admin_lock'));
-    const data = snap.exists() ? (snap.data() as { passwordHash?: string }) : null;
+    const data = snap.exists()
+      ? (snap.data() as { passwordHash?: string; rosterLocked?: boolean })
+      : null;
     return {
       lockConfigured: Boolean(data?.passwordHash),
       canConfigureLock: isOwner,
       envOverride: false,
       unlocked: Boolean(vaultToken),
+      rosterLocked: Boolean(data?.rosterLocked),
     };
   } catch {
     return {
@@ -220,8 +240,54 @@ export async function fetchAdminLockStatus(
       canConfigureLock: isOwner,
       envOverride: false,
       unlocked: Boolean(vaultToken),
+      rosterLocked: false,
     };
   }
+}
+
+export async function setAdminRosterLocked(
+  user: User,
+  vaultToken: string,
+  rosterLocked: boolean
+): Promise<boolean> {
+  const signedEmail = (user.email || '').trim().toLowerCase();
+  if (signedEmail !== ADMIN_EMAIL.toLowerCase()) {
+    throw new Error('Only the primary store owner can change Admin Roster Lock.');
+  }
+
+  if (!vaultToken.startsWith('client-vault.')) {
+    const idToken = await user.getIdToken();
+    const api = await safeApiJson<{ ok?: boolean; rosterLocked?: boolean; error?: string }>(
+      '/api/admin-lock/roster-lock',
+      {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${idToken}`,
+          'X-Admin-Vault-Token': vaultToken,
+        },
+        body: JSON.stringify({ rosterLocked }),
+      }
+    );
+    if (api.apiAvailable) {
+      if (!api.ok) {
+        throw new Error(api.data?.error || 'Could not update Admin Roster Lock.');
+      }
+      return Boolean(api.data?.rosterLocked);
+    }
+  }
+
+  const lockRef = doc(db, 'security_settings', 'admin_lock');
+  const existingSnap = await getDoc(lockRef);
+  if (!existingSnap.exists() || !(existingSnap.data() as { passwordHash?: string })?.passwordHash) {
+    throw new Error('Configure the Admin Lock password before toggling Admin Roster Lock.');
+  }
+  await updateDoc(lockRef, {
+    rosterLocked,
+    updatedBy: user.uid,
+    updatedAt: serverTimestamp(),
+  });
+  return rosterLocked;
 }
 
 export async function checkAdminLoginCredentials(
@@ -348,10 +414,15 @@ export async function verifyAdminVaultPassword(
 
   const inviteSnap = await getDoc(doc(db, 'team_invites', emailToInviteId(signedEmail)));
   const invite = inviteSnap.exists()
-    ? (inviteSnap.data() as { status?: string; passwordHash?: string })
+    ? (inviteSnap.data() as { status?: string; passwordHash?: string; grantedByEmail?: string })
     : await findActiveInviteForEmail(signedEmail);
   if (!invite) {
-    throw new Error('No active Admin/Team authorization found for this Gmail.');
+    throw new Error(
+      'Access Denied: This Gmail is not in the authorized Admin list. No new admins can self-register.'
+    );
+  }
+  if (invite.grantedByEmail && invite.grantedByEmail.toLowerCase() !== ADMIN_EMAIL.toLowerCase()) {
+    throw new Error('Access Denied: Authorization must be granted directly by the primary store owner.');
   }
   if (invite.status !== 'Active') {
     throw new Error('This team account has been suspended by the Admin.');
@@ -473,10 +544,14 @@ export async function changeAdminVaultPassword(
   }
 
   const nextHash = await hashPasswordPbkdf2(newPassword);
+  const existingRosterLocked = existing.exists()
+    ? Boolean((existing.data() as { rosterLocked?: boolean })?.rosterLocked)
+    : false;
   await setDoc(lockRef, {
     email: signedEmail,
     passwordHash: nextHash,
     lockEnabled: true,
+    rosterLocked: existingRosterLocked,
     updatedBy: user.uid,
     updatedAt: serverTimestamp(),
   });
@@ -556,6 +631,21 @@ export async function upsertTeamMemberCredentials(
         createdAt?: unknown;
       })
     : null;
+
+  if (!existingSnap.exists()) {
+    const lockSnap = await getDoc(doc(db, 'security_settings', 'admin_lock'));
+    if (lockSnap.exists() && Boolean((lockSnap.data() as { rosterLocked?: boolean })?.rosterLocked)) {
+      throw new Error(
+        'Admin Roster is locked. No new admins can be added while Admin Roster Lock is active.'
+      );
+    }
+    const currentTeamSnap = await getDocs(query(collection(db, 'team_invites'), limit(5)));
+    if (currentTeamSnap.size >= MAX_TEAM_INVITES) {
+      throw new Error(
+        'Maximum 3 Admins reached (Owner + 2 team members). Remove an existing team member before adding another.'
+      );
+    }
+  }
 
   const passwordHash =
     serverPasswordHash ||

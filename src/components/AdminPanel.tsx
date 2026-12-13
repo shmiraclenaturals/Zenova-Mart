@@ -105,7 +105,9 @@ import {
   exchangeAdminPreAuth,
   fetchAdminLockStatus,
   logoutAdminVaultSession,
+  MAX_TEAM_INVITES,
   notifyRemoveTeamMemberCache,
+  setAdminRosterLocked,
   setupInitialAdminLock,
   upsertTeamMemberCredentials,
   verifyAdminVaultPassword,
@@ -134,7 +136,7 @@ import {
   ParsedMarkazCategory,
   ParsedMarkazProduct,
   parseMarkazJsonCatalog,
-  SAMPLE_MARKAZ_JSON,
+  SAMPLE_MARKAZ_CSV,
 } from '../utils/markazImport';
 import { formatPkr, getDisplayProductId, safeLogoSrc } from '../utils/whatsapp';
 import { AdminAnalyticsDashboard } from './AdminAnalyticsDashboard';
@@ -366,6 +368,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [lockConfigured, setLockConfigured] = useState(true);
   const [canConfigureLock, setCanConfigureLock] = useState(false);
   const [envOverride, setEnvOverride] = useState(false);
+  const [rosterLocked, setRosterLocked] = useState(false);
+  const [togglingRosterLock, setTogglingRosterLock] = useState(false);
   const [lockLoading, setLockLoading] = useState(false);
   const [lockEmailInput, setLockEmailInput] = useState('');
   const [lockPasswordInput, setLockPasswordInput] = useState('');
@@ -563,7 +567,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     setActiveTab('markaz');
     if (prefillRawText) {
       setMarkazRawJson(prefillRawText);
-      setMarkazFileName(prefillName || 'markaz-products.json');
+      setMarkazFileName(prefillName || 'markaz-products.csv');
       try {
         const profitNum = Math.max(0, Number(markazProfitValue) || 0);
         const summary = parseMarkazJsonCatalog(prefillRawText, categories, {
@@ -584,7 +588,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         setMarkazParsedItems([]);
         setMarkazParsedCategories([]);
         setMarkazParseError(
-          err instanceof Error ? err.message : 'Could not parse Markaz JSON file.'
+          err instanceof Error ? err.message : 'Could not parse Markaz export file.'
         );
       }
     }
@@ -630,7 +634,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       setMarkazWarnings([]);
       setMarkazSkippedCount(0);
       setMarkazParseError(
-        err instanceof Error ? err.message : 'Invalid Markaz JSON file.'
+        err instanceof Error ? err.message : 'Invalid Markaz CSV or JSON file.'
       );
       return false;
     }
@@ -643,7 +647,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     setMarkazFileName(file.name);
     try {
       if (file.size > 20 * 1024 * 1024) {
-        throw new Error('JSON file is larger than 20 MB limit.');
+        throw new Error('File is larger than 20 MB limit.');
       }
       const text = await file.text();
       setMarkazRawJson(text);
@@ -655,7 +659,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       setMarkazParsedItems([]);
       setMarkazParsedCategories([]);
       setMarkazParseError(
-        err instanceof Error ? err.message : 'Could not read selected .json file.'
+        err instanceof Error ? err.message : 'Could not read selected .csv or .json file.'
       );
     }
   };
@@ -683,11 +687,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   };
 
   const handleDownloadSampleMarkazJson = () => {
-    const blob = new Blob([SAMPLE_MARKAZ_JSON], { type: 'application/json;charset=utf-8' });
+    const blob = new Blob([SAMPLE_MARKAZ_CSV], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
-    link.download = 'markaz-sample-products.json';
+    link.download = 'markaz-sample-products.csv';
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -962,6 +966,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           setLockConfigured(data.lockConfigured);
           setCanConfigureLock(data.canConfigureLock);
           setEnvOverride(data.envOverride);
+          setRosterLocked(data.rosterLocked);
           if (!data.unlocked && vaultToken) {
             setVaultToken('');
           }
@@ -2168,6 +2173,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       setLoginCooldownUntil(0);
       showToast('Admin Panel unlocked.');
     } catch (err) {
+      await signOut(auth).catch(() => {});
+      setPendingChallenge(null);
       const parsed = parseFirebaseAuthError(err, 'Gmail confirmation failed.');
       if (parsed.isUnauthorizedDomain) {
         setLockAuthError(parsed);
@@ -2224,15 +2231,50 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     }
   };
 
+  const handleToggleRosterLock = async () => {
+    if (!user || !vaultToken || !isOwnerAdmin) return;
+    setTeamError('');
+    setTogglingRosterLock(true);
+    try {
+      const next = await setAdminRosterLocked(user, vaultToken, !rosterLocked);
+      setRosterLocked(next);
+      showToast(
+        next
+          ? 'Admin Roster LOCKED. No new admins can be added.'
+          : 'Admin Roster unlocked (still capped at 3 Admins max).'
+      );
+    } catch (err) {
+      setTeamError(err instanceof Error ? err.message : 'Could not update Admin Roster Lock.');
+    } finally {
+      setTogglingRosterLock(false);
+    }
+  };
+
   const handleAttachTeamMember = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user || !vaultToken) return;
     setTeamError('');
+    const cleanEmail = inviteEmail.trim().toLowerCase();
+    const isUpdatingExisting = teamInvites.some(
+      (inv) => inv.email.trim().toLowerCase() === cleanEmail
+    );
+    if (!isUpdatingExisting && rosterLocked) {
+      setTeamError(
+        'Admin Roster Lock is ON. No new admins can be added while locked.'
+      );
+      return;
+    }
+    if (!isUpdatingExisting && teamInvites.length >= MAX_TEAM_INVITES) {
+      setTeamError(
+        'Maximum 3 Admins already active (Owner + 2 team members). Remove an existing member before adding another.'
+      );
+      return;
+    }
     if (inviteName.trim().length < 2) {
       setTeamError('Please enter team member name (at least 2 characters).');
       return;
     }
-    if (!inviteEmail.trim().includes('@')) {
+    if (!cleanEmail.includes('@')) {
       setTeamError('Please enter a valid Gmail address.');
       return;
     }
@@ -4406,9 +4448,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               }}
               onLoadSample={() => {
                 setMarkazLastImportSummary('');
-                setMarkazFileName('markaz-sample-products.json');
-                setMarkazRawJson(SAMPLE_MARKAZ_JSON);
-                runParseMarkazText(SAMPLE_MARKAZ_JSON);
+                setMarkazFileName('markaz-sample-products.csv');
+                setMarkazRawJson(SAMPLE_MARKAZ_CSV);
+                runParseMarkazText(SAMPLE_MARKAZ_CSV);
               }}
               onDownloadSample={handleDownloadSampleMarkazJson}
               onClearJson={() => {
@@ -6085,92 +6127,147 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   <div>
                     <h2 className="text-sm font-bold text-neutral-900 flex items-center gap-2">
                       <Users className="w-4 h-4 text-[#FB7701]" />
-                      Team Credentials & Roles (CEO, Manager, Admin, Staff)
+                      Team Credentials & Roles (Strict 3-Admin Limit)
                     </h2>
                     <p className="text-xs text-neutral-500 mt-0.5">
-                      Assign a Gmail and Password to each CEO, Manager, Admin, or Staff member.
-                      Only people added here with a password can unlock the Admin Panel.
+                      Maximum 3 Admins total (Primary Owner + 2 authorized admins). Self-signup and
+                      unauthorized Gmail logins are permanently blocked at database & server level.
                     </p>
                   </div>
-                  <span className="text-xs font-semibold text-neutral-700 bg-neutral-100 px-3 py-1 rounded-lg">
-                    Your Role: {adminRole}
-                  </span>
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-xs font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 px-3 py-1 rounded-lg font-mono-num">
+                      {1 + teamInvites.length} / {1 + MAX_TEAM_INVITES} Admins Active
+                    </span>
+                    <span className="text-xs font-semibold text-neutral-700 bg-neutral-100 px-3 py-1 rounded-lg">
+                      Your Role: {adminRole}
+                    </span>
+                  </div>
                 </div>
 
-                {isOwnerAdmin ? (
-                  <form
-                    onSubmit={handleAttachTeamMember}
-                    className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end pt-1"
+                {isOwnerAdmin && (
+                  <div
+                    className={`p-3.5 rounded-xl border flex flex-wrap items-center justify-between gap-3 ${
+                      rosterLocked || teamInvites.length >= MAX_TEAM_INVITES
+                        ? 'bg-emerald-50/70 border-emerald-200'
+                        : 'bg-neutral-50 border-neutral-200'
+                    }`}
                   >
-                    <div className="md:col-span-3">
-                      <label className="block text-xs font-semibold text-neutral-700 mb-1">
-                        Full Name *
-                      </label>
-                      <input
-                        type="text"
-                        required
-                        value={inviteName}
-                        onChange={(e) => setInviteName(e.target.value)}
-                        placeholder="e.g. Tariq Mahmood"
-                        className="w-full px-3 py-2 rounded-lg border border-neutral-300 text-xs"
-                      />
+                    <div className="space-y-0.5">
+                      <p className="text-xs font-bold text-neutral-900 flex items-center gap-1.5">
+                        <Lock className="w-3.5 h-3.5 text-[#FB7701]" />
+                        {rosterLocked
+                          ? 'Admin Roster Locked · No New Admins Can Be Added'
+                          : teamInvites.length >= MAX_TEAM_INVITES
+                          ? '3-Admin Cap Reached · Existing 3 Admins Locked In'
+                          : 'Admin Roster Lock (Freeze Current Admins)'}
+                      </p>
+                      <p className="text-[11px] text-neutral-600">
+                        Only the Primary Owner + added team members shown below can access Admin
+                        Panel. No outsider can register or join even with their own Gmail & password.
+                      </p>
                     </div>
-                    <div className="md:col-span-3">
-                      <label className="block text-xs font-semibold text-neutral-700 mb-1">
-                        Authorized Gmail *
-                      </label>
-                      <input
-                        type="email"
-                        required
-                        value={inviteEmail}
-                        onChange={(e) => setInviteEmail(e.target.value)}
-                        placeholder="colleague@gmail.com"
-                        className="w-full px-3 py-2 rounded-lg border border-neutral-300 text-xs"
-                      />
+                    <button
+                      type="button"
+                      disabled={togglingRosterLock}
+                      onClick={() => void handleToggleRosterLock()}
+                      className={`px-3.5 py-2 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 cursor-pointer transition-colors ${
+                        rosterLocked
+                          ? 'bg-[#111111] hover:bg-neutral-800 text-white'
+                          : 'bg-[#FB7701] hover:bg-[#e56a00] text-white'
+                      }`}
+                    >
+                      <Lock className="w-3.5 h-3.5" />
+                      {togglingRosterLock
+                        ? 'Updating...'
+                        : rosterLocked
+                        ? 'Unlock Additions'
+                        : 'Freeze Admin Roster'}
+                    </button>
+                  </div>
+                )}
+
+                {isOwnerAdmin ? (
+                  rosterLocked || teamInvites.length >= MAX_TEAM_INVITES ? (
+                    <div className="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-950 font-medium">
+                      {rosterLocked
+                        ? 'Admin Roster Lock is ON — new admin additions are disabled in database security rules.'
+                        : `Maximum ${1 + MAX_TEAM_INVITES} Admins already configured (Owner + ${teamInvites.length} added admins). Remove an existing member first if you ever need to replace a slot.`}
                     </div>
-                    <div className="md:col-span-2">
-                      <label className="block text-xs font-semibold text-neutral-700 mb-1">
-                        Login Password *
-                      </label>
-                      <input
-                        type="password"
-                        required
-                        minLength={6}
-                        value={invitePassword}
-                        onChange={(e) => setInvitePassword(e.target.value)}
-                        placeholder="Min 6 chars"
-                        className="w-full px-3 py-2 rounded-lg border border-neutral-300 text-xs"
-                      />
-                    </div>
-                    <div className="md:col-span-2">
-                      <label className="block text-xs font-semibold text-neutral-700 mb-1">
-                        Role *
-                      </label>
-                      <select
-                        value={inviteRole}
-                        onChange={(e) => setInviteRole(e.target.value as AdminRole)}
-                        className="w-full px-3 py-2 rounded-lg border border-neutral-300 text-xs bg-white font-semibold"
-                      >
-                        <option value="CEO">CEO</option>
-                        <option value="Manager">Manager</option>
-                        <option value="Admin">Admin</option>
-                        <option value="Staff">Staff</option>
-                      </select>
-                    </div>
-                    <div className="md:col-span-2">
-                      <button
-                        type="submit"
-                        disabled={savingTeam}
-                        className="w-full py-2 px-3 rounded-lg bg-[#FB7701] hover:bg-[#e56a00] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
-                      >
-                        <UserPlus className="w-3.5 h-3.5" />
-                        {savingTeam ? 'Saving...' : 'Add with Password'}
-                      </button>
-                    </div>
-                  </form>
+                  ) : (
+                    <form
+                      onSubmit={handleAttachTeamMember}
+                      className="grid grid-cols-1 md:grid-cols-12 gap-3 items-end pt-1"
+                    >
+                      <div className="md:col-span-3">
+                        <label className="block text-xs font-semibold text-neutral-700 mb-1">
+                          Full Name *
+                        </label>
+                        <input
+                          type="text"
+                          required
+                          value={inviteName}
+                          onChange={(e) => setInviteName(e.target.value)}
+                          placeholder="e.g. Tariq Mahmood"
+                          className="w-full px-3 py-2 rounded-lg border border-neutral-300 text-xs"
+                        />
+                      </div>
+                      <div className="md:col-span-3">
+                        <label className="block text-xs font-semibold text-neutral-700 mb-1">
+                          Authorized Gmail *
+                        </label>
+                        <input
+                          type="email"
+                          required
+                          value={inviteEmail}
+                          onChange={(e) => setInviteEmail(e.target.value)}
+                          placeholder="colleague@gmail.com"
+                          className="w-full px-3 py-2 rounded-lg border border-neutral-300 text-xs"
+                        />
+                      </div>
+                      <div className="md:col-span-2">
+                        <label className="block text-xs font-semibold text-neutral-700 mb-1">
+                          Login Password *
+                        </label>
+                        <input
+                          type="password"
+                          required
+                          minLength={6}
+                          value={invitePassword}
+                          onChange={(e) => setInvitePassword(e.target.value)}
+                          placeholder="Min 6 chars"
+                          className="w-full px-3 py-2 rounded-lg border border-neutral-300 text-xs"
+                        />
+                      </div>
+                      <div className="md:col-span-2">
+                        <label className="block text-xs font-semibold text-neutral-700 mb-1">
+                          Role *
+                        </label>
+                        <select
+                          value={inviteRole}
+                          onChange={(e) => setInviteRole(e.target.value as AdminRole)}
+                          className="w-full px-3 py-2 rounded-lg border border-neutral-300 text-xs bg-white font-semibold"
+                        >
+                          <option value="CEO">CEO</option>
+                          <option value="Manager">Manager</option>
+                          <option value="Admin">Admin</option>
+                          <option value="Staff">Staff</option>
+                        </select>
+                      </div>
+                      <div className="md:col-span-2">
+                        <button
+                          type="submit"
+                          disabled={savingTeam}
+                          className="w-full py-2 px-3 rounded-lg bg-[#FB7701] hover:bg-[#e56a00] text-white text-xs font-bold inline-flex items-center justify-center gap-1.5 cursor-pointer"
+                        >
+                          <UserPlus className="w-3.5 h-3.5" />
+                          {savingTeam ? 'Saving...' : 'Add with Password'}
+                        </button>
+                      </div>
+                    </form>
+                  )
                 ) : (
                   <div className="p-3 rounded-lg bg-neutral-50 border border-neutral-200 text-xs text-neutral-600">
-                    Only the root owner ({ADMIN_EMAIL}) can add or modify team member credentials.
+                    Only the root owner ({ADMIN_EMAIL}) can manage the 3-Admin roster.
                   </div>
                 )}
 

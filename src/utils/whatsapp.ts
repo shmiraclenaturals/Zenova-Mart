@@ -352,8 +352,48 @@ export function safeExternalUrl(raw: string | undefined): string | null {
 export function safeLogoSrc(raw: string | undefined): string | null {
   const trimmed = (raw || '').trim();
   if (!trimmed) return null;
+  if (/^\/assets\/[a-zA-Z0-9_./-]+$/.test(trimmed)) {
+    return trimmed;
+  }
   if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(trimmed)) {
     return trimmed;
   }
   return safeExternalUrl(trimmed);
+}
+
+const OPTIMIZABLE_IMAGE_HOSTS = new Set([
+  'www.markaz.app',
+  'static.markaz.app',
+  'markaz.app',
+  'firebasestorage.googleapis.com',
+]);
+
+export function optimizeProductImageUrl(rawUrl: string | undefined, width = 400): string {
+  const trimmed = (rawUrl || '').trim();
+  if (!trimmed || typeof document === 'undefined') return trimmed;
+  const hasApi = Boolean(document.querySelector('meta[name="zenova-api"][content="1"]'));
+  if (!hasApi) {
+    if (width <= 500 && typeof window !== 'undefined') {
+      const optMap = (window as Window & { __zenovaOptImageMap?: Record<string, string> })
+        .__zenovaOptImageMap;
+      const mapped = optMap?.[trimmed];
+      if (mapped && mapped.startsWith('/assets/opt/')) {
+        return mapped;
+      }
+    }
+    return trimmed;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (
+      parsed.protocol === 'https:' &&
+      OPTIMIZABLE_IMAGE_HOSTS.has(parsed.hostname.toLowerCase())
+    ) {
+      const safeW = Math.min(900, Math.max(120, Math.round(width)));
+      return `/api/opt-image?url=${encodeURIComponent(parsed.toString())}&w=${safeW}`;
+    }
+  } catch {
+    // non-HTTP or relative path
+  }
+  return trimmed;
 }

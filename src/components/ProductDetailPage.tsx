@@ -35,6 +35,7 @@ import {
   formatWhatsAppDisplay,
   getDisplayProductId,
   isFreeShippingActive,
+  optimizeProductImageUrl,
   toIntlWhatsApp,
 } from '../utils/whatsapp';
 import { CodNotificationTriggerCard } from './CodNotificationTriggerCard';
@@ -408,7 +409,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                     }`}
                   >
                     <img
-                      src={imgSrc}
+                      src={optimizeProductImageUrl(imgSrc, 180)}
                       alt={`${product.title} angle ${idx + 1}`}
                       width={64}
                       height={64}
@@ -417,6 +418,13 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                       referrerPolicy="no-referrer"
                       draggable={false}
                       onContextMenu={(e) => e.preventDefault()}
+                      onError={(e) => {
+                        const img = e.currentTarget;
+                        if (!img.dataset.rawFallback && img.src !== imgSrc) {
+                          img.dataset.rawFallback = '1';
+                          img.src = imgSrc;
+                        }
+                      }}
                       className="w-full h-full object-cover pointer-events-none"
                     />
                   </button>
@@ -426,7 +434,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
               {/* Large Main Product Photo (Automatically updates on Color Click) */}
               <div className="relative flex-1 aspect-square max-h-[540px] sm:max-h-[600px] bg-[#F8F8F8] rounded-md overflow-hidden select-none">
                 <img
-                  src={gallery[safeActiveIndex] || product.imageUrl}
+                  src={optimizeProductImageUrl(gallery[safeActiveIndex] || product.imageUrl, 800)}
                   alt={`${product.title}${selectedColor ? ` - ${selectedColor}` : ''}`}
                   width={600}
                   height={600}
@@ -436,6 +444,14 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                   referrerPolicy="no-referrer"
                   draggable={false}
                   onContextMenu={(e) => e.preventDefault()}
+                  onError={(e) => {
+                    const rawMain = gallery[safeActiveIndex] || product.imageUrl;
+                    const img = e.currentTarget;
+                    if (!img.dataset.rawFallback && img.src !== rawMain) {
+                      img.dataset.rawFallback = '1';
+                      img.src = rawMain;
+                    }
+                  }}
                   className="w-full h-full object-contain pointer-events-none"
                 />
 

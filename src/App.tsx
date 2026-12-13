@@ -139,9 +139,11 @@ import {
   QUICK_FILTER_TABS,
 } from './data/catalog';
 import {
+  fetchCatalogSnapshotFast,
   fetchPublicCatalogFast,
   fetchStoreConfigFast,
   hasCachedStoreConfig,
+  readCachedCatalogFast,
   readCachedStoreConfig,
 } from './services/storeConfigCache';
 import {
@@ -177,6 +179,7 @@ import {
   formatPkr,
   formatWhatsAppDisplay,
   getDisplayProductId,
+  optimizeProductImageUrl,
   safeLogoSrc,
   toIntlWhatsApp,
 } from './utils/whatsapp';
@@ -241,16 +244,23 @@ function resolveRouteFromLocation(): {
 
 function ZenovaMartApp() {
   const initialRoute = resolveRouteFromLocation();
+  const [initialCatalogCache] = useState(() => readCachedCatalogFast());
   const [user, setUser] = useState<User | null>(null);
   const [isAdminUser, setIsAdminUser] = useState(false);
   const [adminRole, setAdminRole] = useState<AdminRole>('CEO');
-  const [liveProducts, setLiveProducts] = useState<Product[]>([]);
-  const [liveCategories, setLiveCategories] = useState<CategoryRecord[]>([]);
+  const [liveProducts, setLiveProducts] = useState<Product[]>(
+    () => initialCatalogCache?.products || []
+  );
+  const [liveCategories, setLiveCategories] = useState<CategoryRecord[]>(
+    () => initialCatalogCache?.categories || []
+  );
   const [storeConfig, setStoreConfig] = useState<StoreConfig>(() => readCachedStoreConfig());
   const [configResolved, setConfigResolved] = useState<boolean>(() =>
     Boolean(readCachedStoreConfig().logoUrl || hasCachedStoreConfig())
   );
-  const [productsLoaded, setProductsLoaded] = useState(false);
+  const [productsLoaded, setProductsLoaded] = useState<boolean>(() =>
+    Boolean(initialCatalogCache && initialCatalogCache.products.length > 0)
+  );
 
   const [viewMode, setViewMode] = useState<AppViewMode>(initialRoute.viewMode);
   const [contactSection, setContactSection] = useState<ContactSectionType>(
@@ -276,7 +286,7 @@ function ZenovaMartApp() {
   const [selectedSubcategory, setSelectedSubcategory] = useState<string | null>(null);
   const [sortBy, setSortBy] = useState<'relevance' | 'best_selling' | 'price_asc' | 'price_desc'>('relevance');
   const [catDirectoryExpanded, setCatDirectoryExpanded] = useState(false);
-  const [visibleLimit, setVisibleLimit] = useState(15);
+  const [visibleLimit, setVisibleLimit] = useState(10);
 
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
   const [shareProduct, setShareProduct] = useState<Product | null>(null);
@@ -331,24 +341,61 @@ function ZenovaMartApp() {
     let unsubCategories: (() => void) | undefined;
     let unsubConfig: (() => void) | undefined;
 
-    void fetchStoreConfigFast().then((fastCfg) => {
-      if (cancelled) return;
-      if (fastCfg && !liveConfigArrived) {
-        setStoreConfig(fastCfg);
-      }
-      setConfigResolved(true);
-    });
+    let refreshTimer: number | undefined;
 
-    void fetchPublicCatalogFast().then((fastCatalog) => {
-      if (cancelled || !fastCatalog) return;
-      if (!liveProductsArrived && fastCatalog.products.length > 0) {
-        setLiveProducts(fastCatalog.products);
-        setProductsLoaded(true);
-      }
-      if (!liveCategoriesArrived && fastCatalog.categories.length > 0) {
-        setLiveCategories(fastCatalog.categories);
-      }
-    });
+    const runFastRestRefresh = () => {
+      void fetchStoreConfigFast().then((fastCfg) => {
+        if (cancelled) return;
+        if (fastCfg && !liveConfigArrived) {
+          setStoreConfig(fastCfg);
+        }
+        setConfigResolved(true);
+      });
+
+      void fetchPublicCatalogFast().then((fastCatalog) => {
+        if (cancelled) return;
+        if (!fastCatalog) {
+          loadLiveBackend();
+          return;
+        }
+        if (!liveProductsArrived) {
+          liveProductsArrived = true;
+          setLiveProducts(fastCatalog.products);
+          setProductsLoaded(true);
+        }
+        if (!liveCategoriesArrived && fastCatalog.categories.length > 0) {
+          setLiveCategories(fastCatalog.categories);
+        }
+      });
+    };
+
+    const hasServerApi = Boolean(
+      document.querySelector('meta[name="zenova-api"][content="1"]')
+    );
+
+    if (hasServerApi) {
+      runFastRestRefresh();
+    } else {
+      void fetchCatalogSnapshotFast().then((snap) => {
+        if (cancelled) return;
+        if (snap && snap.products.length > 0) {
+          if (snap.storeConfig && !liveConfigArrived) {
+            setStoreConfig(snap.storeConfig);
+            setConfigResolved(true);
+          }
+          if (!liveProductsArrived) {
+            setLiveProducts(snap.products);
+            setProductsLoaded(true);
+          }
+          if (!liveCategoriesArrived && snap.categories.length > 0) {
+            setLiveCategories(snap.categories);
+          }
+          refreshTimer = window.setTimeout(runFastRestRefresh, 1200);
+        } else {
+          runFastRestRefresh();
+        }
+      });
+    }
 
     const logoFallbackTimer = window.setTimeout(() => {
       if (!cancelled) setConfigResolved(true);
@@ -395,7 +442,13 @@ function ZenovaMartApp() {
           try {
             if (currentUser.emailVerified && currentUser.email) {
               const invite = await fsSvc.findActiveInviteForEmail(currentUser.email);
-              if (invite && invite.status === 'Active' && Boolean(invite.passwordHash)) {
+              if (
+                invite &&
+                invite.status === 'Active' &&
+                Boolean(invite.passwordHash) &&
+                (!invite.grantedByEmail ||
+                  invite.grantedByEmail.toLowerCase() === ADMIN_EMAIL.toLowerCase())
+              ) {
                 const role = await fsSvc.claimInvitedAdminAccess(invite);
                 if (!cancelled) {
                   setIsAdminUser(true);
@@ -474,7 +527,7 @@ function ZenovaMartApp() {
       window.addEventListener('scroll', handleSignificantScroll, { passive: true });
       const scheduleAfterPaint = () => {
         if (cancelled || backendStarted) return;
-        bootTimer = window.setTimeout(loadLiveBackend, 12000);
+        bootTimer = window.setTimeout(loadLiveBackend, 6500);
       };
       if (document.readyState === 'complete') {
         scheduleAfterPaint();
@@ -487,6 +540,7 @@ function ZenovaMartApp() {
       cancelled = true;
       loadLiveBackendRef.current = null;
       window.clearTimeout(logoFallbackTimer);
+      if (refreshTimer) window.clearTimeout(refreshTimer);
       if (bootTimer) window.clearTimeout(bootTimer);
       window.removeEventListener('pointerdown', triggerImmediateBackend);
       window.removeEventListener('touchstart', triggerImmediateBackend);
@@ -512,7 +566,7 @@ function ZenovaMartApp() {
   }, [viewMode, cartOpen, accountOpen, supportOpen, selectedProduct]);
 
   useEffect(() => {
-    setVisibleLimit(Math.min(storeConfig.defaultPageSize || 15, 15));
+    setVisibleLimit(Math.min(storeConfig.defaultPageSize || 10, 10));
   }, [storeConfig.defaultPageSize]);
 
   const mergedCategories: CategoryGroup[] = useMemo(() => {
@@ -1414,7 +1468,9 @@ function ZenovaMartApp() {
     activeTab === 'Recommended' &&
     !selectedSubcategory &&
     (storeConfig.showHeroBanner ||
-      (flashDealMeta.enabled && !flashDealMeta.isExpired && flashDealProducts.length > 0));
+      (flashDealMeta.enabled &&
+        !flashDealMeta.isExpired &&
+        (flashDealProducts.length > 0 || !productsLoaded)));
 
   const codDeliveryFee = Math.max(0, Math.round(Number(storeConfig.deliveryFeePkr ?? 0)));
   const freeShipActive = Boolean(storeConfig.freeShippingEnabled && codDeliveryFee === 0);
@@ -1686,7 +1742,7 @@ function ZenovaMartApp() {
               {storeConfig.showHeroBanner && (
                 <div className={`bg-gradient-to-r ${heroGradientClass} text-white`}>
                   <div className="max-w-[1440px] mx-auto px-4 sm:px-6 py-6 sm:py-9 grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-center">
-                    <div className="lg:col-span-5 space-y-3 sm:space-y-4 min-h-[168px] sm:min-h-[205px]">
+                    <div className="lg:col-span-5 space-y-3 sm:space-y-4 min-h-[218px] sm:min-h-[232px]">
                       <p className="text-[11px] sm:text-xs font-extrabold uppercase tracking-wider text-orange-100">
                         {storeConfig.heroKicker || 'SEASONAL DEALS · UP TO 65% OFF'}
                       </p>
@@ -1769,7 +1825,7 @@ function ZenovaMartApp() {
                 {/* Timed Flash / Lightning Deal Showcase Strip */}
                 {flashDealMeta.enabled &&
                   !flashDealMeta.isExpired &&
-                  flashDealProducts.length > 0 && (
+                  (flashDealProducts.length > 0 || !productsLoaded) && (
                     <div className="bg-white rounded-xl sm:rounded-2xl border border-orange-200 shadow-2xs overflow-hidden">
                       <div className="bg-gradient-to-r from-[#111111] via-[#1F1F1F] to-[#2B1707] text-white px-3.5 sm:px-5 py-2.5 sm:py-3 flex flex-wrap items-center justify-between gap-2.5">
                         <div className="flex items-center gap-2 min-w-0">
@@ -1800,60 +1856,72 @@ function ZenovaMartApp() {
                         </div>
                       </div>
 
-                      <div className="p-2.5 sm:p-3.5 grid grid-flow-col auto-cols-[148px] sm:auto-cols-[176px] lg:grid-flow-row lg:grid-cols-5 gap-2.5 overflow-x-auto lg:overflow-visible no-scrollbar">
-                        {flashDealProducts.slice(0, 5).map((item) => {
-                          const isLocalFlashJpg =
-                            item.imageUrl.startsWith('/src/assets/images/') &&
-                            item.imageUrl.endsWith('.jpg');
-                          return (
-                            <div
-                              key={`flash-${item.id}`}
-                              onClick={() => handleSelectProduct(item)}
-                              className="group border border-neutral-200 hover:border-[#FB7701] rounded-xl p-2 bg-white transition-all cursor-pointer flex flex-col justify-between gap-2"
-                            >
-                              <div>
-                                <div className="relative aspect-square rounded-lg overflow-hidden bg-neutral-100">
-                                  {isLocalFlashJpg ? (
-                                    <picture>
-                                      <source
-                                        srcSet={item.imageUrl.replace(/\.jpg$/, '.webp')}
-                                        type="image/webp"
-                                      />
+                      {flashDealProducts.length > 0 ? (
+                        <div className="p-2.5 sm:p-3.5 grid grid-flow-col auto-cols-[148px] sm:auto-cols-[176px] lg:grid-flow-row lg:grid-cols-5 gap-2.5 overflow-x-auto lg:overflow-visible no-scrollbar">
+                          {flashDealProducts.slice(0, 5).map((item, idx) => {
+                            const isLocalFlashJpg =
+                              item.imageUrl.startsWith('/src/assets/images/') &&
+                              item.imageUrl.endsWith('.jpg');
+                            const optimizedFlashUrl = optimizeProductImageUrl(item.imageUrl, 360);
+                            const isFlashPriority = idx < 2;
+                            return (
+                              <div
+                                key={`flash-${item.id}`}
+                                onClick={() => handleSelectProduct(item)}
+                                className="group border border-neutral-200 hover:border-[#FB7701] rounded-xl p-2 bg-white transition-all cursor-pointer flex flex-col justify-between gap-2"
+                              >
+                                <div>
+                                  <div className="relative aspect-square rounded-lg overflow-hidden bg-neutral-100">
+                                    {isLocalFlashJpg ? (
+                                      <picture>
+                                        <source
+                                          srcSet={item.imageUrl.replace(/\.jpg$/, '.webp')}
+                                          type="image/webp"
+                                        />
+                                        <img
+                                          src={item.imageUrl}
+                                          alt={`Photo of ${item.title}`}
+                                          width={180}
+                                          height={180}
+                                          loading={isFlashPriority ? 'eager' : 'lazy'}
+                                          decoding="async"
+                                          fetchPriority={isFlashPriority ? 'high' : 'low'}
+                                          referrerPolicy="no-referrer"
+                                          draggable={false}
+                                          className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                                        />
+                                      </picture>
+                                    ) : (
                                       <img
-                                        src={item.imageUrl}
+                                        src={optimizedFlashUrl}
                                         alt={`Photo of ${item.title}`}
                                         width={180}
                                         height={180}
-                                        loading="lazy"
+                                        loading={isFlashPriority ? 'eager' : 'lazy'}
                                         decoding="async"
+                                        fetchPriority={isFlashPriority ? 'high' : 'low'}
                                         referrerPolicy="no-referrer"
                                         draggable={false}
+                                        onError={(e) => {
+                                          const img = e.currentTarget;
+                                          if (!img.dataset.rawFallback && img.src !== item.imageUrl) {
+                                            img.dataset.rawFallback = '1';
+                                            img.src = item.imageUrl;
+                                          }
+                                        }}
                                         className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
                                       />
-                                    </picture>
-                                  ) : (
-                                    <img
-                                      src={item.imageUrl}
-                                      alt={`Photo of ${item.title}`}
-                                      width={180}
-                                      height={180}
-                                      loading="lazy"
-                                      decoding="async"
-                                      referrerPolicy="no-referrer"
-                                      draggable={false}
-                                      className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
-                                    />
-                                  )}
-                                  {item.discountPercent > 0 && (
-                                    <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-[#DC2626] text-white text-[10px] font-extrabold font-mono-num shadow-xs">
-                                      -{item.discountPercent}% FLASH
-                                    </span>
-                                  )}
+                                    )}
+                                    {item.discountPercent > 0 && (
+                                      <span className="absolute top-1.5 left-1.5 px-1.5 py-0.5 rounded bg-[#DC2626] text-white text-[10px] font-extrabold font-mono-num shadow-xs">
+                                        -{item.discountPercent}% FLASH
+                                      </span>
+                                    )}
+                                  </div>
+                                  <p className="mt-1.5 text-[11px] sm:text-xs font-semibold text-neutral-900 line-clamp-1 h-4 leading-4">
+                                    {item.title}
+                                  </p>
                                 </div>
-                                <p className="mt-1.5 text-[11px] sm:text-xs font-semibold text-neutral-900 line-clamp-1 h-4 leading-4">
-                                  {item.title}
-                                </p>
-                              </div>
 
                               <div className="space-y-1.5 min-h-[58px]">
                                 <div className="flex items-center justify-between gap-1">
@@ -1891,7 +1959,26 @@ function ZenovaMartApp() {
                             </div>
                           );
                         })}
-                      </div>
+                        </div>
+                      ) : (
+                        <div className="p-2.5 sm:p-3.5 grid grid-flow-col auto-cols-[148px] sm:auto-cols-[176px] lg:grid-flow-row lg:grid-cols-5 gap-2.5 overflow-x-auto lg:overflow-visible no-scrollbar">
+                          {[0, 1, 2, 3, 4].map((slot) => (
+                            <div
+                              key={`flash-skel-${slot}`}
+                              className="border border-neutral-200 rounded-xl p-2 bg-white flex flex-col justify-between gap-2 animate-pulse"
+                            >
+                              <div>
+                                <div className="aspect-square rounded-lg bg-neutral-100" />
+                                <div className="mt-1.5 h-4 rounded bg-neutral-100 w-4/5" />
+                              </div>
+                              <div className="space-y-1.5 min-h-[58px]">
+                                <div className="h-4 rounded bg-neutral-100 w-2/3" />
+                                <div className="h-2 rounded-full bg-neutral-100 w-full" />
+                              </div>
+                            </div>
+                          ))}
+                        </div>
+                      )}
                     </div>
                   )}
 
@@ -2391,7 +2478,23 @@ function ZenovaMartApp() {
             )}
 
             {displayedProducts.length === 0 ? (
-              allProducts.length === 0 ? (
+              allProducts.length === 0 && !productsLoaded ? (
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 xl:grid-cols-5 gap-2.5 sm:gap-3.5">
+                  {[0, 1, 2, 3, 4, 5, 6, 7, 8, 9].map((slot) => (
+                    <div
+                      key={`prod-skel-${slot}`}
+                      className="bg-white border border-neutral-200 rounded-[4px] overflow-hidden animate-pulse flex flex-col justify-between"
+                    >
+                      <div className="aspect-square w-full bg-neutral-100" />
+                      <div className="p-2.5 space-y-2 min-h-[108px]">
+                        <div className="h-3.5 bg-neutral-100 rounded w-5/6" />
+                        <div className="h-3 bg-neutral-100 rounded w-1/2" />
+                        <div className="h-7 bg-neutral-100 rounded w-full mt-2" />
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              ) : allProducts.length === 0 ? (
                 <div className="border border-neutral-200 rounded-xl p-10 sm:p-12 text-center space-y-3 bg-white">
                   <Package className="w-10 h-10 text-[#FB7701] mx-auto" />
                   <p className="text-sm font-bold text-neutral-900">

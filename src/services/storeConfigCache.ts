@@ -335,12 +335,204 @@ function decodeFirestoreRestFields(
   return result;
 }
 
+const CATALOG_CACHE_KEY = 'zenova_catalog_cache_v1';
+
+interface CachedCatalogSnapshot {
+  products: Product[];
+  categories: CategoryRecord[];
+  optImages?: Record<string, string>;
+  updatedAt: number;
+}
+
+export function hydrateOptImageMap(map: unknown): void {
+  if (typeof window === 'undefined' || !map || typeof map !== 'object' || Array.isArray(map)) {
+    return;
+  }
+  const win = window as Window & { __zenovaOptImageMap?: Record<string, string> };
+  const target: Record<string, string> = win.__zenovaOptImageMap
+    ? { ...win.__zenovaOptImageMap }
+    : {};
+  for (const [k, v] of Object.entries(map as Record<string, unknown>)) {
+    if (typeof v === 'string' && v.startsWith('/assets/opt/') && k.startsWith('https://')) {
+      target[k] = v;
+    }
+  }
+  win.__zenovaOptImageMap = target;
+}
+
+function compactProductForCache(p: Product): Product {
+  return {
+    id: p.id,
+    title: (p.title || '').slice(0, 140),
+    brand: p.brand || 'Zenova Mart',
+    category: p.category || '',
+    subcategory: p.subcategory || '',
+    description: (p.description || '').slice(0, 260),
+    pricePkr: Number(p.pricePkr) || 0,
+    originalPricePkr: Number(p.originalPricePkr) || 0,
+    discountPercent: Number(p.discountPercent) || 0,
+    stock: Number(p.stock) || 0,
+    stockStatus: p.stockStatus,
+    isAvailable: p.isAvailable,
+    sku: p.sku,
+    soldCount: Number(p.soldCount) || 25000,
+    rating: Number(p.rating) || 4.8,
+    reviewCount: Number(p.reviewCount) || 0,
+    imageUrl: p.imageUrl || '',
+    gallery: Array.isArray(p.gallery) ? p.gallery.slice(0, 4) : [],
+    colors: Array.isArray(p.colors) ? p.colors.slice(0, 8) : [],
+    colorImageIndexes: p.colorImageIndexes,
+    badgeText: p.badgeText,
+    isActive: p.isActive !== false,
+    imageLocked: Boolean(p.imageLocked),
+    createdBy: p.createdBy || '',
+  };
+}
+
+export function readCachedCatalogFast(): {
+  products: Product[];
+  categories: CategoryRecord[];
+  hasCache: boolean;
+} {
+  try {
+    const raw = localStorage.getItem(CATALOG_CACHE_KEY);
+    if (!raw) return { products: [], categories: [], hasCache: false };
+    const parsed = JSON.parse(raw) as Partial<CachedCatalogSnapshot>;
+    if (parsed.optImages) {
+      hydrateOptImageMap(parsed.optImages);
+    }
+    const products = Array.isArray(parsed.products)
+      ? parsed.products
+          .filter((p) => Boolean(p && p.id && p.title))
+          .map((p) => ({
+            ...p,
+            imageUrl: normalizeFastAssetUrl(p.imageUrl),
+            gallery: Array.isArray(p.gallery)
+              ? p.gallery.map((g) => normalizeFastAssetUrl(g))
+              : [],
+          }))
+      : [];
+    const categories = Array.isArray(parsed.categories)
+      ? parsed.categories
+          .filter((c) => Boolean(c && c.id && c.name))
+          .map((c) => ({
+            ...c,
+            imageUrl: normalizeFastAssetUrl(c.imageUrl),
+            subcategories: Array.isArray(c.subcategories)
+              ? c.subcategories.map((s) => ({
+                  ...s,
+                  imageUrl: normalizeFastAssetUrl(s.imageUrl),
+                }))
+              : [],
+          }))
+      : [];
+    return { products, categories, hasCache: products.length > 0 };
+  } catch {
+    return { products: [], categories: [], hasCache: false };
+  }
+}
+
+export function writeCachedCatalogFast(
+  products?: Product[],
+  categories?: CategoryRecord[],
+  optImages?: Record<string, string>
+): void {
+  try {
+    const existingRaw = localStorage.getItem(CATALOG_CACHE_KEY);
+    const existing = existingRaw
+      ? (JSON.parse(existingRaw) as Partial<CachedCatalogSnapshot>)
+      : {};
+    const compactProducts = Array.isArray(products)
+      ? products
+          .filter((p) => p && p.id && p.title && p.isActive !== false)
+          .slice(0, 60)
+          .map(compactProductForCache)
+      : existing.products || [];
+    const nextCategories = Array.isArray(categories)
+      ? categories
+      : existing.categories || [];
+    const winOpt =
+      typeof window !== 'undefined'
+        ? (window as Window & { __zenovaOptImageMap?: Record<string, string> }).__zenovaOptImageMap
+        : undefined;
+    const mergedOptImages = {
+      ...(existing.optImages || {}),
+      ...(winOpt || {}),
+      ...(optImages || {}),
+    };
+    const payload: CachedCatalogSnapshot = {
+      products: compactProducts,
+      categories: nextCategories,
+      optImages: mergedOptImages,
+      updatedAt: Date.now(),
+    };
+    const serialized = JSON.stringify(payload);
+    if (serialized.length <= 420000) {
+      localStorage.setItem(CATALOG_CACHE_KEY, serialized);
+    } else if (compactProducts.length > 25) {
+      payload.products = compactProducts.slice(0, 25);
+      const smaller = JSON.stringify(payload);
+      if (smaller.length <= 420000) {
+        localStorage.setItem(CATALOG_CACHE_KEY, smaller);
+      }
+    }
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+type FastCatalogApiResponse = {
+  products?: Array<Record<string, unknown>>;
+  categories?: Array<Record<string, unknown>>;
+  storeConfig?: Partial<StoreConfig> | null;
+  optImages?: Record<string, string>;
+};
+
+type FirestoreQueryRow = {
+  document?: { name?: string; fields?: Record<string, FirestoreRestValue> };
+};
+
 type WindowWithFastConfig = Window & {
   __zenovaFastConfigPromise?: Promise<{ fields?: Record<string, FirestoreRestValue> } | null>;
+  __zenovaFastCatalogApiPromise?: Promise<FastCatalogApiResponse | null>;
+  __zenovaSnapshotPromise?: Promise<FastCatalogApiResponse | null>;
+  __zenovaFastProductsPromise?: Promise<FirestoreQueryRow[] | null>;
+  __zenovaFastCategoriesPromise?: Promise<FirestoreQueryRow[] | null>;
+  __zenovaOptImageMap?: Record<string, string>;
 };
+
+let sharedCatalogApiPromise: Promise<FastCatalogApiResponse | null> | null = null;
+
+async function consumeServerCatalogApi(): Promise<FastCatalogApiResponse | null> {
+  if (typeof window === 'undefined') return null;
+  const win = window as WindowWithFastConfig;
+  if (win.__zenovaFastCatalogApiPromise) {
+    return win.__zenovaFastCatalogApiPromise;
+  }
+  const hasServerApi = Boolean(document.querySelector('meta[name="zenova-api"][content="1"]'));
+  if (!hasServerApi) return null;
+  if (!sharedCatalogApiPromise) {
+    sharedCatalogApiPromise = fetch('/api/public-catalog', { method: 'GET' })
+      .then((res) => {
+        const ct = res.headers.get('content-type') || '';
+        return res.ok && ct.includes('application/json')
+          ? (res.json() as Promise<FastCatalogApiResponse>)
+          : null;
+      })
+      .catch(() => null);
+  }
+  return sharedCatalogApiPromise;
+}
 
 export async function fetchStoreConfigFast(): Promise<StoreConfig | null> {
   try {
+    const apiData = await consumeServerCatalogApi();
+    if (apiData?.storeConfig) {
+      const normalized = normalizeStoreConfig(apiData.storeConfig);
+      writeCachedStoreConfig(normalized);
+      return normalized;
+    }
+
     const win = window as WindowWithFastConfig;
     let json: { fields?: Record<string, FirestoreRestValue> } | null = null;
     if (win.__zenovaFastConfigPromise) {
@@ -375,11 +567,99 @@ function normalizeFastAssetUrl(raw: unknown): string {
   return clean;
 }
 
+function mapRawCatalogPayload(payload: FastCatalogApiResponse): {
+  products: Product[];
+  categories: CategoryRecord[];
+  storeConfig: StoreConfig | null;
+} {
+  if (payload.optImages) {
+    hydrateOptImageMap(payload.optImages);
+  }
+  const products: Product[] = (payload.products || [])
+    .map((raw) => ({
+      ...(raw as unknown as Product),
+      imageUrl: normalizeFastAssetUrl(raw.imageUrl),
+      gallery: Array.isArray(raw.gallery)
+        ? raw.gallery.map((g) => normalizeFastAssetUrl(g))
+        : [],
+    }))
+    .filter((p) => Boolean(p.id && p.title) && p.isActive !== false);
+
+  const categories: CategoryRecord[] = (payload.categories || [])
+    .map((raw) => {
+      const rawSubs = Array.isArray(raw.subcategories) ? raw.subcategories : [];
+      return {
+        ...(raw as unknown as CategoryRecord),
+        imageUrl: normalizeFastAssetUrl(raw.imageUrl),
+        subcategories: rawSubs.map((s) => {
+          const subObj = (s && typeof s === 'object' ? s : {}) as Record<string, unknown>;
+          return {
+            name: String(subObj.name || ''),
+            accent: String(subObj.accent || '#FB7701'),
+            imageUrl: normalizeFastAssetUrl(subObj.imageUrl),
+            imageLocked: Boolean(subObj.imageLocked),
+          };
+        }),
+      };
+    })
+    .filter((c) => Boolean(c.id && c.name))
+    .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
+
+  const storeConfig = payload.storeConfig ? normalizeStoreConfig(payload.storeConfig) : null;
+  return { products, categories, storeConfig };
+}
+
+export async function fetchCatalogSnapshotFast(): Promise<{
+  products: Product[];
+  categories: CategoryRecord[];
+  storeConfig: StoreConfig | null;
+} | null> {
+  try {
+    if (typeof window === 'undefined') return null;
+    const hasServerApi = Boolean(document.querySelector('meta[name="zenova-api"][content="1"]'));
+    if (hasServerApi) return null;
+
+    const win = window as WindowWithFastConfig;
+    const snap = win.__zenovaSnapshotPromise
+      ? await win.__zenovaSnapshotPromise
+      : await fetch('./catalog-snapshot.json', { method: 'GET', cache: 'no-cache' })
+          .then((res) => {
+            const ct = res.headers.get('content-type') || '';
+            return res.ok && ct.includes('application/json')
+              ? (res.json() as Promise<FastCatalogApiResponse>)
+              : null;
+          })
+          .catch(() => null);
+
+    if (!snap || (!Array.isArray(snap.products) && !Array.isArray(snap.categories))) {
+      return null;
+    }
+
+    const mapped = mapRawCatalogPayload(snap);
+    if (mapped.storeConfig) {
+      writeCachedStoreConfig(mapped.storeConfig);
+    }
+    if (mapped.products.length > 0 || mapped.categories.length > 0) {
+      writeCachedCatalogFast(mapped.products, mapped.categories, snap.optImages);
+    }
+    return mapped;
+  } catch {
+    return null;
+  }
+}
+
 export async function fetchPublicCatalogFast(): Promise<{
   products: Product[];
   categories: CategoryRecord[];
 } | null> {
   try {
+    const apiData = await consumeServerCatalogApi();
+    if (apiData && (Array.isArray(apiData.products) || Array.isArray(apiData.categories))) {
+      const mapped = mapRawCatalogPayload(apiData);
+      writeCachedCatalogFast(mapped.products, mapped.categories);
+      return { products: mapped.products, categories: mapped.categories };
+    }
+
     const endpoint = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
       firebaseConfig.projectId
     )}/databases/${encodeURIComponent(firebaseConfig.firestoreDatabaseId)}/documents:runQuery`;
@@ -396,15 +676,16 @@ export async function fetchPublicCatalogFast(): Promise<{
         }),
       });
       if (!res.ok) return null;
-      return (await res.json()) as Array<{
-        document?: { name?: string; fields?: Record<string, FirestoreRestValue> };
-      }>;
+      return (await res.json()) as FirestoreQueryRow[];
     };
 
-    const [prodRows, catRows] = await Promise.all([
-      runCollectionQuery('products', 120),
-      runCollectionQuery('categories', 80),
-    ]);
+    const win = window as WindowWithFastConfig;
+    const prodPromise = win.__zenovaFastProductsPromise || runCollectionQuery('products', 120);
+    const catPromise = win.__zenovaFastCategoriesPromise || runCollectionQuery('categories', 80);
+    delete win.__zenovaFastProductsPromise;
+    delete win.__zenovaFastCategoriesPromise;
+
+    const [prodRows, catRows] = await Promise.all([prodPromise, catPromise]);
 
     if (!prodRows && !catRows) return null;
 
@@ -422,7 +703,7 @@ export async function fetchPublicCatalogFast(): Promise<{
             : [],
         };
       })
-      .filter((p) => Boolean(p.id && p.title));
+      .filter((p) => Boolean(p.id && p.title) && p.isActive !== false);
 
     const categories: CategoryRecord[] = (catRows || [])
       .filter((row) => Boolean(row.document?.name && row.document?.fields))
@@ -448,6 +729,7 @@ export async function fetchPublicCatalogFast(): Promise<{
       .filter((c) => Boolean(c.id && c.name))
       .sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0));
 
+    writeCachedCatalogFast(products, categories);
     return { products, categories };
   } catch {
     return null;

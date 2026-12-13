@@ -32,6 +32,7 @@ import {
   readCachedStoreConfig,
   sanitizeAeoFaqs,
   sanitizeSeoImageUrl,
+  writeCachedCatalogFast,
   writeCachedStoreConfig,
 } from './storeConfigCache';
 import {
@@ -194,6 +195,7 @@ export function subscribeProducts(
             : [],
         };
       });
+      writeCachedCatalogFast(items, undefined);
       onData(items);
     },
     (error) => {
@@ -225,6 +227,7 @@ export function subscribeCategories(
             : [],
         };
       });
+      writeCachedCatalogFast(undefined, items);
       onData(items);
     },
     (error) => {
@@ -1283,11 +1286,25 @@ export async function claimInvitedAdminAccess(
   invite: TeamMemberInvite
 ): Promise<AdminRole> {
   const user = auth.currentUser;
-  if (!user) throw new Error('Authentication required');
+  if (!user || !user.emailVerified) throw new Error('Verified authentication required');
+  if (invite.status !== 'Active' || !invite.passwordHash) {
+    throw new Error('Access denied: active Admin credentials required.');
+  }
+  if (
+    invite.grantedByEmail &&
+    invite.grantedByEmail.toLowerCase() !== ADMIN_EMAIL.toLowerCase()
+  ) {
+    throw new Error('Access denied: authorization must come from primary store owner.');
+  }
 
   const adminRef = doc(db, 'admins', user.uid);
   const existingAdmin = await getDoc(adminRef);
-  if (!existingAdmin.exists()) {
+  if (existingAdmin.exists()) {
+    const adminData = existingAdmin.data() as { status?: string; role?: AdminRole };
+    if (adminData.status && adminData.status !== 'Active') {
+      throw new Error('This team account is suspended.');
+    }
+  } else {
     await setDoc(adminRef, {
       email: (user.email || invite.email).toLowerCase(),
       name: invite.name,
@@ -1306,35 +1323,6 @@ export async function claimInvitedAdminAccess(
     });
   }
   return invite.role;
-}
-
-export async function inviteOrUpdateTeamMember(input: {
-  name: string;
-  email: string;
-  role: AdminRole;
-}): Promise<void> {
-  const cleanEmail = input.email.trim().toLowerCase();
-  if (!cleanEmail || !cleanEmail.includes('@')) {
-    throw new Error('Please enter a valid Gmail address.');
-  }
-  if (cleanEmail === ADMIN_EMAIL.toLowerCase()) {
-    throw new Error('Primary owner account already holds root CEO access.');
-  }
-
-  const inviteId = emailToInviteId(cleanEmail);
-  const path = `team_invites/${inviteId}`;
-  await withAdminPermissionRetry(OperationType.WRITE, path, async (user) => {
-    await setDoc(doc(db, 'team_invites', inviteId), {
-      name: input.name.trim().slice(0, 100),
-      email: cleanEmail.slice(0, 160),
-      role: input.role,
-      status: 'Active',
-      grantedBy: user.uid,
-      grantedByEmail: (user.email || ADMIN_EMAIL).toLowerCase(),
-      createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
-    });
-  });
 }
 
 export async function updateTeamMemberRoleOrStatus(

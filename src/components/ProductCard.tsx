@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Package, ShoppingCart } from 'lucide-react';
 import { Product } from '../types';
-import { formatPkr } from '../utils/whatsapp';
+import { formatPkr, optimizeProductImageUrl } from '../utils/whatsapp';
 
 interface ProductCardProps {
   product: Product;
@@ -18,7 +18,10 @@ export const ProductCard: React.FC<ProductCardProps> = ({
   onOrderNow,
   priority = false,
 }) => {
-  const [imgFailed, setImgFailed] = useState(false);
+  const [imgStage, setImgStage] = useState<'opt' | 'raw' | 'failed'>('opt');
+  const optimizedSrc = optimizeProductImageUrl(product.imageUrl, 400);
+  const activeImgSrc =
+    imgStage === 'opt' ? optimizedSrc : imgStage === 'raw' ? product.imageUrl : '';
 
   const isOutOfStock =
     product.isAvailable === false ||
@@ -39,14 +42,14 @@ export const ProductCard: React.FC<ProductCardProps> = ({
     >
       {/* Clean Protected Immutable Product Image */}
       <div className="relative aspect-square bg-[#F5F5F5] overflow-hidden select-none rounded-lg">
-        {!imgFailed ? (
+        {imgStage !== 'failed' && activeImgSrc ? (
           (() => {
             const isLocalProductJpg =
               product.imageUrl.startsWith('/src/assets/images/') &&
               product.imageUrl.endsWith('.jpg');
             const imgEl = (
               <img
-                src={product.imageUrl}
+                src={activeImgSrc}
                 alt={`${product.title} — ${product.brand || 'Zenova Mart'}`}
                 width={360}
                 height={360}
@@ -56,7 +59,13 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                 referrerPolicy="no-referrer"
                 draggable={false}
                 onContextMenu={(e) => e.preventDefault()}
-                onError={() => setImgFailed(true)}
+                onError={() => {
+                  if (imgStage === 'opt' && optimizedSrc !== product.imageUrl && product.imageUrl) {
+                    setImgStage('raw');
+                  } else {
+                    setImgStage('failed');
+                  }
+                }}
                 className={`w-full h-full object-cover transition-transform duration-200 group-hover:scale-[1.03] pointer-events-none ${
                   isOutOfStock ? 'opacity-65 grayscale-[30%]' : ''
                 }`}

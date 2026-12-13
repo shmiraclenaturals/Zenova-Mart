@@ -33,7 +33,16 @@ service cloud.firestore {
     }
 
     function isBootstrappedAdmin() {
-      return isVerifiedUser() && request.auth.token.email == 'alijang6629@gmail.com';
+      return isVerifiedUser()
+        && 'email' in request.auth.token
+        && request.auth.token.email is string
+        && request.auth.token.email.lower() == 'alijang6629@gmail.com';
+    }
+
+    function isRosterLocked() {
+      return exists(/databases/$(database)/documents/security_settings/admin_lock)
+        && 'rosterLocked' in get(/databases/$(database)/documents/security_settings/admin_lock).data
+        && get(/databases/$(database)/documents/security_settings/admin_lock).data.rosterLocked == true;
     }
 
     function isAdmin() {
@@ -224,10 +233,11 @@ service cloud.firestore {
 
     function isValidSecuritySetting(data) {
       return data.keys().hasAll(['email', 'passwordHash', 'lockEnabled', 'updatedBy', 'updatedAt'])
-      && data.keys().hasOnly(['email', 'passwordHash', 'lockEnabled', 'updatedBy', 'updatedAt'])
+      && data.keys().hasOnly(['email', 'passwordHash', 'lockEnabled', 'rosterLocked', 'updatedBy', 'updatedAt'])
       && data.email is string && data.email.size() >= 3 && data.email.size() <= 160
       && data.passwordHash is string && data.passwordHash.size() >= 20 && data.passwordHash.size() <= 300
       && data.lockEnabled is bool
+      && (!('rosterLocked' in data) || data.rosterLocked is bool)
       && data.updatedBy is string && data.updatedBy.size() >= 1 && data.updatedBy.size() <= 128
       && data.updatedAt is timestamp;
     }
@@ -461,7 +471,7 @@ service cloud.firestore {
       allow delete: if isBootstrappedAdmin() && isValidId(userId);
     }
 
-    // Admins registry (Owner-managed + verified Team Invite claims)
+    // Admins registry (Strictly owner-managed + password-backed Team Invite claims only)
     match /admins/{userId} {
       allow get: if isValidId(userId) && (isOwner(userId) || isBootstrappedAdmin());
       allow list: if isBootstrappedAdmin();
@@ -473,12 +483,24 @@ service cloud.firestore {
           || (
             isOwner(userId)
             && isVerifiedUser()
+            && 'email' in request.auth.token
+            && request.auth.token.email is string
+            && incoming().email.lower() == request.auth.token.email.lower()
+            && (!('status' in incoming()) || incoming().status == 'Active')
             && 'inviteId' in incoming()
             && incoming().inviteId is string
             && isValidId(incoming().inviteId)
             && exists(/databases/$(database)/documents/team_invites/$(incoming().inviteId))
-            && get(/databases/$(database)/documents/team_invites/$(incoming().inviteId)).data.email == request.auth.token.email.lower()
+            && get(/databases/$(database)/documents/team_invites/$(incoming().inviteId)).data.email.lower() == request.auth.token.email.lower()
             && get(/databases/$(database)/documents/team_invites/$(incoming().inviteId)).data.status == 'Active'
+            && 'passwordHash' in get(/databases/$(database)/documents/team_invites/$(incoming().inviteId)).data
+            && get(/databases/$(database)/documents/team_invites/$(incoming().inviteId)).data.passwordHash is string
+            && get(/databases/$(database)/documents/team_invites/$(incoming().inviteId)).data.passwordHash.size() >= 20
+            && get(/databases/$(database)/documents/team_invites/$(incoming().inviteId)).data.grantedByEmail.lower() == 'alijang6629@gmail.com'
+            && (
+              !('claimedUid' in get(/databases/$(database)/documents/team_invites/$(incoming().inviteId)).data)
+              || get(/databases/$(database)/documents/team_invites/$(incoming().inviteId)).data.claimedUid == request.auth.uid
+            )
             && (!('role' in incoming()) || incoming().role == get(/databases/$(database)/documents/team_invites/$(incoming().inviteId)).data.role)
             && incoming().grantedBy == get(/databases/$(database)/documents/team_invites/$(incoming().inviteId)).data.grantedBy
           )
@@ -490,17 +512,23 @@ service cloud.firestore {
       allow delete: if isBootstrappedAdmin() && isValidId(userId);
     }
 
-    // Team Invites (CEO / Manager / Admin / Staff assignments by Gmail)
+    // Team Invites (Strictly owner-created; blocks self-signup and respects Roster Lock)
     match /team_invites/{inviteId} {
       allow get: if isValidId(inviteId) && (
         isBootstrappedAdmin()
-        || (isVerifiedUser() && existing().email == request.auth.token.email.lower())
+        || (isVerifiedUser() && existing().email.lower() == request.auth.token.email.lower())
       );
       allow list: if isBootstrappedAdmin()
-        || (isVerifiedUser() && resource.data.email == request.auth.token.email.lower());
+        || (isVerifiedUser() && resource.data.email.lower() == request.auth.token.email.lower());
       allow create: if isBootstrappedAdmin()
+        && !isRosterLocked()
         && isValidId(inviteId)
         && isValidTeamInvite(incoming())
+        && incoming().email.lower() != 'alijang6629@gmail.com'
+        && incoming().grantedByEmail.lower() == 'alijang6629@gmail.com'
+        && 'passwordHash' in incoming()
+        && incoming().passwordHash is string
+        && incoming().passwordHash.size() >= 20
         && incoming().grantedBy == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
@@ -511,10 +539,19 @@ service cloud.firestore {
         && incoming().grantedByEmail == existing().grantedByEmail
         && incoming().updatedAt == request.time
         && (
-          isBootstrappedAdmin()
+          (
+            isBootstrappedAdmin()
+            && incoming().email.lower() != 'alijang6629@gmail.com'
+            && 'passwordHash' in incoming()
+            && incoming().passwordHash is string
+            && incoming().passwordHash.size() >= 20
+          )
           || (
             isVerifiedUser()
-            && existing().email == request.auth.token.email.lower()
+            && existing().status == 'Active'
+            && 'passwordHash' in existing()
+            && existing().email.lower() == request.auth.token.email.lower()
+            && (!('claimedUid' in existing()) || existing().claimedUid == request.auth.uid)
             && incoming().diff(existing()).affectedKeys().hasOnly(['claimedUid', 'updatedAt'])
             && incoming().claimedUid == request.auth.uid
           )

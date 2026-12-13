@@ -10,15 +10,34 @@
     }
   }
   try {
-    window.__zenovaFastConfigPromise = fetch(
-      'https://firestore.googleapis.com/v1/projects/zenova-mart-d7467/databases/ai-studio-f0767b9e-49c8-4714-a221-b16e7c44ffc5/documents/store_config/main',
-      { method: 'GET' }
-    )
-      .then(function (r) {
-        return r.ok ? r.json() : null;
+    var hasServerApi = Boolean(document.querySelector('meta[name="zenova-api"][content="1"]'));
+    if (hasServerApi) {
+      window.__zenovaFastCatalogApiPromise = fetch('/api/public-catalog', { method: 'GET' })
+        .then(function (r) {
+          var ct = r.headers.get('content-type') || '';
+          return r.ok && ct.indexOf('application/json') !== -1 ? r.json() : null;
+        })
+        .catch(function () {
+          return null;
+        });
+    } else {
+      window.__zenovaSnapshotPromise = fetch('./catalog-snapshot.json', {
+        method: 'GET',
+        cache: 'no-cache',
       })
-      .catch(function () {
-        return null;
-      });
+        .then(function (r) {
+          var ct = r.headers.get('content-type') || '';
+          return r.ok && ct.indexOf('application/json') !== -1 ? r.json() : null;
+        })
+        .then(function (snap) {
+          if (snap && snap.optImages && typeof snap.optImages === 'object') {
+            window.__zenovaOptImageMap = snap.optImages;
+          }
+          return snap;
+        })
+        .catch(function () {
+          return null;
+        });
+    }
   } catch (e) {}
 })();

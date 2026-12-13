@@ -1,8 +1,286 @@
 import tailwindcss from '@tailwindcss/vite';
 import react from '@vitejs/plugin-react';
+import crypto from 'crypto';
 import fs from 'fs';
 import path from 'path';
 import {defineConfig} from 'vite';
+
+interface BuildFirestoreValue {
+  stringValue?: string;
+  booleanValue?: boolean;
+  integerValue?: string;
+  doubleValue?: number;
+  nullValue?: null;
+  arrayValue?: {values?: BuildFirestoreValue[]};
+  mapValue?: {fields?: Record<string, BuildFirestoreValue>};
+}
+
+function decodeBuildRestValue(val: BuildFirestoreValue | undefined): unknown {
+  if (!val) return undefined;
+  if (typeof val.stringValue === 'string') return val.stringValue;
+  if (typeof val.booleanValue === 'boolean') return val.booleanValue;
+  if (typeof val.integerValue === 'string') return Number(val.integerValue);
+  if (typeof val.doubleValue === 'number') return val.doubleValue;
+  if ('nullValue' in val) return null;
+  if (val.arrayValue) {
+    return (val.arrayValue.values || []).map((item) => decodeBuildRestValue(item));
+  }
+  if (val.mapValue) {
+    return decodeBuildRestFields(val.mapValue.fields);
+  }
+  return undefined;
+}
+
+function decodeBuildRestFields(
+  fields?: Record<string, BuildFirestoreValue>
+): Record<string, unknown> {
+  if (!fields) return {};
+  const result: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(fields)) {
+    result[k] = decodeBuildRestValue(v);
+  }
+  return result;
+}
+
+function normalizeBuildAssetPath(raw: unknown): string {
+  const clean = typeof raw === 'string' ? raw.trim() : '';
+  if (!clean) return '';
+  if (clean.startsWith('./src/assets/')) return `/${clean.slice(2)}`;
+  if (clean.startsWith('src/assets/')) return `/${clean}`;
+  return clean;
+}
+
+const OPT_HOST_ALLOWLIST = new Set([
+  'www.markaz.app',
+  'static.markaz.app',
+  'markaz.app',
+  'firebasestorage.googleapis.com',
+]);
+
+async function generateStaticCatalogSnapshot(rootDir: string, distDir: string): Promise<void> {
+  try {
+    const cfgPath = path.resolve(rootDir, 'firebase-applet-config.json');
+    if (!fs.existsSync(cfgPath)) return;
+    const fbCfg = JSON.parse(fs.readFileSync(cfgPath, 'utf8')) as {
+      projectId?: string;
+      firestoreDatabaseId?: string;
+    };
+    if (!fbCfg.projectId || !fbCfg.firestoreDatabaseId) return;
+
+    const base = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+      fbCfg.projectId
+    )}/databases/${encodeURIComponent(fbCfg.firestoreDatabaseId)}`;
+
+    const runQuery = async (collectionId: string, limitNum: number) => {
+      const res = await fetch(`${base}/documents:runQuery`, {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          structuredQuery: {from: [{collectionId}], limit: limitNum},
+        }),
+        signal: AbortSignal.timeout(4500),
+      });
+      if (!res.ok) return null;
+      return (await res.json()) as Array<{
+        document?: {name?: string; fields?: Record<string, BuildFirestoreValue>};
+      }>;
+    };
+
+    const [prodRows, catRows, cfgRes] = await Promise.all([
+      runQuery('products', 120).catch(() => null),
+      runQuery('categories', 80).catch(() => null),
+      fetch(`${base}/documents/store_config/main`, {
+        signal: AbortSignal.timeout(4000),
+      }).catch(() => null),
+    ]);
+
+    if (!prodRows && !catRows) return;
+
+    const compactProducts = (prodRows || [])
+      .filter((row) => Boolean(row.document?.name && row.document?.fields))
+      .map((row): Record<string, unknown> => {
+        const docId = String(row.document!.name!).split('/').pop() || '';
+        const raw = decodeBuildRestFields(row.document!.fields);
+        const imageUrl = normalizeBuildAssetPath(raw.imageUrl);
+        return {
+          id: docId,
+          title: typeof raw.title === 'string' ? raw.title.slice(0, 140) : '',
+          brand: typeof raw.brand === 'string' ? raw.brand : 'Zenova Mart',
+          category: typeof raw.category === 'string' ? raw.category : '',
+          subcategory: typeof raw.subcategory === 'string' ? raw.subcategory : '',
+          description: typeof raw.description === 'string' ? raw.description.slice(0, 220) : '',
+          pricePkr: Number(raw.pricePkr) || 0,
+          originalPricePkr: Number(raw.originalPricePkr) || 0,
+          discountPercent: Number(raw.discountPercent) || 0,
+          stock: Number(raw.stock) || 0,
+          ...(raw.stockStatus ? {stockStatus: raw.stockStatus} : {}),
+          ...(typeof raw.isAvailable === 'boolean' ? {isAvailable: raw.isAvailable} : {}),
+          ...(raw.sku ? {sku: raw.sku} : {}),
+          soldCount: Number(raw.soldCount) || 25000,
+          rating: Number(raw.rating) || 4.8,
+          reviewCount: Number(raw.reviewCount) || 0,
+          imageUrl,
+          gallery: imageUrl ? [imageUrl] : [],
+          colors: Array.isArray(raw.colors) ? raw.colors.slice(0, 6) : [],
+          ...(raw.badgeText ? {badgeText: raw.badgeText} : {}),
+          isActive: raw.isActive !== false,
+          imageLocked: Boolean(raw.imageLocked),
+        };
+      })
+      .filter((p) => Boolean(p.id && p.title) && p.isActive !== false);
+
+    const categories = (catRows || [])
+      .filter((row) => Boolean(row.document?.name && row.document?.fields))
+      .map((row): Record<string, unknown> => {
+        const docId = String(row.document!.name!).split('/').pop() || '';
+        const raw = decodeBuildRestFields(row.document!.fields);
+        const rawSubs = Array.isArray(raw.subcategories) ? raw.subcategories : [];
+        return {
+          ...raw,
+          id: docId,
+          imageUrl: normalizeBuildAssetPath(raw.imageUrl),
+          subcategories: rawSubs.map((s) => {
+            const subObj = (s && typeof s === 'object' ? s : {}) as Record<string, unknown>;
+            return {
+              name: String(subObj.name || ''),
+              accent: String(subObj.accent || '#FB7701'),
+              imageUrl: normalizeBuildAssetPath(subObj.imageUrl),
+              imageLocked: Boolean(subObj.imageLocked),
+            };
+          }),
+        };
+      })
+      .filter((c) => Boolean(c.id && c.name))
+      .sort((a, b) => Number(a.sortOrder ?? 0) - Number(b.sortOrder ?? 0));
+
+    let storeConfig: Record<string, unknown> | null = null;
+    if (cfgRes && cfgRes.ok) {
+      const cfgJson = (await cfgRes.json()) as {
+        fields?: Record<string, BuildFirestoreValue>;
+      };
+      if (cfgJson.fields) {
+        storeConfig = decodeBuildRestFields(cfgJson.fields);
+      }
+    }
+
+    const optImages: Record<string, string> = {};
+    const optDir = path.resolve(distDir, 'assets', 'opt');
+
+    try {
+      const sharpMod = await import('sharp');
+      const sharpFn = sharpMod.default;
+      fs.mkdirSync(optDir, {recursive: true});
+
+      const convertDataUri = async (rawUri: unknown, maxWidth: number): Promise<string | null> => {
+        if (typeof rawUri !== 'string') return null;
+        const m = rawUri.trim().match(/^data:image\/(?:png|jpeg|jpg|webp|gif);base64,([A-Za-z0-9+/=]+)$/i);
+        if (!m) return null;
+        try {
+          const buf = Buffer.from(m[1], 'base64');
+          const hash = crypto.createHash('sha1').update(buf).digest('hex').slice(0, 12);
+          const fileName = `inline-${hash}-${maxWidth}.webp`;
+          const outPath = path.resolve(optDir, fileName);
+          if (!fs.existsSync(outPath)) {
+            const webp = await sharpFn(buf)
+              .rotate()
+              .resize({width: maxWidth, withoutEnlargement: true})
+              .webp({quality: 78})
+              .toBuffer();
+            fs.writeFileSync(outPath, webp);
+          }
+          return `/assets/opt/${fileName}`;
+        } catch {
+          return null;
+        }
+      };
+
+      if (storeConfig && typeof storeConfig.logoUrl === 'string') {
+        const logoWebp = await convertDataUri(storeConfig.logoUrl, 96);
+        if (logoWebp) storeConfig.logoUrl = logoWebp;
+      }
+
+      for (const cat of categories) {
+        const catWebp = await convertDataUri(cat.imageUrl, 128);
+        if (catWebp) cat.imageUrl = catWebp;
+        if (Array.isArray(cat.subcategories)) {
+          for (const sub of cat.subcategories as Array<Record<string, unknown>>) {
+            const subWebp = await convertDataUri(sub.imageUrl, 128);
+            if (subWebp) sub.imageUrl = subWebp;
+          }
+        }
+      }
+
+      const urlsToOptimize: string[] = [];
+      const seenUrls = new Set<string>();
+      for (const prod of compactProducts.slice(0, 60)) {
+        const candidate = typeof prod.imageUrl === 'string' ? prod.imageUrl.trim() : '';
+        if (!candidate || seenUrls.has(candidate)) continue;
+        try {
+          const parsed = new URL(candidate);
+          if (parsed.protocol === 'https:' && OPT_HOST_ALLOWLIST.has(parsed.hostname.toLowerCase())) {
+            seenUrls.add(candidate);
+            urlsToOptimize.push(candidate);
+          }
+        } catch {
+          // skip non-HTTP URLs
+        }
+      }
+
+      if (urlsToOptimize.length > 0) {
+        const concurrency = 8;
+        let cursor = 0;
+        const worker = async () => {
+          while (cursor < urlsToOptimize.length) {
+            const url = urlsToOptimize[cursor++];
+            try {
+              const imgRes = await fetch(url, {
+                headers: {
+                  Accept: 'image/avif,image/webp,image/*,*/*;q=0.8',
+                  'User-Agent': 'ZenovaMartBuilder/1.0',
+                },
+                signal: AbortSignal.timeout(5000),
+              });
+              if (!imgRes.ok) continue;
+              const arrBuf = await imgRes.arrayBuffer();
+              if (arrBuf.byteLength === 0 || arrBuf.byteLength > 10 * 1024 * 1024) continue;
+              const hash = crypto.createHash('sha1').update(url).digest('hex').slice(0, 12);
+              const outName = `${hash}-400.webp`;
+              const webpBuf = await sharpFn(Buffer.from(arrBuf))
+                .rotate()
+                .resize({width: 400, withoutEnlargement: true})
+                .webp({quality: 74})
+                .toBuffer();
+              fs.writeFileSync(path.resolve(optDir, outName), webpBuf);
+              optImages[url] = `/assets/opt/${outName}`;
+            } catch {
+              // fallback to raw image URL cleanly
+            }
+          }
+        };
+        await Promise.all(
+          Array.from({length: Math.min(concurrency, urlsToOptimize.length)}, () => worker())
+        );
+      }
+    } catch {
+      // sharp optional fallback
+    }
+
+    const snapshotPayload = {
+      generatedAt: Date.now(),
+      storeConfig,
+      products: compactProducts,
+      categories,
+      optImages,
+    };
+    fs.writeFileSync(
+      path.resolve(distDir, 'catalog-snapshot.json'),
+      JSON.stringify(snapshotPayload),
+      'utf8'
+    );
+  } catch {
+    // never fail build if network is unavailable
+  }
+}
 
 export default defineConfig(() => {
   return {
@@ -10,11 +288,11 @@ export default defineConfig(() => {
     plugins: [
       react(),
       tailwindcss(),
-      // Copies src/assets into dist/ and prepares GitHub Pages static assets (.nojekyll & 404.html)
+      // Copies src/assets into dist/, optimizes product thumbnails, and prepares static snapshot
       {
         name: 'copy-unbundled-src-assets',
         apply: 'build',
-        closeBundle(error?: Error): void {
+        async closeBundle(error?: Error): Promise<void> {
           if (error) {
             return;
           }
@@ -61,11 +339,18 @@ export default defineConfig(() => {
             fs.writeFileSync(indexHtmlPath, finalHtml, 'utf8');
             fs.copyFileSync(indexHtmlPath, path.resolve(distDir, '404.html'));
           }
+
+          if (fs.existsSync(distDir)) {
+            await generateStaticCatalogSnapshot(rootDir, distDir);
+          }
         },
       },
     ],
     build: {
-      sourcemap: true,
+      target: ['es2022', 'chrome109', 'safari16', 'firefox115'],
+      minify: 'esbuild' as const,
+      cssMinify: true,
+      sourcemap: false,
       rollupOptions: {
         output: {
           manualChunks(id: string) {
@@ -82,7 +367,11 @@ export default defineConfig(() => {
               return 'vendor-firebase-core';
             }
             if (id.includes('node_modules/lucide-react')) return 'vendor-icons';
-            if (id.includes('node_modules/react-dom') || id.includes('node_modules/react/')) {
+            if (
+              id.includes('node_modules/react-dom') ||
+              id.includes('node_modules/react/') ||
+              id.includes('node_modules/scheduler/')
+            ) {
               return 'vendor-react';
             }
             return undefined;

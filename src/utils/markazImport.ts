@@ -1888,13 +1888,13 @@ function buildParsedCategories(
 export function parseMarkazJsonCatalog(
   rawText: string,
   storeCategories: CategoryGroup[],
-  options: MarkazPricingOptions
+  options: MarkazPricingOptions = { profitMode: 'fixed_pkr', profitValue: 300 }
 ): MarkazParseSummary {
   if (typeof rawText !== 'string' || !rawText.trim()) {
-    throw new Error('The uploaded JSON file is empty.');
+    throw new Error('The uploaded Markaz file is empty.');
   }
   if (rawText.length > MAX_MARKAZ_FILE_BYTES) {
-    throw new Error('JSON file exceeds 20 MB maximum size limit.');
+    throw new Error('Uploaded file exceeds 20 MB maximum size limit.');
   }
 
   const parsed = parseFlexibleJsonInput(rawText);
@@ -1902,7 +1902,7 @@ export function parseMarkazJsonCatalog(
 
   if (rawItems.length === 0 && rawCategories.length === 0) {
     throw new Error(
-      'Could not find products or categories in this JSON file. Expected product objects with title/name, price, and images, or a categories list.'
+      'Could not find products or categories in this file. Please upload a valid Markaz .csv or .json export.'
     );
   }
 
@@ -1910,7 +1910,7 @@ export function parseMarkazJsonCatalog(
   let skippedCount = 0;
   const items: ParsedMarkazProduct[] = [];
   const siteBrandName =
-    (options.storeBrandName || '').trim().slice(0, 60) || DEFAULT_STORE_CONFIG.brandName;
+    (options?.storeBrandName || '').trim().slice(0, 60) || DEFAULT_STORE_CONFIG.brandName;
 
   const capped = rawItems.slice(0, MAX_MARKAZ_IMPORT_ITEMS);
   if (rawItems.length > MAX_MARKAZ_IMPORT_ITEMS) {
@@ -2140,7 +2140,7 @@ export function parseMarkazJsonCatalog(
 
   if (items.length === 0 && parsedCategories.length === 0) {
     throw new Error(
-      'Could not extract products or categories from this JSON file. Please verify it contains product titles/names or category names.'
+      'Could not extract products or categories from this file. Please verify your Markaz .csv or .json export contains product titles/names or category names.'
     );
   }
 
@@ -2155,6 +2155,12 @@ export function parseMarkazJsonCatalog(
         : detectedFormat,
   };
 }
+
+export const SAMPLE_MARKAZ_CSV = [
+  'Type,SKU,Name,Stock,Sale price,Regular price,Categories,Images,Description,"Attribute 1 name","Attribute 1 value(s)"',
+  'variable,MKZ-4821,"Markaz Premium 3-Piece Lawn Embroidered Suit",35,2150,2999,"Women\'s Unstitched > Lawn Collection","/assets/categories/womens-unstitched/cover.jpg","Soft breathable printed lawn shirt with embroidered neckline, matching trouser, and chiffon dupatta.",Color,"Emerald Green, Maroon, Navy Blue"',
+  'simple,MKZ-9014,"TWS Pro Wireless Earbuds with LED Charging Display",50,1650,2499,"Electronic Accessories > Wireless Earbuds","/assets/categories/electronic-accessories/cover.jpg","Bluetooth 5.3 stereo wireless earbuds with digital battery case, deep bass sound, and fast Type-C charging.",Color,"Matte Black, Pearl White"',
+].join('\n');
 
 export const SAMPLE_MARKAZ_JSON = JSON.stringify(
   {

@@ -1,7 +1,9 @@
+import compression from 'compression';
 import crypto from 'crypto';
 import express from 'express';
 import fs from 'fs';
 import path from 'path';
+import sharp from 'sharp';
 import { fileURLToPath } from 'url';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -21,7 +23,10 @@ interface ClaimedLockRecord {
   email: string;
   passwordHash: string;
   lockEnabled: boolean;
+  rosterLocked?: boolean;
 }
+
+const MAX_TEAM_MEMBERS = 2;
 
 interface TeamCredentialRecord {
   inviteId: string;
@@ -318,8 +323,9 @@ async function fetchStoredAdminLock(idToken: string): Promise<ClaimedLockRecord 
       const email = json.fields?.email?.stringValue || '';
       const passwordHash = json.fields?.passwordHash?.stringValue || '';
       const lockEnabled = json.fields?.lockEnabled?.booleanValue ?? true;
+      const rosterLocked = json.fields?.rosterLocked?.booleanValue ?? false;
       if (passwordHash) {
-        claimedLockCache = { email, passwordHash, lockEnabled };
+        claimedLockCache = { email, passwordHash, lockEnabled, rosterLocked };
         return claimedLockCache;
       }
     }
@@ -352,6 +358,7 @@ async function persistAdminLock(
                 email: { stringValue: record.email.slice(0, 160) },
                 passwordHash: { stringValue: record.passwordHash },
                 lockEnabled: { booleanValue: record.lockEnabled },
+                rosterLocked: { booleanValue: Boolean(record.rosterLocked) },
                 updatedBy: { stringValue: user.uid },
               },
             },
@@ -1030,7 +1037,8 @@ function injectProductOpenGraph(
     .replace(/__OG_TITLE__/g, ogTitle)
     .replace(/__OG_DESCRIPTION__/g, ogDesc)
     .replace(/__OG_IMAGE__/g, ogImage)
-    .replace(/__OG_URL__/g, ogUrl);
+    .replace(/__OG_URL__/g, ogUrl)
+    .replace(/<\/head>/i, '  <meta name="zenova-api" content="1" />\n  </head>');
 
   return updated
     .replace(/<title>.*?<\/title>/is, `<title>${title}</title>`)
@@ -1051,6 +1059,255 @@ function injectProductOpenGraph(
     .replace(/<meta\s+name="twitter:description"\s+content="[^"]*"\s*\/?>/is, `<meta name="twitter:description" content="${ogDesc}" />`)
     .replace(/<meta\s+name="twitter:image"\s+content="[^"]*"\s*\/?>/is, `<meta name="twitter:image" content="${ogImage}" />`)
     .replace(/<meta\s+name="twitter:image:alt"\s+content="[^"]*"\s*\/?>/is, `<meta name="twitter:image:alt" content="${ogImageAlt}" />`);
+}
+
+interface FirestoreRestFieldValue {
+  stringValue?: string;
+  booleanValue?: boolean;
+  integerValue?: string;
+  doubleValue?: number;
+  timestampValue?: string;
+  nullValue?: null;
+  arrayValue?: { values?: FirestoreRestFieldValue[] };
+  mapValue?: { fields?: Record<string, FirestoreRestFieldValue> };
+}
+
+function decodeServerRestVal(val: FirestoreRestFieldValue | undefined): unknown {
+  if (!val) return undefined;
+  if (typeof val.stringValue === 'string') return val.stringValue;
+  if (typeof val.booleanValue === 'boolean') return val.booleanValue;
+  if (typeof val.integerValue === 'string') return Number(val.integerValue);
+  if (typeof val.doubleValue === 'number') return val.doubleValue;
+  if (typeof val.timestampValue === 'string') return val.timestampValue;
+  if ('nullValue' in val) return null;
+  if (val.arrayValue) {
+    return (val.arrayValue.values || []).map((item) => decodeServerRestVal(item));
+  }
+  if (val.mapValue) {
+    return decodeServerRestFields(val.mapValue.fields);
+  }
+  return undefined;
+}
+
+function decodeServerRestFields(
+  fields?: Record<string, FirestoreRestFieldValue>
+): Record<string, unknown> {
+  if (!fields) return {};
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(fields)) {
+    out[k] = decodeServerRestVal(v);
+  }
+  return out;
+}
+
+function normalizeServerAssetPath(raw: unknown): string {
+  const clean = typeof raw === 'string' ? raw.trim() : '';
+  if (!clean) return '';
+  if (clean.startsWith('./src/assets/')) return `/${clean.slice(2)}`;
+  if (clean.startsWith('src/assets/')) return `/${clean}`;
+  return clean;
+}
+
+interface CachedPublicCatalogPayload {
+  products: Record<string, unknown>[];
+  categories: Record<string, unknown>[];
+  storeConfig: Record<string, unknown> | null;
+}
+
+let publicCatalogCache: { data: CachedPublicCatalogPayload; expiresAt: number } | null = null;
+let publicCatalogInFlight: Promise<CachedPublicCatalogPayload | null> | null = null;
+
+async function fetchPublicCatalogPayload(): Promise<CachedPublicCatalogPayload | null> {
+  if (publicCatalogCache && Date.now() < publicCatalogCache.expiresAt) {
+    return publicCatalogCache.data;
+  }
+  if (publicCatalogInFlight) {
+    return publicCatalogInFlight;
+  }
+
+  publicCatalogInFlight = (async () => {
+    try {
+      const runQueryEndpoint = assertSafeGoogleApiUrl(
+        `https://firestore.googleapis.com/v1/projects/${firebaseConfig.projectId}/databases/${firebaseConfig.firestoreDatabaseId}/documents:runQuery`
+      );
+      const configEndpoint = assertSafeGoogleApiUrl(
+        `https://firestore.googleapis.com/v1/projects/${firebaseConfig.projectId}/databases/${firebaseConfig.firestoreDatabaseId}/documents/store_config/main`
+      );
+
+      const queryCollection = async (collectionId: string, limitNum: number) => {
+        const res = await fetch(runQueryEndpoint, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            structuredQuery: {
+              from: [{ collectionId }],
+              limit: limitNum,
+            },
+          }),
+          signal: AbortSignal.timeout(4500),
+        });
+        if (!res.ok) return null;
+        return (await res.json()) as Array<{
+          document?: { name?: string; fields?: Record<string, FirestoreRestFieldValue> };
+        }>;
+      };
+
+      const [prodRows, catRows, cfgRes] = await Promise.all([
+        queryCollection('products', 120),
+        queryCollection('categories', 80),
+        fetch(configEndpoint, { signal: AbortSignal.timeout(3500) }).catch(() => null),
+      ]);
+
+      if (!prodRows && !catRows) return publicCatalogCache?.data || null;
+
+      const products = (prodRows || [])
+        .filter((row) => Boolean(row.document?.name && row.document?.fields))
+        .map((row): Record<string, unknown> => {
+          const docId = String(row.document!.name!).split('/').pop() || '';
+          const raw = decodeServerRestFields(row.document!.fields);
+          return {
+            ...raw,
+            id: docId,
+            imageUrl: normalizeServerAssetPath(raw.imageUrl),
+            gallery: Array.isArray(raw.gallery)
+              ? raw.gallery.map((g) => normalizeServerAssetPath(g))
+              : [],
+          };
+        })
+        .filter((p) => Boolean(p.id && p.title) && p.isActive !== false);
+
+      const categories = (catRows || [])
+        .filter((row) => Boolean(row.document?.name && row.document?.fields))
+        .map((row): Record<string, unknown> => {
+          const docId = String(row.document!.name!).split('/').pop() || '';
+          const raw = decodeServerRestFields(row.document!.fields);
+          const rawSubs = Array.isArray(raw.subcategories) ? raw.subcategories : [];
+          return {
+            ...raw,
+            id: docId,
+            imageUrl: normalizeServerAssetPath(raw.imageUrl),
+            subcategories: rawSubs.map((s) => {
+              const subObj = (s && typeof s === 'object' ? s : {}) as Record<string, unknown>;
+              return {
+                name: String(subObj.name || ''),
+                accent: String(subObj.accent || '#FB7701'),
+                imageUrl: normalizeServerAssetPath(subObj.imageUrl),
+                imageLocked: Boolean(subObj.imageLocked),
+              };
+            }),
+          };
+        })
+        .filter((c) => Boolean(c.id && c.name))
+        .sort((a, b) => Number(a.sortOrder ?? 0) - Number(b.sortOrder ?? 0));
+
+      let storeConfig: Record<string, unknown> | null = null;
+      if (cfgRes && cfgRes.ok) {
+        const cfgJson = (await cfgRes.json()) as {
+          fields?: Record<string, FirestoreRestFieldValue>;
+        };
+        if (cfgJson.fields) {
+          storeConfig = decodeServerRestFields(cfgJson.fields);
+        }
+      }
+
+      const payload: CachedPublicCatalogPayload = { products, categories, storeConfig };
+      publicCatalogCache = { data: payload, expiresAt: Date.now() + 30_000 };
+      return payload;
+    } catch {
+      return publicCatalogCache?.data || null;
+    } finally {
+      publicCatalogInFlight = null;
+    }
+  })();
+
+  return publicCatalogInFlight;
+}
+
+const ALLOWED_OPT_IMAGE_HOSTS = new Set([
+  'www.markaz.app',
+  'static.markaz.app',
+  'markaz.app',
+  'firebasestorage.googleapis.com',
+]);
+
+const optImageCache = new Map<string, { buffer: Buffer; contentType: string; bytes: number }>();
+let optImageCacheTotalBytes = 0;
+const MAX_OPT_IMG_ENTRIES = 120;
+const MAX_OPT_IMG_CACHE_BYTES = 20 * 1024 * 1024;
+
+function setOptImageCache(key: string, buffer: Buffer, contentType: string): void {
+  const bytes = buffer.length;
+  if (bytes > 512 * 1024) return;
+  if (optImageCache.has(key)) {
+    const prev = optImageCache.get(key)!;
+    optImageCacheTotalBytes -= prev.bytes;
+    optImageCache.delete(key);
+  }
+  while (
+    (optImageCache.size >= MAX_OPT_IMG_ENTRIES ||
+      optImageCacheTotalBytes + bytes > MAX_OPT_IMG_CACHE_BYTES) &&
+    optImageCache.size > 0
+  ) {
+    const oldestKey = optImageCache.keys().next().value;
+    if (!oldestKey) break;
+    const evicted = optImageCache.get(oldestKey);
+    if (evicted) optImageCacheTotalBytes -= evicted.bytes;
+    optImageCache.delete(oldestKey);
+  }
+  optImageCache.set(key, { buffer, contentType, bytes });
+  optImageCacheTotalBytes += bytes;
+}
+
+let optWarmStarted = false;
+async function warmOptImageCache(payload: CachedPublicCatalogPayload | null): Promise<void> {
+  if (optWarmStarted || !payload?.products?.length) return;
+  optWarmStarted = true;
+  const candidates: Array<{ url: string; width: number }> = [];
+  const seen = new Set<string>();
+  for (const prod of payload.products.slice(0, 14)) {
+    const rawUrl = typeof prod.imageUrl === 'string' ? prod.imageUrl.trim() : '';
+    if (!rawUrl || seen.has(rawUrl)) continue;
+    try {
+      const parsed = new URL(rawUrl);
+      if (parsed.protocol === 'https:' && ALLOWED_OPT_IMAGE_HOSTS.has(parsed.hostname.toLowerCase())) {
+        seen.add(rawUrl);
+        candidates.push({ url: parsed.toString(), width: 400 });
+        if (candidates.length <= 5) {
+          candidates.push({ url: parsed.toString(), width: 360 });
+        }
+      }
+    } catch {
+      // skip non-HTTP URLs
+    }
+  }
+  let idx = 0;
+  const worker = async () => {
+    while (idx < candidates.length) {
+      const item = candidates[idx++];
+      const key = `${item.width}:${item.url}`;
+      if (optImageCache.has(key)) continue;
+      try {
+        const res = await fetch(item.url, {
+          redirect: 'manual',
+          signal: AbortSignal.timeout(5000),
+        });
+        if (!res.ok) continue;
+        const ct = res.headers.get('content-type') || '';
+        if (!ct.startsWith('image/')) continue;
+        const rawBuf = Buffer.from(await res.arrayBuffer());
+        if (rawBuf.length === 0 || rawBuf.length > 10 * 1024 * 1024) continue;
+        const webp = await sharp(rawBuf)
+          .rotate()
+          .resize({ width: item.width, withoutEnlargement: true })
+          .webp({ quality: 78, effort: 3 })
+          .toBuffer();
+        setOptImageCache(key, webp, 'image/webp');
+      } catch {
+        // non-blocking warmup
+      }
+    }
+  };
+  await Promise.all([worker(), worker(), worker(), worker()]);
 }
 
 function pickCrawlerRasterFallback(productId: string): string {
@@ -1077,6 +1334,7 @@ async function startServer() {
   const app = express();
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
+  app.use(compression({ threshold: 512 }));
 
   const explicitTrustedOrigins = new Set(
     [
@@ -1119,7 +1377,7 @@ async function startServer() {
     if (IS_PROD && !req.path.startsWith('/api/')) {
       res.setHeader(
         'Content-Security-Policy',
-        "default-src 'self'; base-uri 'self'; object-src 'none'; script-src 'self' https://apis.google.com https://accounts.google.com https://*.firebaseapp.com https://www.googletagmanager.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https: https://www.google-analytics.com https://www.googletagmanager.com; connect-src 'self' https://*.googleapis.com https://*.firebaseio.com https://*.firebaseapp.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.google-analytics.com https://*.google-analytics.com https://*.analytics.google.com https://www.googletagmanager.com https://cloudflareinsights.com wss://*.firebaseio.com; frame-src 'self' https://accounts.google.com https://*.firebaseapp.com; frame-ancestors 'self' https://aistudio.google.com https://*.aistudio.google.com https://*.google.com"
+        "default-src 'self'; base-uri 'self'; object-src 'none'; script-src 'self' https://apis.google.com https://accounts.google.com https://*.firebaseapp.com https://www.googletagmanager.com https://static.cloudflareinsights.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https: https://www.google-analytics.com https://www.googletagmanager.com; connect-src 'self' https://*.googleapis.com https://apis.google.com https://accounts.google.com https://*.firebaseio.com https://*.firebaseapp.com https://identitytoolkit.googleapis.com https://securetoken.googleapis.com https://www.google-analytics.com https://*.google-analytics.com https://*.analytics.google.com https://www.googletagmanager.com https://cloudflareinsights.com https://static.cloudflareinsights.com wss://*.firebaseio.com; frame-src 'self' https://accounts.google.com https://*.firebaseapp.com; frame-ancestors 'self' https://aistudio.google.com https://*.aistudio.google.com https://*.google.com"
       );
     }
     next();
@@ -1232,7 +1490,39 @@ async function startServer() {
       envOverride,
       canConfigureLock: user.email === BOOTSTRAPPED_ADMIN_EMAIL && !envOverride,
       unlocked,
+      rosterLocked: Boolean(stored?.rosterLocked ?? claimedLockCache?.rosterLocked),
     });
+  });
+
+  app.post('/api/admin-lock/roster-lock', async (req, res) => {
+    const user = await authenticateFirebaseBearer(req.headers.authorization);
+    if (!user || user.email !== BOOTSTRAPPED_ADMIN_EMAIL) {
+      res.status(403).json({ error: 'Only the root owner can change Admin Roster Lock.' });
+      return;
+    }
+    const vaultToken = extractVaultToken(req);
+    if (!vaultToken || !verifyVaultToken(vaultToken, user.uid, user.email)) {
+      res.status(401).json({ error: 'Unlock the Admin Panel first.' });
+      return;
+    }
+    const body = req.body as { rosterLocked?: unknown };
+    const nextLocked = Boolean(body?.rosterLocked);
+    const stored = await fetchStoredAdminLock(user.idToken);
+    if (!stored?.passwordHash) {
+      res.status(400).json({ error: 'Configure the Admin Lock password before toggling roster lock.' });
+      return;
+    }
+    await persistAdminLock(
+      user,
+      {
+        email: stored.email || user.email,
+        passwordHash: stored.passwordHash,
+        lockEnabled: stored.lockEnabled,
+        rosterLocked: nextLocked,
+      },
+      false
+    );
+    res.status(200).json({ ok: true, rosterLocked: nextLocked });
   });
 
   app.post('/api/admin-lock/logout', (_req, res) => {
@@ -1356,9 +1646,20 @@ async function startServer() {
       return;
     }
     const isAdm = await verifyIsFirestoreAdmin(user);
-    if (!isAdm && user.email !== BOOTSTRAPPED_ADMIN_EMAIL) {
+    if (user.email !== BOOTSTRAPPED_ADMIN_EMAIL) {
       const invite = await fetchTeamInviteByEmail(user.email, user.idToken);
-      if (!invite || invite.status !== 'Active') {
+      if (
+        !invite ||
+        invite.status !== 'Active' ||
+        !invite.passwordHash ||
+        invite.grantedByEmail.toLowerCase() !== BOOTSTRAPPED_ADMIN_EMAIL
+      ) {
+        res.status(403).json({
+          error: 'Access Denied: Only the 3 authorized Store Admins can sign in. New admin signups are blocked.',
+        });
+        return;
+      }
+      if (!isAdm && !invite) {
         res.status(403).json({ error: 'Active team authorization required.' });
         return;
       }
@@ -1555,7 +1856,12 @@ async function startServer() {
     const nextHash = hashLockPassword(newPassword);
     await persistAdminLock(
       user,
-      { email: user.email, passwordHash: nextHash, lockEnabled: true },
+      {
+        email: user.email,
+        passwordHash: nextHash,
+        lockEnabled: true,
+        rosterLocked: Boolean(stored?.rosterLocked),
+      },
       false
     );
     const nextVaultToken = signVaultToken(user.email, user.uid);
@@ -1607,6 +1913,22 @@ async function startServer() {
     }
 
     const existingRec = await fetchTeamInviteByEmail(email, user.idToken);
+    if (!existingRec) {
+      const lockState = await fetchStoredAdminLock(user.idToken);
+      if (lockState?.rosterLocked) {
+        res.status(403).json({
+          error: 'Admin Roster is locked. No new admins can be added while Admin Roster Lock is active.',
+        });
+        return;
+      }
+      await syncTeamInvitesIntoCache(user.idToken);
+      if (teamCredentialsCache.size >= MAX_TEAM_MEMBERS) {
+        res.status(403).json({
+          error: 'Maximum 3 Admins reached (Owner + 2 team members). Remove an existing team member before adding another.',
+        });
+        return;
+      }
+    }
     if (!existingRec && (password.length < 6 || password.length > 128)) {
       res.status(400).json({ error: 'Assign a login password of at least 6 characters.' });
       return;
@@ -1763,6 +2085,91 @@ async function startServer() {
       return;
     }
     res.status(404).send('Image not found');
+  });
+
+  // Fast server-cached public catalog (products + categories + storeConfig) for instant first render
+  app.get('/api/public-catalog', async (_req, res) => {
+    const payload = await fetchPublicCatalogPayload();
+    if (!payload) {
+      res.status(503).json({ error: 'Catalog temporarily unavailable' });
+      return;
+    }
+    res.setHeader('Cache-Control', 'public, max-age=30, stale-while-revalidate=180');
+    res.status(200).json(payload);
+  });
+
+  // High-efficiency WebP image resizer & immutable cache proxy for heavy supplier product photos
+  app.get('/api/opt-image', async (req, res) => {
+    const rawUrl = typeof req.query.url === 'string' ? req.query.url.trim() : '';
+    const rawW = Number(req.query.w || 400);
+    const width = Number.isFinite(rawW) ? Math.min(900, Math.max(120, Math.round(rawW))) : 400;
+
+    let parsed: URL;
+    try {
+      parsed = new URL(rawUrl);
+    } catch {
+      res.status(400).send('Invalid image URL');
+      return;
+    }
+
+    if (
+      parsed.protocol !== 'https:' ||
+      !ALLOWED_OPT_IMAGE_HOSTS.has(parsed.hostname.toLowerCase())
+    ) {
+      res.status(403).send('Disallowed image host');
+      return;
+    }
+
+    const cacheKey = `${width}:${parsed.toString()}`;
+    const cached = optImageCache.get(cacheKey);
+    if (cached) {
+      res.setHeader('Content-Type', cached.contentType);
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      res.status(200).send(cached.buffer);
+      return;
+    }
+
+    try {
+      const upstream = await fetch(parsed.toString(), {
+        redirect: 'manual',
+        signal: AbortSignal.timeout(7000),
+      });
+      if (!upstream.ok) {
+        res.status(upstream.status >= 400 ? upstream.status : 502).send('Upstream image error');
+        return;
+      }
+      const upstreamType = upstream.headers.get('content-type') || 'image/jpeg';
+      if (!upstreamType.startsWith('image/')) {
+        res.status(415).send('Unsupported upstream content type');
+        return;
+      }
+      const rawBuf = Buffer.from(await upstream.arrayBuffer());
+      if (rawBuf.length > 10 * 1024 * 1024) {
+        res.status(413).send('Upstream image too large');
+        return;
+      }
+
+      try {
+        const optimized = await sharp(rawBuf)
+          .rotate()
+          .resize({ width, withoutEnlargement: true })
+          .webp({ quality: 78, effort: 3 })
+          .toBuffer();
+        setOptImageCache(cacheKey, optimized, 'image/webp');
+        res.setHeader('Content-Type', 'image/webp');
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+        res.status(200).send(optimized);
+      } catch {
+        res.setHeader('Content-Type', upstreamType);
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.setHeader('Cache-Control', 'public, max-age=86400');
+        res.status(200).send(rawBuf);
+      }
+    } catch {
+      res.status(504).send('Image optimization timeout');
+    }
   });
 
   // Never let unmatched /api/* routes fall through to SPA HTML
@@ -1924,6 +2331,38 @@ export class ErrorOverlay {
 `);
     });
 
+    // Serve static images with long immutable caching in dev mode too
+    app.use(
+      '/assets',
+      express.static(path.resolve(__dirname, 'public', 'assets'), {
+        maxAge: '365d',
+        immutable: true,
+      })
+    );
+    app.use(
+      '/src/assets/images',
+      express.static(path.resolve(__dirname, 'src', 'assets', 'images'), {
+        maxAge: '365d',
+        immutable: true,
+      })
+    );
+    app.use(
+      express.static(path.resolve(__dirname, 'public'), {
+        index: false,
+        maxAge: '365d',
+        immutable: true,
+        setHeaders(res, filePath) {
+          if (filePath.endsWith('boot.js')) {
+            res.setHeader('Cache-Control', 'public, max-age=3600');
+          } else if (filePath.endsWith('.webmanifest')) {
+            res.setHeader('Cache-Control', 'public, max-age=86400');
+          } else if (filePath.endsWith('.xml') || filePath.endsWith('.txt')) {
+            res.setHeader('Cache-Control', 'public, max-age=3600');
+          }
+        },
+      })
+    );
+
     app.use(vite.middlewares);
 
     app.use('*', async (req, res, next) => {
@@ -1953,11 +2392,29 @@ export class ErrorOverlay {
     });
   } else {
     const distDir = path.resolve(__dirname, 'dist');
-    app.use(express.static(distDir, { index: false, maxAge: '365d', immutable: true }));
+    const distHtmlPath = path.resolve(distDir, 'index.html');
+    const distHtmlTemplate = fs.existsSync(distHtmlPath) ? fs.readFileSync(distHtmlPath, 'utf8') : '';
+    app.use(
+      express.static(distDir, {
+        index: false,
+        maxAge: '365d',
+        immutable: true,
+        setHeaders(res, filePath) {
+          if (filePath.endsWith('boot.js')) {
+            res.setHeader('Cache-Control', 'public, max-age=300, must-revalidate');
+          } else if (filePath.endsWith('catalog-snapshot.json')) {
+            res.setHeader('Cache-Control', 'public, max-age=60, must-revalidate');
+          } else if (filePath.endsWith('.webmanifest')) {
+            res.setHeader('Cache-Control', 'public, max-age=86400');
+          } else if (filePath.endsWith('.xml') || filePath.endsWith('.txt')) {
+            res.setHeader('Cache-Control', 'public, max-age=3600');
+          }
+        },
+      })
+    );
 
     app.use('*', async (req, res) => {
-      const distHtmlPath = path.resolve(distDir, 'index.html');
-      const template = fs.readFileSync(distHtmlPath, 'utf8');
+      const template = distHtmlTemplate || fs.readFileSync(distHtmlPath, 'utf8');
       const proto = (req.headers['x-forwarded-proto'] as string) || req.protocol || 'https';
       const host = req.headers.host || `localhost:${PORT}`;
       const origin = `${proto}://${host}`;
@@ -1976,6 +2433,7 @@ export class ErrorOverlay {
 
   app.listen(PORT, '0.0.0.0', () => {
     console.log(`Zenova Mart server listening on http://0.0.0.0:${PORT}`);
+    void fetchPublicCatalogPayload().then((payload) => warmOptImageCache(payload));
   });
 }
 

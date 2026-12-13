@@ -16,7 +16,6 @@ import {
   MarkazPricingOptions,
   ParsedMarkazCategory,
   ParsedMarkazProduct,
-  SAMPLE_MARKAZ_JSON,
 } from '../utils/markazImport';
 import { formatPkr } from '../utils/whatsapp';
 
@@ -151,9 +150,8 @@ export const AdminMarkazImportTab: React.FC<AdminMarkazImportTabProps> = ({
 
   const selectedProductsCount = markazParsedItems.filter((i) => i.selected).length;
   const selectedCategoriesCount = markazParsedCategories.filter((c) => c.selected).length;
-  const samplePreviewPlaceholder = SAMPLE_MARKAZ_JSON.includes('"products"')
-    ? 'Paste Markaz App JSON here, e.g. [{"title":"Lawn Suit","price":2150,"images":["https://..."]}]'
-    : 'Paste Markaz JSON here...';
+  const samplePreviewPlaceholder =
+    'Paste Markaz App CSV rows here, e.g. Type,SKU,Name,Sale price,Categories,Images...';
 
   return (
     <div className="space-y-5">
@@ -162,18 +160,18 @@ export const AdminMarkazImportTab: React.FC<AdminMarkazImportTabProps> = ({
         <div className="space-y-1">
           <h2 className="text-base font-bold text-neutral-900 flex items-center gap-2">
             <Sparkles className="w-4 h-4 text-[#FB7701]" />
-            Markaz App Product &amp; Category Importer
+            Markaz App CSV Product &amp; Category Importer
           </h2>
           <p className="text-xs text-neutral-600 max-w-2xl">
-            Pick products from the Markaz App and upload your exported{' '}
+            Export your products from the Markaz App and upload your{' '}
             <code className="font-mono text-[11px] bg-neutral-100 px-1.5 py-0.5 rounded border border-neutral-200">
               .csv
             </code>{' '}
-            or{' '}
+            spreadsheet here (also accepts{' '}
             <code className="font-mono text-[11px] bg-neutral-100 px-1.5 py-0.5 rounded border border-neutral-200">
               .json
-            </code>{' '}
-            file here. Set your reseller profit margin, review categories &amp; products, and publish
+            </code>
+            ). Set your reseller profit margin, review categories &amp; products, and publish
             directly to Zenova Mart.
           </p>
         </div>
@@ -204,11 +202,11 @@ export const AdminMarkazImportTab: React.FC<AdminMarkazImportTabProps> = ({
         </div>
       )}
 
-      {/* Step 1: Upload File or Paste JSON */}
+      {/* Step 1: Upload CSV File or Paste Content */}
       <div className="bg-white border border-neutral-200 rounded-xl p-5 space-y-4">
         <div className="flex items-center justify-between gap-2">
           <h3 className="text-sm font-bold text-neutral-900">
-            1. Upload Markaz Export File (.csv / .json) or Paste Content
+            1. Upload Markaz CSV File (.csv) or Paste Content
           </h3>
           {markazRawJson && (
             <button
@@ -248,16 +246,16 @@ export const AdminMarkazImportTab: React.FC<AdminMarkazImportTabProps> = ({
               <p className="text-sm font-bold text-neutral-900">
                 {markazFileName
                   ? `Loaded: ${markazFileName}`
-                  : 'Drag & Drop or Click to Select Markaz File (.csv or .json)'}
+                  : 'Drag & Drop or Click to Select Markaz CSV (.csv)'}
               </p>
               <p className="text-xs text-neutral-600 mt-1">
-                Supports Markaz WooCommerce CSV exports (<code className="font-mono">.csv</code>) as
-                well as JSON arrays &amp; objects up to 20 MB
+                Directly imports Markaz App WooCommerce <code className="font-mono">.csv</code>{' '}
+                exports (and <code className="font-mono">.json</code>) up to 20 MB
               </p>
               <input
                 type="file"
-                accept=".csv,.json,.txt,.ndjson,.jsonl,text/csv,application/csv,application/vnd.ms-excel,application/json,text/plain"
-                aria-label="Select Markaz App CSV or JSON export file"
+                accept=".csv,.txt,.json,.ndjson,.jsonl,text/csv,application/csv,application/vnd.ms-excel,application/json,text/plain"
+                aria-label="Select Markaz App CSV export file"
                 onChange={onSelectFile}
                 className="hidden"
               />
@@ -269,7 +267,7 @@ export const AdminMarkazImportTab: React.FC<AdminMarkazImportTabProps> = ({
                 onClick={onLoadSample}
                 className="px-3.5 py-2 rounded-lg border border-neutral-300 hover:border-[#FB7701] text-xs font-semibold text-neutral-800 cursor-pointer"
               >
-                Load Sample Markaz JSON
+                Load Sample Markaz CSV
               </button>
               <button
                 type="button"
@@ -277,14 +275,14 @@ export const AdminMarkazImportTab: React.FC<AdminMarkazImportTabProps> = ({
                 className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-neutral-300 hover:border-neutral-500 text-xs font-semibold text-neutral-700 cursor-pointer"
               >
                 <Download className="w-3.5 h-3.5" />
-                Download Sample (.json)
+                Download Sample (.csv)
               </button>
             </div>
           </div>
 
           <div className="space-y-1.5">
             <label className="block text-xs font-bold text-neutral-800">
-              Or Paste Markaz CSV / JSON Content Directly
+              Or Paste Markaz CSV Content Directly
             </label>
             <textarea
               rows={6}
