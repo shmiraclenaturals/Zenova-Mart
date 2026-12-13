@@ -2293,6 +2293,18 @@ async function startServer() {
     }).send(xml);
   });
 
+  app.get('/.well-known/ard.json', (_req, res) => {
+    const distArd = path.resolve(__dirname, 'dist', '.well-known', 'ard.json');
+    const pubArd = path.resolve(__dirname, 'public', '.well-known', 'ard.json');
+    const target = fs.existsSync(distArd) ? distArd : pubArd;
+    const body = fs.existsSync(target) ? fs.readFileSync(target, 'utf8') : '{"entries":[]}';
+    res.status(200).set({
+      'Content-Type': 'application/json; charset=utf-8',
+      'Access-Control-Allow-Origin': '*',
+      'Cache-Control': 'public, max-age=86400',
+    }).send(body);
+  });
+
   if (!IS_PROD) {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
@@ -2375,9 +2387,9 @@ export class ErrorOverlay {
         immutable: true,
         setHeaders(res, filePath) {
           if (filePath.endsWith('boot.js')) {
-            res.setHeader('Cache-Control', 'public, max-age=3600');
+            res.setHeader('Cache-Control', 'public, max-age=31536000');
           } else if (filePath.endsWith('.webmanifest')) {
-            res.setHeader('Cache-Control', 'public, max-age=86400');
+            res.setHeader('Cache-Control', 'public, max-age=2592000');
           } else if (filePath.endsWith('.xml') || filePath.endsWith('.txt')) {
             res.setHeader('Cache-Control', 'public, max-age=3600');
           }
@@ -2422,12 +2434,12 @@ export class ErrorOverlay {
         maxAge: '365d',
         immutable: true,
         setHeaders(res, filePath) {
-          if (filePath.endsWith('boot.js')) {
-            res.setHeader('Cache-Control', 'public, max-age=300, must-revalidate');
+          if (/[/\\]boot\.js$/.test(filePath)) {
+            res.setHeader('Cache-Control', 'public, max-age=31536000');
           } else if (filePath.endsWith('catalog-snapshot.json')) {
             res.setHeader('Cache-Control', 'public, max-age=60, must-revalidate');
           } else if (filePath.endsWith('.webmanifest')) {
-            res.setHeader('Cache-Control', 'public, max-age=86400');
+            res.setHeader('Cache-Control', 'public, max-age=2592000');
           } else if (filePath.endsWith('.xml') || filePath.endsWith('.txt')) {
             res.setHeader('Cache-Control', 'public, max-age=3600');
           }

@@ -116,19 +116,32 @@ async function generateStaticCatalogSnapshot(rootDir: string, distDir: string): 
 
     if (!prodRows && !catRows) return;
 
+    const galleryExtraUrls: string[] = [];
     const compactProducts = (prodRows || [])
       .filter((row) => Boolean(row.document?.name && row.document?.fields))
       .map((row): Record<string, unknown> => {
         const docId = String(row.document!.name!).split('/').pop() || '';
         const raw = decodeBuildRestFields(row.document!.fields);
         const imageUrl = normalizeBuildAssetPath(raw.imageUrl);
+        const galleryList: string[] = [];
+        if (Array.isArray(raw.gallery)) {
+          for (const gUrl of raw.gallery.slice(0, 8)) {
+            const cleanG = normalizeBuildAssetPath(gUrl);
+            if (!cleanG) continue;
+            if (!galleryList.includes(cleanG)) galleryList.push(cleanG);
+            if (cleanG !== imageUrl) galleryExtraUrls.push(cleanG);
+          }
+        }
+        if (imageUrl && !galleryList.includes(imageUrl)) {
+          galleryList.unshift(imageUrl);
+        }
         return {
           id: docId,
           title: typeof raw.title === 'string' ? raw.title.slice(0, 140) : '',
           brand: typeof raw.brand === 'string' ? raw.brand : 'Zenova Mart',
           category: typeof raw.category === 'string' ? raw.category : '',
           subcategory: typeof raw.subcategory === 'string' ? raw.subcategory : '',
-          description: typeof raw.description === 'string' ? raw.description.slice(0, 220) : '',
+          description: typeof raw.description === 'string' ? raw.description.slice(0, 1200) : '',
           pricePkr: Number(raw.pricePkr) || 0,
           originalPricePkr: Number(raw.originalPricePkr) || 0,
           discountPercent: Number(raw.discountPercent) || 0,
@@ -140,8 +153,12 @@ async function generateStaticCatalogSnapshot(rootDir: string, distDir: string): 
           rating: resolveBuildHealthyRating(raw.rating),
           reviewCount: resolveBuildHealthyReviewCount(docId || String(raw.title || ''), raw.reviewCount),
           imageUrl,
-          gallery: imageUrl ? [imageUrl] : [],
-          colors: Array.isArray(raw.colors) ? raw.colors.slice(0, 6) : [],
+          gallery: galleryList,
+          colors: Array.isArray(raw.colors) ? raw.colors.slice(0, 8) : [],
+          ...(raw.colorImageIndexes && typeof raw.colorImageIndexes === 'object'
+            ? {colorImageIndexes: raw.colorImageIndexes}
+            : {}),
+          specs: raw.specs && typeof raw.specs === 'object' ? raw.specs : {},
           ...(raw.badgeText ? {badgeText: raw.badgeText} : {}),
           isActive: raw.isActive !== false,
           imageLocked: Boolean(raw.imageLocked),
@@ -249,6 +266,9 @@ async function generateStaticCatalogSnapshot(rootDir: string, distDir: string): 
       for (const prod of compactProducts.slice(0, 60)) {
         queueExternalUrl(prod.imageUrl);
       }
+      for (const extraUrl of galleryExtraUrls.slice(0, 240)) {
+        queueExternalUrl(extraUrl);
+      }
       for (const cat of categories) {
         queueExternalUrl(cat.imageUrl);
         if (Array.isArray(cat.subcategories)) {
@@ -280,15 +300,25 @@ async function generateStaticCatalogSnapshot(rootDir: string, distDir: string): 
               if (!imgRes.ok) continue;
               const arrBuf = await imgRes.arrayBuffer();
               if (arrBuf.byteLength === 0 || arrBuf.byteLength > 10 * 1024 * 1024) continue;
+              const srcBuf = Buffer.from(arrBuf);
               const hash = crypto.createHash('sha1').update(url).digest('hex').slice(0, 12);
-              const outName = `${hash}-400.webp`;
-              const webpBuf = await sharpFn(Buffer.from(arrBuf))
-                .rotate()
-                .resize({width: 400, withoutEnlargement: true})
-                .webp({quality: 74})
-                .toBuffer();
-              fs.writeFileSync(path.resolve(optDir, outName), webpBuf);
-              optImages[url] = `/assets/opt/${outName}`;
+              const out400 = `${hash}-400.webp`;
+              const out600 = `${hash}-600.webp`;
+              const [webp400, webp600] = await Promise.all([
+                sharpFn(srcBuf)
+                  .rotate()
+                  .resize({width: 400, withoutEnlargement: true})
+                  .webp({quality: 74})
+                  .toBuffer(),
+                sharpFn(srcBuf)
+                  .rotate()
+                  .resize({width: 600, withoutEnlargement: true})
+                  .webp({quality: 76})
+                  .toBuffer(),
+              ]);
+              fs.writeFileSync(path.resolve(optDir, out400), webp400);
+              fs.writeFileSync(path.resolve(optDir, out600), webp600);
+              optImages[url] = `/assets/opt/${out400}`;
             } catch {
               // fallback to raw image URL cleanly
             }
@@ -395,9 +425,33 @@ export default defineConfig(() => {
               }
             }
 
+            let bootScriptHref = './boot.js';
+            const bootSrcPath = path.resolve(distDir, 'boot.js');
+            if (fs.existsSync(bootSrcPath)) {
+              const distAssetsRoot = path.resolve(distDir, 'assets');
+              fs.mkdirSync(distAssetsRoot, {recursive: true});
+              const assetFiles = fs.existsSync(distAssetsRoot) ? fs.readdirSync(distAssetsRoot) : [];
+              const productChunkFile = assetFiles.find(
+                (f) => f.startsWith('ProductDetailPage-') && f.endsWith('.js')
+              );
+              const bootRawText = fs.readFileSync(bootSrcPath, 'utf8');
+              const bootAugmentedText = productChunkFile
+                ? `window.__zenovaProductChunk="./assets/${productChunkFile}";\n${bootRawText}`
+                : bootRawText;
+              const bootBuf = Buffer.from(bootAugmentedText, 'utf8');
+              const bootHash = crypto.createHash('sha1').update(bootBuf).digest('hex').slice(0, 8);
+              const hashedBootFile = `boot.${bootHash}.js`;
+              fs.writeFileSync(path.resolve(distAssetsRoot, hashedBootFile), bootBuf);
+              fs.rmSync(bootSrcPath, {force: true});
+              bootScriptHref = `./assets/${hashedBootFile}`;
+              finalHtml = finalHtml
+                .replace(/href="\.?\/boot\.js"/g, `href="${bootScriptHref}"`)
+                .replace(/src="\.?\/boot\.js"/g, `src="${bootScriptHref}"`);
+            }
+
             finalHtml = finalHtml.replace(
-              '<link rel="preload" as="script" href="./boot.js" />',
-              '<link rel="preload" as="script" href="./boot.js" />\n    <link rel="preload" as="fetch" href="./catalog-snapshot.json" crossorigin="anonymous" />'
+              `<link rel="preload" as="script" href="${bootScriptHref}" />`,
+              `<link rel="preload" as="script" href="${bootScriptHref}" />\n    <link rel="preload" as="fetch" href="./catalog-snapshot.json" crossorigin="anonymous" />`
             );
 
             fs.writeFileSync(indexHtmlPath, finalHtml, 'utf8');
@@ -411,7 +465,7 @@ export default defineConfig(() => {
       },
     ],
     build: {
-      target: ['es2022', 'chrome109', 'safari16', 'firefox115'],
+      target: ['es2022', 'chrome115', 'safari16.4', 'firefox115'],
       minify: 'esbuild' as const,
       cssMinify: true,
       sourcemap: false,

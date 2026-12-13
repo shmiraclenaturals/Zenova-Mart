@@ -267,13 +267,13 @@ export const Header: React.FC<HeaderProps> = ({
           type="button"
           onClick={handleLogoGoHome}
           title="Return to Zenova Mart Homepage"
-          aria-label={!logoSrc && !configResolved ? `${storeConfig.brandName} Home` : undefined}
+          aria-label={`${storeConfig.brandName || 'Zenova Mart'} Home`}
           className="flex items-center justify-center w-9 sm:w-10 h-9 sm:h-10 shrink-0 cursor-pointer group min-h-[44px]"
         >
           {logoSrc ? (
             <img
               src={logoSrc}
-              alt={`${storeConfig.brandName} Home`}
+              alt=""
               width={40}
               height={40}
               loading="eager"
@@ -290,7 +290,7 @@ export const Header: React.FC<HeaderProps> = ({
           ) : (
             <img
               src="/favicon-192x192.png"
-              alt={`${storeConfig.brandName} Home`}
+              alt=""
               width={40}
               height={40}
               loading="eager"
@@ -703,7 +703,11 @@ export const Header: React.FC<HeaderProps> = ({
             aria-label="Open shopping cart"
             className="relative inline-flex items-center justify-center gap-1 min-w-[44px] min-h-[44px] px-2 sm:px-2.5 sm:py-2 rounded-full hover:bg-neutral-100 text-neutral-900 transition-colors cursor-pointer"
           >
-            <ShoppingCart className="w-5 h-5" />
+            <ShoppingCart
+              className={`w-5 h-5 transition-transform duration-300 ${
+                cartBounceTick > 0 ? 'scale-105' : ''
+              }`}
+            />
             {cartCount > 0 && (
               <span
                 key={cartBounceTick}
@@ -731,6 +735,9 @@ export const Header: React.FC<HeaderProps> = ({
       {/* Full Interactive Mobile Categories & Menu Drawer */}
       {mobileMenuOpen && (
         <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Categories and Menu"
           className="fixed inset-0 z-50 xl:hidden bg-black/50 backdrop-blur-[2px] flex justify-end"
           onClick={() => setMobileMenuOpen(false)}
         >

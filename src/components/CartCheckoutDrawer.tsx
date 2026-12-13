@@ -26,6 +26,7 @@ import {
   formatPkr,
   formatWhatsAppDisplay,
   isFreeShippingActive,
+  optimizeProductImageUrl,
   toIntlWhatsApp,
 } from '../utils/whatsapp';
 import { resolveColorGalleryIndex } from '../utils/colorMapping';
@@ -41,6 +42,7 @@ import { WhatsAppIcon } from './WhatsAppIcon';
 interface CartCheckoutDrawerProps {
   isOpen: boolean;
   items: CartItem[];
+  cartBounceTick?: number;
   storeConfig?: StoreConfig;
   onClose: () => void;
   onUpdateQty: (productId: string, color: string, delta: number) => void;
@@ -51,6 +53,7 @@ interface CartCheckoutDrawerProps {
 export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
   isOpen,
   items,
+  cartBounceTick = 0,
   storeConfig = DEFAULT_STORE_CONFIG,
   onClose,
   onUpdateQty,
@@ -85,6 +88,43 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
     notes?: string;
     whatsappUrl?: string;
   } | null>(null);
+  const prevItemQtyRef = React.useRef<Record<string, number>>({});
+  const [highlightedItems, setHighlightedItems] = useState<Record<string, boolean>>({});
+
+  React.useEffect(() => {
+    const nextQtyMap: Record<string, number> = {};
+    const changedKeys: string[] = [];
+    for (const item of items) {
+      const k = `${item.product.id}::${item.selectedColor}`;
+      nextQtyMap[k] = item.quantity;
+      const prevQ = prevItemQtyRef.current[k] ?? 0;
+      if (item.quantity > prevQ) {
+        changedKeys.push(k);
+      }
+    }
+    prevItemQtyRef.current = nextQtyMap;
+    if (changedKeys.length > 0 && cartBounceTick > 0) {
+      setHighlightedItems((prev) => {
+        const next = { ...prev };
+        for (const k of changedKeys) {
+          next[k] = true;
+        }
+        return next;
+      });
+      const timer = window.setTimeout(() => {
+        setHighlightedItems((prev) => {
+          const next = { ...prev };
+          for (const k of changedKeys) {
+            delete next[k];
+          }
+          return next;
+        });
+      }, 620);
+      return () => window.clearTimeout(timer);
+    }
+  }, [items, cartBounceTick]);
+
+  const totalUnits = items.reduce((sum, item) => sum + item.quantity, 0);
 
   if (!isOpen) return null;
 
@@ -95,6 +135,11 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
   const deliveryFee = calculateDeliveryFee(subtotal, storeConfig);
   const freeShipActive = isFreeShippingActive(storeConfig, deliveryFee);
   const grandTotal = subtotal + deliveryFee;
+
+  const handleCloseDrawer = () => {
+    setConfirmedOrder(null);
+    onClose();
+  };
 
   const buildOrderItemsWithImages = async () => {
     return Promise.all(
@@ -244,29 +289,39 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
 
   return (
     <div
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="cart-drawer-heading"
       className="fixed inset-0 z-50 bg-black/50 backdrop-blur-[2px] flex justify-end"
-      onClick={onClose}
+      onClick={handleCloseDrawer}
     >
       <div
-        className="w-full max-w-lg bg-white h-full flex flex-col shadow-2xl"
+        className="w-full max-w-lg bg-white h-full flex flex-col shadow-2xl animate-cart-drawer-in"
         onClick={(e) => e.stopPropagation()}
       >
         {/* Header */}
         <div className="px-5 py-4 border-b border-neutral-200 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <ShoppingBag className="w-5 h-5 text-[#FB7701]" />
-            <h2 className="text-base font-bold text-neutral-900">
-              {confirmedOrder ? 'Order Confirmed' : `Cart & Cash on Delivery (${items.length})`}
+          <div className="flex items-center gap-2.5">
+            <span className="relative inline-flex items-center justify-center">
+              <ShoppingBag className="w-5 h-5 text-[#C94500]" />
+            </span>
+            <h2 id="cart-drawer-heading" className="text-base font-bold text-neutral-900">
+              {confirmedOrder ? 'Order Confirmed' : 'Cart & Cash on Delivery'}
             </h2>
+            {!confirmedOrder && totalUnits > 0 && (
+              <span
+                key={`drawer-badge-${cartBounceTick}-${totalUnits}`}
+                className="min-w-[24px] h-6 px-2 rounded-full bg-[#C94500] text-white text-xs font-bold font-mono-num inline-flex items-center justify-center animate-cart-bounce"
+              >
+                {totalUnits}
+              </span>
+            )}
           </div>
           <button
             type="button"
-            onClick={() => {
-              setConfirmedOrder(null);
-              onClose();
-            }}
+            onClick={handleCloseDrawer}
             aria-label="Close cart"
-            className="w-8 h-8 rounded-full hover:bg-neutral-100 flex items-center justify-center text-neutral-600 cursor-pointer"
+            className="w-9 h-9 rounded-full hover:bg-neutral-100 flex items-center justify-center text-neutral-600 cursor-pointer"
           >
             <X className="w-5 h-5" />
           </button>
@@ -322,7 +377,7 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
                       <div className="flex items-center gap-2 min-w-0">
                         {imgSrc && (
                           <img
-                            src={imgSrc}
+                            src={optimizeProductImageUrl(imgSrc, 180)}
                             alt={it.product.title}
                             width={36}
                             height={36}
@@ -501,13 +556,17 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
                 {items.map((item) => {
                   const colorIdx = resolveColorGalleryIndex(item.product, item.selectedColor);
                   const thumbUrl = item.product.gallery?.[colorIdx] || item.product.imageUrl;
+                  const itemKey = `${item.product.id}::${item.selectedColor}`;
+                  const isHighlighted = Boolean(highlightedItems[itemKey]);
                   return (
                   <div
                     key={`${item.product.id}-${item.selectedColor}`}
-                    className="flex gap-3 p-3 rounded-xl border border-neutral-200 bg-white"
+                    className={`flex gap-3 p-3 rounded-xl border border-neutral-200 bg-white ${
+                      isHighlighted ? 'animate-cart-item-pop' : ''
+                    }`}
                   >
                     <img
-                      src={thumbUrl}
+                      src={optimizeProductImageUrl(thumbUrl, 180)}
                       alt={item.product.title}
                       width={80}
                       height={80}

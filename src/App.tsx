@@ -56,8 +56,13 @@ const CoursePage = lazy(() =>
 const LegalPages = lazy(() =>
   import('./components/LegalPages').then((m) => ({ default: m.LegalPages }))
 );
+const preloadProductDetailPage = () => import('./components/ProductDetailPage');
+if (typeof window !== 'undefined' && /[?&](product|pid)=/.test(window.location.search)) {
+  void preloadProductDetailPage();
+}
+
 const ProductDetailPage = lazy(() =>
-  import('./components/ProductDetailPage').then((m) => ({ default: m.ProductDetailPage }))
+  preloadProductDetailPage().then((m) => ({ default: m.ProductDetailPage }))
 );
 const ShareModal = lazy(() =>
   import('./components/ShareModal').then((m) => ({ default: m.ShareModal }))
@@ -142,6 +147,7 @@ import {
 import {
   fetchCatalogSnapshotFast,
   fetchPublicCatalogFast,
+  fetchSingleProductFast,
   fetchStoreConfigFast,
   hasCachedStoreConfig,
   readCachedCatalogFast,
@@ -289,7 +295,34 @@ function ZenovaMartApp() {
   const [catDirectoryExpanded, setCatDirectoryExpanded] = useState(false);
   const [visibleLimit, setVisibleLimit] = useState(10);
 
-  const [selectedProduct, setSelectedProduct] = useState<Product | null>(null);
+  const [hasProductDeepLink, setHasProductDeepLink] = useState<boolean>(() => {
+    try {
+      const sp = new URLSearchParams(window.location.search);
+      return Boolean(sp.get('product') || sp.get('pid'));
+    } catch {
+      return false;
+    }
+  });
+  const [selectedProduct, setSelectedProduct] = useState<Product | null>(() => {
+    try {
+      const sp = new URLSearchParams(window.location.search);
+      const sharedId = sp.get('product');
+      const sharedPid = sp.get('pid')?.trim().toLowerCase();
+      if (!sharedId && !sharedPid) return null;
+      const cached = initialCatalogCache?.products || [];
+      return (
+        (sharedId ? cached.find((p) => p.id === sharedId) : undefined) ||
+        (sharedPid
+          ? cached.find((p) => (p.sku || '').trim().toLowerCase() === sharedPid)
+          : undefined) ||
+        null
+      );
+    } catch {
+      return null;
+    }
+  });
+  const hydratedFullProductsRef = useRef<Record<string, Product>>({});
+  const [hydratedFullProduct, setHydratedFullProduct] = useState<Product | null>(null);
   const [shareProduct, setShareProduct] = useState<Product | null>(null);
   const [cartOpen, setCartOpen] = useState(false);
   const [supportOpen, setSupportOpen] = useState(false);
@@ -391,7 +424,8 @@ function ZenovaMartApp() {
           if (!liveCategoriesArrived && snap.categories.length > 0) {
             setLiveCategories(snap.categories);
           }
-          refreshTimer = window.setTimeout(runFastRestRefresh, 1200);
+          const isProductDeepLink = /[?&](product|pid)=/.test(window.location.search);
+          refreshTimer = window.setTimeout(runFastRestRefresh, isProductDeepLink ? 7500 : 1200);
         } else {
           runFastRestRefresh();
         }
@@ -488,15 +522,6 @@ function ZenovaMartApp() {
 
     loadLiveBackendRef.current = loadLiveBackend;
 
-    const hasDeepLink = (() => {
-      try {
-        const sp = new URLSearchParams(window.location.search);
-        return Boolean(sp.get('product') || sp.get('pid'));
-      } catch {
-        return false;
-      }
-    })();
-
     const hasSessionHint = (() => {
       try {
         return localStorage.getItem('zenova_has_session') === '1';
@@ -519,7 +544,7 @@ function ZenovaMartApp() {
       }
     };
 
-    if (hasDeepLink || hasSessionHint || initialRoute.viewMode === 'admin') {
+    if (hasSessionHint || initialRoute.viewMode === 'admin') {
       loadLiveBackend();
     } else {
       window.addEventListener('pointerdown', triggerImmediateBackend, { once: true, passive: true });
@@ -559,12 +584,11 @@ function ZenovaMartApp() {
       viewMode === 'admin' ||
       cartOpen ||
       accountOpen ||
-      supportOpen ||
-      selectedProduct !== null
+      supportOpen
     ) {
       loadLiveBackendRef.current?.();
     }
-  }, [viewMode, cartOpen, accountOpen, supportOpen, selectedProduct]);
+  }, [viewMode, cartOpen, accountOpen, supportOpen]);
 
   useEffect(() => {
     setVisibleLimit(Math.min(storeConfig.defaultPageSize || 10, 10));
@@ -750,30 +774,99 @@ function ZenovaMartApp() {
     };
   }, [productsLoaded, resolvedSiteBrand, user]);
 
+  useEffect(() => {
+    if (!productsLoaded) return;
+    const timer = window.setTimeout(() => {
+      void preloadProductDetailPage();
+    }, 450);
+    return () => window.clearTimeout(timer);
+  }, [productsLoaded]);
+
   const activeSelectedProduct = useMemo(() => {
     if (!selectedProduct) return null;
-    return allProducts.find((p) => p.id === selectedProduct.id) || selectedProduct;
-  }, [allProducts, selectedProduct]);
+    if (hydratedFullProduct && hydratedFullProduct.id === selectedProduct.id) {
+      return hydratedFullProduct;
+    }
+    return (
+      hydratedFullProductsRef.current[selectedProduct.id] ||
+      allProducts.find((p) => p.id === selectedProduct.id) ||
+      selectedProduct
+    );
+  }, [allProducts, hydratedFullProduct, selectedProduct]);
 
   useEffect(() => {
-    if (!productsLoaded && liveProducts.length === 0) return;
+    if (!activeSelectedProduct) {
+      setHydratedFullProduct(null);
+      return;
+    }
+    const targetId = activeSelectedProduct.id;
+    const cachedFull = hydratedFullProductsRef.current[targetId];
+    if (cachedFull) {
+      setHydratedFullProduct(cachedFull);
+      return;
+    }
+    const alreadyHydratedFromSnapshot =
+      activeSelectedProduct.specs !== undefined &&
+      Array.isArray(activeSelectedProduct.gallery) &&
+      activeSelectedProduct.gallery.length > 0;
+    let cancelled = false;
+    const delayMs = alreadyHydratedFromSnapshot ? 7500 : 0;
+    const timer = window.setTimeout(() => {
+      if (cancelled) return;
+      void fetchSingleProductFast(targetId).then((fullProd) => {
+        if (cancelled || !fullProd) return;
+        hydratedFullProductsRef.current[targetId] = fullProd;
+        setHydratedFullProduct(fullProd);
+      });
+    }, delayMs);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [activeSelectedProduct?.id]);
+
+  useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const sharedId = params.get('product');
     const sharedPid = params.get('pid')?.trim().toLowerCase();
-    if (sharedId || sharedPid) {
-      const found =
-        (sharedId ? allProducts.find((p) => p.id === sharedId) : undefined) ||
-        (sharedPid
-          ? allProducts.find(
-              (p) =>
-                (p.sku || '').trim().toLowerCase() === sharedPid ||
-                getDisplayProductId(p).toLowerCase() === sharedPid
-            )
-          : undefined);
-      if (found) {
-        setSelectedProduct(found);
-      }
+    if (!sharedId && !sharedPid) {
+      setHasProductDeepLink(false);
+      return;
     }
+    setHasProductDeepLink(true);
+    if (!productsLoaded && liveProducts.length === 0) return;
+
+    const found =
+      (sharedId ? allProducts.find((p) => p.id === sharedId) : undefined) ||
+      (sharedPid
+        ? allProducts.find(
+            (p) =>
+              (p.sku || '').trim().toLowerCase() === sharedPid ||
+              getDisplayProductId(p).toLowerCase() === sharedPid
+          )
+        : undefined);
+    if (found) {
+      setSelectedProduct(found);
+      return;
+    }
+
+    if (sharedId) {
+      let cancelled = false;
+      void fetchSingleProductFast(sharedId).then((directProd) => {
+        if (cancelled) return;
+        if (directProd) {
+          hydratedFullProductsRef.current[directProd.id] = directProd;
+          setSelectedProduct(directProd);
+        } else {
+          setHasProductDeepLink(false);
+          loadLiveBackendRef.current?.();
+        }
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
+    setHasProductDeepLink(false);
   }, [allProducts, productsLoaded, liveProducts.length]);
 
   useEffect(() => {
@@ -1226,14 +1319,16 @@ function ZenovaMartApp() {
       `/?product=${encodeURIComponent(product.id)}&pid=${encodeURIComponent(displayPid)}`
     );
     trackViewItem(product);
-    void import('./services/firestoreService').then((m) =>
-      m.logAnalyticsEvent({
-        eventType: 'view',
-        productId: product.id,
-        productTitle: product.title,
-        category: product.category,
-      })
-    );
+    window.setTimeout(() => {
+      void import('./services/firestoreService').then((m) =>
+        m.logAnalyticsEvent({
+          eventType: 'view',
+          productId: product.id,
+          productTitle: product.title,
+          category: product.category,
+        })
+      );
+    }, 3000);
   };
 
   const handleAddToCart = (
@@ -1256,6 +1351,7 @@ function ZenovaMartApp() {
       return [...prev, { product, quantity, selectedColor: color }];
     });
 
+    setCartBounceTick((prev) => prev + 1);
     trackAddToCart(product, quantity);
     void import('./services/firestoreService').then((m) =>
       m.logAnalyticsEvent({
@@ -1288,6 +1384,7 @@ function ZenovaMartApp() {
       return [...prev, { product, quantity, selectedColor: color }];
     });
 
+    setCartBounceTick((prev) => prev + 1);
     trackAddToCart(product, quantity);
     void import('./services/firestoreService').then((m) =>
       m.logAnalyticsEvent({
@@ -1301,6 +1398,9 @@ function ZenovaMartApp() {
   };
 
   const handleUpdateCartQty = (productId: string, color: string, delta: number) => {
+    if (delta > 0) {
+      setCartBounceTick((prev) => prev + 1);
+    }
     setCart((prev) =>
       prev
         .map((item) => {
@@ -1402,14 +1502,6 @@ function ZenovaMartApp() {
 
   const totalCartCount = cart.reduce((acc, item) => acc + item.quantity, 0);
   const [cartBounceTick, setCartBounceTick] = useState(0);
-  const prevCartCountRef = useRef(totalCartCount);
-
-  useEffect(() => {
-    if (totalCartCount > prevCartCountRef.current) {
-      setCartBounceTick((prev) => prev + 1);
-    }
-    prevCartCountRef.current = totalCartCount;
-  }, [totalCartCount]);
   const primaryWaDisplay = formatWhatsAppDisplay(storeConfig.primaryWhatsapp);
   const primaryWaIntl = toIntlWhatsApp(storeConfig.primaryWhatsapp);
   const secondaryWaDisplay = formatWhatsAppDisplay(storeConfig.secondaryWhatsapp);
@@ -1677,8 +1769,15 @@ function ZenovaMartApp() {
         <main className="flex-1">
           <Suspense
             fallback={
-              <div className="min-h-[60vh] flex items-center justify-center text-sm font-semibold text-neutral-600">
-                Loading Product Details...
+              <div className="bg-white min-h-screen">
+                <div className="max-w-[1440px] mx-auto px-3 sm:px-4 py-4 grid grid-cols-1 lg:grid-cols-12 gap-8">
+                  <div className="lg:col-span-7 aspect-square max-h-[600px] bg-neutral-100 rounded-md animate-pulse" />
+                  <div className="lg:col-span-5 space-y-4 py-2">
+                    <div className="h-5 bg-neutral-100 rounded w-5/6 animate-pulse" />
+                    <div className="h-8 bg-neutral-100 rounded w-1/3 animate-pulse" />
+                    <div className="h-12 bg-neutral-100 rounded-full w-full animate-pulse" />
+                  </div>
+                </div>
               </div>
             }
           >
@@ -1707,6 +1806,17 @@ function ZenovaMartApp() {
               }}
             />
           </Suspense>
+        </main>
+      ) : hasProductDeepLink ? (
+        <main className="flex-1 bg-white min-h-screen">
+          <div className="max-w-[1440px] mx-auto px-3 sm:px-4 py-4 grid grid-cols-1 lg:grid-cols-12 gap-8">
+            <div className="lg:col-span-7 aspect-square max-h-[600px] bg-neutral-100 rounded-md animate-pulse" />
+            <div className="lg:col-span-5 space-y-4 py-2">
+              <div className="h-5 bg-neutral-100 rounded w-5/6 animate-pulse" />
+              <div className="h-8 bg-neutral-100 rounded w-1/3 animate-pulse" />
+              <div className="h-12 bg-neutral-100 rounded-full w-full animate-pulse" />
+            </div>
+          </div>
         </main>
       ) : (
         <>
@@ -1876,6 +1986,8 @@ function ZenovaMartApp() {
                             return (
                               <div
                                 key={`flash-${item.id}`}
+                                onMouseEnter={() => { void preloadProductDetailPage(); }}
+                                onTouchStart={() => { void preloadProductDetailPage(); }}
                                 onClick={() => handleSelectProduct(item)}
                                 className="group border border-neutral-200 hover:border-[#FB7701] rounded-xl p-2 bg-white transition-all cursor-pointer flex flex-col justify-between gap-2"
                               >
@@ -2551,6 +2663,7 @@ function ZenovaMartApp() {
                       key={product.id}
                       product={product}
                       priority={idx < 5}
+                      onPreload={preloadProductDetailPage}
                       onSelect={handleSelectProduct}
                       onAddToCart={(p) => handleAddToCart(p, 1)}
                       onOrderNow={(p) => handleOrderNow(p, 1)}
@@ -2950,6 +3063,7 @@ function ZenovaMartApp() {
           <CartCheckoutDrawer
             isOpen={cartOpen}
             items={cart}
+            cartBounceTick={cartBounceTick}
             storeConfig={storeConfig}
             onClose={() => setCartOpen(false)}
             onUpdateQty={handleUpdateCartQty}

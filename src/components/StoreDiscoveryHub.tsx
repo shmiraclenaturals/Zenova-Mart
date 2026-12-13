@@ -81,8 +81,10 @@ export const StoreDiscoveryHub: React.FC<StoreDiscoveryHubProps> = ({
           >
             <button
               type="button"
+              id="discovery-tab-aeo"
               role="tab"
               aria-selected={activeTab === 'aeo'}
+              aria-controls="discovery-tabpanel"
               onClick={() => setActiveTab('aeo')}
               className={`px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
                 activeTab === 'aeo'
@@ -90,13 +92,15 @@ export const StoreDiscoveryHub: React.FC<StoreDiscoveryHubProps> = ({
                   : 'text-neutral-700 hover:bg-neutral-100'
               }`}
             >
-              <HelpCircle className="w-3.5 h-3.5" />
+              <HelpCircle className="w-3.5 h-3.5" aria-hidden="true" />
               AEO · Quick Answers
             </button>
             <button
               type="button"
+              id="discovery-tab-geo"
               role="tab"
               aria-selected={activeTab === 'geo'}
+              aria-controls="discovery-tabpanel"
               onClick={() => setActiveTab('geo')}
               className={`px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
                 activeTab === 'geo'
@@ -104,13 +108,15 @@ export const StoreDiscoveryHub: React.FC<StoreDiscoveryHubProps> = ({
                   : 'text-neutral-700 hover:bg-neutral-100'
               }`}
             >
-              <Globe2 className="w-3.5 h-3.5" />
+              <Globe2 className="w-3.5 h-3.5" aria-hidden="true" />
               GEO · Delivery &amp; Facts
             </button>
             <button
               type="button"
+              id="discovery-tab-seo"
               role="tab"
               aria-selected={activeTab === 'seo'}
+              aria-controls="discovery-tabpanel"
               onClick={() => setActiveTab('seo')}
               className={`px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 transition-colors cursor-pointer ${
                 activeTab === 'seo'
@@ -118,14 +124,19 @@ export const StoreDiscoveryHub: React.FC<StoreDiscoveryHubProps> = ({
                   : 'text-neutral-700 hover:bg-neutral-100'
               }`}
             >
-              <Search className="w-3.5 h-3.5" />
+              <Search className="w-3.5 h-3.5" aria-hidden="true" />
               SEO · Popular Searches
             </button>
           </div>
         </div>
 
         {/* Panel Body */}
-        <div className="p-4 sm:p-6">
+        <div
+          id="discovery-tabpanel"
+          role="tabpanel"
+          aria-labelledby={`discovery-tab-${activeTab}`}
+          className="p-4 sm:p-6"
+        >
           {/* AEO: Answer Engine Optimization — Direct Summary + Expandable FAQs */}
           {activeTab === 'aeo' && (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">

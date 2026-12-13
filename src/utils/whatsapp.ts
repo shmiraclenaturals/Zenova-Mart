@@ -373,11 +373,20 @@ export function optimizeProductImageUrl(rawUrl: string | undefined, width = 400)
   if (!trimmed || typeof document === 'undefined') return trimmed;
   const hasApi = Boolean(document.querySelector('meta[name="zenova-api"][content="1"]'));
   if (!hasApi) {
-    if (width <= 500 && typeof window !== 'undefined') {
+    if (trimmed.startsWith('/assets/opt/')) {
+      if (width > 500 && trimmed.endsWith('-400.webp')) {
+        return trimmed.replace(/-400\.webp$/, '-600.webp');
+      }
+      return trimmed;
+    }
+    if (typeof window !== 'undefined') {
       const optMap = (window as Window & { __zenovaOptImageMap?: Record<string, string> })
         .__zenovaOptImageMap;
       const mapped = optMap?.[trimmed];
       if (mapped && mapped.startsWith('/assets/opt/')) {
+        if (width > 500 && mapped.endsWith('-400.webp')) {
+          return mapped.replace(/-400\.webp$/, '-600.webp');
+        }
         return mapped;
       }
     }

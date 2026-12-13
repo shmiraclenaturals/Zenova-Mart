@@ -381,7 +381,7 @@ function compactProductForCache(p: Product): Product {
     rating: resolveHealthyRating(p.rating),
     reviewCount: resolveHealthyReviewCount(p.id || p.title, p.reviewCount),
     imageUrl: p.imageUrl || '',
-    gallery: Array.isArray(p.gallery) ? p.gallery.slice(0, 4) : [],
+    gallery: Array.isArray(p.gallery) ? p.gallery.slice(0, 8) : [],
     colors: Array.isArray(p.colors) ? p.colors.slice(0, 8) : [],
     colorImageIndexes: p.colorImageIndexes,
     badgeText: p.badgeText,
@@ -750,6 +750,41 @@ export async function fetchPublicCatalogFast(): Promise<{
 
     writeCachedCatalogFast(products, categories);
     return { products, categories };
+  } catch {
+    return null;
+  }
+}
+
+export async function fetchSingleProductFast(productId: string): Promise<Product | null> {
+  const cleanId = productId.trim();
+  if (!cleanId) return null;
+  try {
+    const endpoint = `https://firestore.googleapis.com/v1/projects/${encodeURIComponent(
+      firebaseConfig.projectId
+    )}/databases/${encodeURIComponent(
+      firebaseConfig.firestoreDatabaseId
+    )}/documents/products/${encodeURIComponent(cleanId)}`;
+    const res = await fetch(endpoint, { method: 'GET' });
+    if (!res.ok) return null;
+    const doc = (await res.json()) as {
+      name?: string;
+      fields?: Record<string, FirestoreRestValue>;
+    };
+    if (!doc.fields) return null;
+    const raw = decodeFirestoreRestFields(doc.fields) as Record<string, unknown>;
+    const docId = String(doc.name || cleanId).split('/').pop() || cleanId;
+    const product: Product = {
+      ...(raw as unknown as Omit<Product, 'id'>),
+      id: docId,
+      rating: resolveHealthyRating(raw.rating),
+      reviewCount: resolveHealthyReviewCount(docId || String(raw.title || ''), raw.reviewCount),
+      imageUrl: normalizeFastAssetUrl(raw.imageUrl),
+      gallery: Array.isArray(raw.gallery)
+        ? raw.gallery.map((g) => normalizeFastAssetUrl(g))
+        : [],
+    };
+    if (!product.id || !product.title || product.isActive === false) return null;
+    return product;
   } catch {
     return null;
   }

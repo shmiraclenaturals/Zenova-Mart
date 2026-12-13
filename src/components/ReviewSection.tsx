@@ -16,11 +16,6 @@ import {
 } from 'lucide-react';
 import { PAKISTAN_CITIES } from '../data/catalog';
 import {
-  createProductReview,
-  removeProductReview,
-  subscribeProductReviews,
-} from '../services/firestoreService';
-import {
   Product,
   ProductReview,
   resolveHealthyRating,
@@ -28,9 +23,9 @@ import {
   ReviewTag,
 } from '../types';
 import { getColorHex, resolveColorGalleryIndex } from '../utils/colorMapping';
-import { compressReviewImage } from '../utils/imageProcessor';
 import { checkClientRateLimit, recordClientSubmission } from '../utils/antiSpam';
 import { generateDeterministicProductReviews } from '../utils/reviewTemplates';
+import { optimizeProductImageUrl } from '../utils/whatsapp';
 
 interface ReviewSectionProps {
   product: Product;
@@ -68,6 +63,7 @@ const PakistanFlagIcon: React.FC<{ className?: string }> = ({ className = 'w-4 h
   <svg
     viewBox="0 0 24 16"
     className={`${className} rounded-[2px] border border-neutral-200 shrink-0 inline-block`}
+    role="img"
     aria-label="Pakistan"
   >
     <rect width="6" height="16" fill="#FFFFFF" />
@@ -87,10 +83,11 @@ const BlackStars: React.FC<{ count: number; sizeClass?: string }> = ({
 }) => {
   const filled = Math.min(5, Math.max(0, Math.round(count)));
   return (
-    <div className="inline-flex items-center gap-0.5" aria-label={`${filled} out of 5 stars`}>
+    <div role="img" className="inline-flex items-center gap-0.5" aria-label={`${filled} out of 5 stars`}>
       {[1, 2, 3, 4, 5].map((i) => (
         <Star
           key={i}
+          aria-hidden="true"
           className={`${sizeClass} ${
             i <= filled
               ? 'fill-[#111111] text-[#111111]'
@@ -215,16 +212,58 @@ export const ReviewSection: React.FC<ReviewSectionProps> = ({
     }
   }, [defaultReviewerName, revName]);
 
+  const sectionRef = useRef<HTMLElement | null>(null);
+  const [liveReviewsActivated, setLiveReviewsActivated] = useState(false);
+
   useEffect(() => {
-    const unsub = subscribeProductReviews(
-      product.id,
-      (rows) => setLiveReviews(rows),
-      () => {
-        // Non-blocking fallback
-      }
-    );
-    return () => unsub();
+    setLiveReviews([]);
+    setLiveReviewsActivated(false);
   }, [product.id]);
+
+  useEffect(() => {
+    if (isAllReviewsOpen || isWriteModalOpen) {
+      setLiveReviewsActivated(true);
+      return;
+    }
+    if (liveReviewsActivated) return;
+
+    const activate = () => setLiveReviewsActivated(true);
+    const onScroll = () => {
+      if (window.scrollY > 180) {
+        window.removeEventListener('scroll', onScroll);
+        activate();
+      }
+    };
+
+    window.addEventListener('scroll', onScroll, { passive: true });
+    const timer = window.setTimeout(activate, 6500);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener('scroll', onScroll);
+    };
+  }, [product.id, isAllReviewsOpen, isWriteModalOpen, liveReviewsActivated]);
+
+  useEffect(() => {
+    if (!liveReviewsActivated) return;
+    let cancelled = false;
+    let unsub: (() => void) | undefined;
+    void import('../services/firestoreService').then(({ subscribeProductReviews }) => {
+      if (cancelled) return;
+      unsub = subscribeProductReviews(
+        product.id,
+        (rows) => {
+          if (!cancelled) setLiveReviews(rows);
+        },
+        () => {
+          // Non-blocking fallback
+        }
+      );
+    });
+    return () => {
+      cancelled = true;
+      unsub?.();
+    };
+  }, [product.id, liveReviewsActivated]);
 
   const sampleReviews = useMemo<DisplayReviewItem[]>(() => {
     return generateDeterministicProductReviews(product).map((r) => ({
@@ -391,6 +430,7 @@ export const ReviewSection: React.FC<ReviewSectionProps> = ({
     try {
       const remaining = Math.max(0, 3 - revImages.length);
       const selected = Array.from(files).slice(0, remaining);
+      const { compressReviewImage } = await import('../utils/imageProcessor');
       const compressed: string[] = [];
       for (const file of selected) {
         const dataUrl = await compressReviewImage(file);
@@ -437,6 +477,7 @@ export const ReviewSection: React.FC<ReviewSectionProps> = ({
 
     setSubmittingReview(true);
     try {
+      const { createProductReview } = await import('../services/firestoreService');
       await createProductReview({
         productId: product.id,
         authorName: revName,
@@ -472,6 +513,7 @@ export const ReviewSection: React.FC<ReviewSectionProps> = ({
 
   const handleDeleteReview = async (reviewId: string) => {
     try {
+      const { removeProductReview } = await import('../services/firestoreService');
       await removeProductReview(reviewId);
     } catch {
       // ignore if already removed
@@ -479,23 +521,36 @@ export const ReviewSection: React.FC<ReviewSectionProps> = ({
   };
 
   return (
-    <section id="customer-reviews" className="border-t border-neutral-200 pt-5 space-y-4">
+    <section
+      ref={sectionRef}
+      id="customer-reviews"
+      aria-labelledby="customer-reviews-heading"
+      onPointerDown={() => {
+        if (!liveReviewsActivated) setLiveReviewsActivated(true);
+      }}
+      onFocusCapture={() => {
+        if (!liveReviewsActivated) setLiveReviewsActivated(true);
+      }}
+      className="border-t border-neutral-200 pt-5 space-y-4"
+    >
       {/* TEMU INLINE HEADER ROW (NO COUNTING NUMBERS) */}
       <div className="flex flex-wrap items-center justify-between gap-2.5">
-        <button
-          type="button"
-          onClick={() => setIsAllReviewsOpen(true)}
-          className="flex items-center gap-2.5 flex-wrap cursor-pointer group text-left"
-        >
-          <span className="text-[15px] sm:text-base font-bold text-[#111111] group-hover:text-[#FB7701] transition-colors">
-            Customer reviews
-          </span>
-          <span className="text-neutral-300">|</span>
+        <div className="flex items-center gap-2.5 flex-wrap">
+          <h2 id="customer-reviews-heading" className="text-[15px] sm:text-base font-bold text-[#111111]">
+            <button
+              type="button"
+              onClick={() => setIsAllReviewsOpen(true)}
+              className="hover:text-[#FB7701] transition-colors cursor-pointer text-left"
+            >
+              Customer reviews
+            </button>
+          </h2>
+          <span aria-hidden="true" className="text-neutral-300">|</span>
           <span className="font-mono-num text-[15px] sm:text-base font-bold text-[#111111]">
             {effectiveRating.toFixed(1)}
           </span>
           <BlackStars count={effectiveRating} sizeClass="w-3.5 h-3.5" />
-        </button>
+        </div>
 
         <div className="flex flex-wrap items-center gap-2">
           <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-[#EEF8F2] text-[#0A8754] text-xs font-medium">
@@ -571,11 +626,12 @@ export const ReviewSection: React.FC<ReviewSectionProps> = ({
                 {canModerateReviews && rev.isLive && (
                   <button
                     type="button"
+                    aria-label="Delete customer review"
                     onClick={() => void handleDeleteReview(rev.id)}
                     title="Delete review"
                     className="p-1 text-neutral-400 hover:text-red-600 cursor-pointer"
                   >
-                    <Trash2 className="w-3.5 h-3.5" />
+                    <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                   </button>
                 )}
               </div>
@@ -611,6 +667,7 @@ export const ReviewSection: React.FC<ReviewSectionProps> = ({
                     <button
                       key={`${rev.id}-img-${imgIdx}`}
                       type="button"
+                      aria-label={`View review photo ${imgIdx + 1} by ${rev.author}`}
                       onClick={() =>
                         setLightboxState({
                           images: rev.images,
@@ -622,7 +679,7 @@ export const ReviewSection: React.FC<ReviewSectionProps> = ({
                     >
                       <img
                         src={src}
-                        alt={`Review by ${rev.author}`}
+                        alt=""
                         width={80}
                         height={80}
                         loading="lazy"
@@ -959,11 +1016,12 @@ export const ReviewSection: React.FC<ReviewSectionProps> = ({
                           {canModerateReviews && rev.isLive && (
                             <button
                               type="button"
+                              aria-label="Delete customer review"
                               onClick={() => void handleDeleteReview(rev.id)}
                               title="Delete customer review"
                               className="p-1 text-neutral-400 hover:text-red-600 cursor-pointer"
                             >
-                              <Trash2 className="w-3.5 h-3.5" />
+                              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
                             </button>
                           )}
                         </div>
@@ -1006,6 +1064,7 @@ export const ReviewSection: React.FC<ReviewSectionProps> = ({
                               <button
                                 key={`${rev.id}-modal-img-${imgIdx}`}
                                 type="button"
+                                aria-label={`View review photo ${imgIdx + 1} by ${rev.author}`}
                                 onClick={() =>
                                   setLightboxState({
                                     images: rev.images,
@@ -1017,7 +1076,7 @@ export const ReviewSection: React.FC<ReviewSectionProps> = ({
                               >
                                 <img
                                   src={src}
-                                  alt={`Customer photo by ${rev.author}`}
+                                  alt=""
                                   width={96}
                                   height={96}
                                   loading="lazy"
@@ -1108,10 +1167,11 @@ export const ReviewSection: React.FC<ReviewSectionProps> = ({
             <div className="px-5 py-3.5 border-b border-neutral-200 flex items-center justify-between gap-3">
               <div className="flex items-center gap-3 min-w-0">
                 <img
-                  src={
+                  src={optimizeProductImageUrl(
                     gallery[resolveColorGalleryIndex(product, revColor || selectedColor)] ||
-                    product.imageUrl
-                  }
+                      product.imageUrl,
+                    160
+                  )}
                   alt={product.title}
                   width={40}
                   height={40}
@@ -1158,10 +1218,10 @@ export const ReviewSection: React.FC<ReviewSectionProps> = ({
 
               {/* Star Rating */}
               <div className="space-y-1">
-                <label className="block text-xs font-bold text-[#111111]">
+                <span id="rev-rating-label" className="block text-xs font-bold text-[#111111]">
                   Overall Rating *
-                </label>
-                <div className="flex items-center gap-1.5">
+                </span>
+                <div role="group" aria-labelledby="rev-rating-label" className="flex items-center gap-1.5">
                   {[1, 2, 3, 4, 5].map((starVal) => {
                     const active = starVal <= (revHoverRating || revRating);
                     return (
@@ -1172,9 +1232,11 @@ export const ReviewSection: React.FC<ReviewSectionProps> = ({
                         onMouseLeave={() => setRevHoverRating(0)}
                         onClick={() => setRevRating(starVal)}
                         aria-label={`Rate ${starVal} stars`}
+                        aria-pressed={revRating === starVal}
                         className="p-0.5 cursor-pointer"
                       >
                         <Star
+                          aria-hidden="true"
                           className={`w-6 h-6 transition-colors ${
                             active
                               ? 'fill-[#FB7701] text-[#FB7701]'
@@ -1193,16 +1255,17 @@ export const ReviewSection: React.FC<ReviewSectionProps> = ({
               {/* Color Purchased */}
               {product.colors && product.colors.length > 0 && (
                 <div className="space-y-1.5">
-                  <label className="block text-xs font-bold text-[#111111]">
+                  <span id="rev-variant-label" className="block text-xs font-bold text-[#111111]">
                     Purchased Variant
-                  </label>
-                  <div className="flex flex-wrap gap-2">
+                  </span>
+                  <div role="group" aria-labelledby="rev-variant-label" className="flex flex-wrap gap-2">
                     {product.colors.map((c) => {
                       const active = revColor === c;
                       return (
                         <button
                           key={c}
                           type="button"
+                          aria-pressed={active}
                           onClick={() => setRevColor(c)}
                           className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full border text-xs transition-colors cursor-pointer ${
                             active
@@ -1213,6 +1276,7 @@ export const ReviewSection: React.FC<ReviewSectionProps> = ({
                           <span
                             className="w-2.5 h-2.5 rounded-full border border-neutral-300"
                             style={{ backgroundColor: getColorHex(c) }}
+                            aria-hidden="true"
                           />
                           {c}
                         </button>
@@ -1225,7 +1289,7 @@ export const ReviewSection: React.FC<ReviewSectionProps> = ({
               {/* Comment */}
               <div className="space-y-1">
                 <div className="flex items-center justify-between">
-                  <label className="block text-xs font-bold text-[#111111]">
+                  <label htmlFor="rev-comment-input" className="block text-xs font-bold text-[#111111]">
                     Your Review *
                   </label>
                   <span className="text-[11px] font-mono-num text-neutral-400">
@@ -1233,6 +1297,7 @@ export const ReviewSection: React.FC<ReviewSectionProps> = ({
                   </span>
                 </div>
                 <textarea
+                  id="rev-comment-input"
                   rows={4}
                   required
                   minLength={5}
@@ -1246,7 +1311,7 @@ export const ReviewSection: React.FC<ReviewSectionProps> = ({
 
               {/* Photo Upload (up to 3 images) */}
               <div className="space-y-1.5">
-                <label className="block text-xs font-bold text-[#111111]">
+                <label htmlFor="rev-photo-upload" className="block text-xs font-bold text-[#111111]">
                   Add Photos (Optional, up to 3)
                 </label>
                 <div className="flex flex-wrap items-center gap-2.5">
@@ -1268,7 +1333,7 @@ export const ReviewSection: React.FC<ReviewSectionProps> = ({
                         aria-label="Remove photo"
                         className="absolute top-1 right-1 w-5 h-5 rounded-full bg-black/70 text-white flex items-center justify-center cursor-pointer"
                       >
-                        <X className="w-3 h-3" />
+                        <X className="w-3 h-3" aria-hidden="true" />
                       </button>
                     </div>
                   ))}
@@ -1280,12 +1345,13 @@ export const ReviewSection: React.FC<ReviewSectionProps> = ({
                       onClick={() => photoInputRef.current?.click()}
                       className="w-20 h-20 rounded-lg border-2 border-dashed border-neutral-300 hover:border-[#FB7701] bg-neutral-50 flex flex-col items-center justify-center gap-1 text-[11px] font-medium text-neutral-600 hover:text-[#FB7701] transition-colors cursor-pointer disabled:opacity-50"
                     >
-                      <ImagePlus className="w-5 h-5" />
+                      <ImagePlus className="w-5 h-5" aria-hidden="true" />
                       <span>{uploadingPhoto ? 'Adding...' : 'Add Photo'}</span>
                     </button>
                   )}
 
                   <input
+                    id="rev-photo-upload"
                     ref={photoInputRef}
                     type="file"
                     accept="image/*"
@@ -1299,10 +1365,11 @@ export const ReviewSection: React.FC<ReviewSectionProps> = ({
               {/* Name, City & Highlight Tag */}
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                 <div>
-                  <label className="block text-xs font-bold text-[#111111] mb-1">
+                  <label htmlFor="rev-name-input" className="block text-xs font-bold text-[#111111] mb-1">
                     Your Name *
                   </label>
                   <input
+                    id="rev-name-input"
                     type="text"
                     required
                     minLength={2}
@@ -1314,10 +1381,11 @@ export const ReviewSection: React.FC<ReviewSectionProps> = ({
                   />
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-[#111111] mb-1">
+                  <label htmlFor="rev-city-select" className="block text-xs font-bold text-[#111111] mb-1">
                     City
                   </label>
                   <select
+                    id="rev-city-select"
                     value={revCity}
                     onChange={(e) => setRevCity(e.target.value)}
                     className="w-full px-3 py-2 rounded-lg border border-neutral-300 bg-white text-xs focus:outline-none focus:border-[#111111]"
@@ -1330,10 +1398,11 @@ export const ReviewSection: React.FC<ReviewSectionProps> = ({
                   </select>
                 </div>
                 <div>
-                  <label className="block text-xs font-bold text-[#111111] mb-1">
+                  <label htmlFor="rev-tag-select" className="block text-xs font-bold text-[#111111] mb-1">
                     Highlight
                   </label>
                   <select
+                    id="rev-tag-select"
                     value={revTag}
                     onChange={(e) => setRevTag(e.target.value as ReviewTag)}
                     className="w-full px-3 py-2 rounded-lg border border-neutral-300 bg-white text-xs focus:outline-none focus:border-[#111111]"
@@ -1375,6 +1444,7 @@ export const ReviewSection: React.FC<ReviewSectionProps> = ({
           className="fixed inset-0 z-[60] bg-black/85 flex items-center justify-center p-4"
           role="dialog"
           aria-modal="true"
+          aria-label={`Customer photo by ${lightboxState.author}`}
           onClick={(e) => {
             if (e.target === e.currentTarget) setLightboxState(null);
           }}

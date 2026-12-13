@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import {
   ArrowLeft,
   Award,
@@ -18,7 +18,6 @@ import {
   Zap,
 } from 'lucide-react';
 import { PAKISTAN_CITIES } from '../data/catalog';
-import { createCodOrder } from '../services/firestoreService';
 import {
   DEFAULT_STORE_CONFIG,
   OrderChannel,
@@ -40,7 +39,11 @@ import {
   optimizeProductImageUrl,
   toIntlWhatsApp,
 } from '../utils/whatsapp';
-import { CodNotificationTriggerCard } from './CodNotificationTriggerCard';
+const CodNotificationTriggerCard = lazy(() =>
+  import('./CodNotificationTriggerCard').then((m) => ({
+    default: m.CodNotificationTriggerCard,
+  }))
+);
 import { ProductCard } from './ProductCard';
 import { ReviewSection } from './ReviewSection';
 import { WhatsAppIcon } from './WhatsAppIcon';
@@ -296,6 +299,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
       const subtotal = product.pricePkr * quantity;
       const total = subtotal + deliveryFee;
 
+      const { createCodOrder } = await import('../services/firestoreService');
       const { orderCode } = await createCodOrder({
         customerName: cleanName,
         phone: cleanPhone,
@@ -375,24 +379,31 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
     <div className="bg-white min-h-screen pb-36 lg:pb-0">
       <div className="max-w-[1440px] mx-auto px-3 sm:px-4 py-3 sm:py-3.5 space-y-6 sm:space-y-8">
         {/* Top Breadcrumb */}
-        <div className="flex items-center justify-between gap-4 text-xs text-neutral-500 pb-1">
-          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar whitespace-nowrap">
-            <button
-              type="button"
-              onClick={onBack}
-              className="inline-flex items-center gap-1 min-h-[36px] text-neutral-700 hover:text-[#FB7701] cursor-pointer"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              Home
-            </button>
-            <span>&gt;</span>
-            <span>{product.category}</span>
-            <span>&gt;</span>
-            <span>{product.subcategory}</span>
-            <span>&gt;</span>
-            <span className="text-neutral-900 truncate max-w-[180px] sm:max-w-md">{product.title}</span>
-          </div>
-        </div>
+        <nav
+          aria-label="Breadcrumb"
+          className="flex items-center justify-between gap-4 text-xs text-neutral-500 pb-1"
+        >
+          <ol className="flex items-center gap-1.5 overflow-x-auto no-scrollbar whitespace-nowrap">
+            <li>
+              <button
+                type="button"
+                onClick={onBack}
+                className="inline-flex items-center gap-1 min-h-[36px] text-neutral-700 hover:text-[#FB7701] cursor-pointer"
+              >
+                <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                Home
+              </button>
+            </li>
+            <li aria-hidden="true">&gt;</li>
+            <li>{product.category}</li>
+            <li aria-hidden="true">&gt;</li>
+            <li>{product.subcategory}</li>
+            <li aria-hidden="true">&gt;</li>
+            <li aria-current="page" className="text-neutral-900 truncate max-w-[180px] sm:max-w-md">
+              {product.title}
+            </li>
+          </ol>
+        </nav>
 
         {/* Main 2-Column Product Layout (Mobile shows Gallery -> Purchase CTA -> Reviews; Desktop shows Left Col + Sticky Right Col) */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 sm:gap-8 items-start">
@@ -405,6 +416,8 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                   <button
                     key={`${product.id}-thumb-${idx}`}
                     type="button"
+                    aria-label={`View image ${idx + 1} of ${gallery.length}`}
+                    aria-current={safeActiveIndex === idx ? 'true' : undefined}
                     onMouseEnter={() => setActiveIndex(idx)}
                     onClick={() => setActiveIndex(idx)}
                     className={`w-14 h-14 sm:w-full sm:h-auto aspect-square rounded-[4px] overflow-hidden border-2 transition-colors cursor-pointer bg-[#F5F5F5] shrink-0 ${
@@ -415,7 +428,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                   >
                     <img
                       src={optimizeProductImageUrl(imgSrc, 180)}
-                      alt={`${product.title} angle ${idx + 1}`}
+                      alt=""
                       width={64}
                       height={64}
                       loading="lazy"
@@ -439,7 +452,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
               {/* Large Main Product Photo (Automatically updates on Color Click) */}
               <div className="relative flex-1 aspect-square max-h-[540px] sm:max-h-[600px] bg-[#F8F8F8] rounded-md overflow-hidden select-none">
                 <img
-                  src={optimizeProductImageUrl(gallery[safeActiveIndex] || product.imageUrl, 800)}
+                  src={optimizeProductImageUrl(gallery[safeActiveIndex] || product.imageUrl, 600)}
                   alt={`${product.title}${selectedColor ? ` - ${selectedColor}` : ''}`}
                   width={600}
                   height={600}
@@ -567,11 +580,12 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
 
                   <button
                     type="button"
+                    aria-label={`Rated ${effectiveRating.toFixed(1)} out of 5 stars, view all customer reviews`}
                     onClick={() => setOpenAllReviewsTrigger((n) => n + 1)}
                     className="flex items-center gap-1.5 font-bold text-[#111111] hover:text-[#FB7701] transition-colors cursor-pointer"
                   >
                     <span className="font-mono-num">{effectiveRating.toFixed(1)}</span>
-                    <div className="flex items-center text-[#111111]">
+                    <div className="flex items-center text-[#111111]" aria-hidden="true">
                       {Array.from({ length: 5 }).map((_, i) => (
                         <Star key={i} className="w-3.5 h-3.5 fill-[#111111] text-[#111111]" />
                       ))}
@@ -639,6 +653,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                         <button
                           key={color}
                           type="button"
+                          aria-pressed={isSelected}
                           onClick={() => {
                             setSelectedColor(color);
                             setActiveIndex(mappedIndex);
@@ -651,8 +666,8 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                         >
                           <div className="w-9 h-9 rounded-[3px] overflow-hidden bg-neutral-100 shrink-0 border border-neutral-200">
                             <img
-                              src={swatchThumb}
-                              alt={color}
+                              src={optimizeProductImageUrl(swatchThumb, 160)}
+                              alt=""
                               width={36}
                               height={36}
                               loading="lazy"
@@ -1034,6 +1049,9 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
       {waModalTarget && (
         <div
           className="fixed inset-0 z-50 bg-black/55 backdrop-blur-[2px] flex items-end sm:items-center justify-center p-0 sm:p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="wa-order-modal-title"
           onClick={() => setWaModalTarget(null)}
         >
           <div
@@ -1044,7 +1062,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
               <div className="flex items-center gap-2">
                 <WhatsAppIcon className="w-5 h-5 text-[#25D366]" />
                 <div>
-                  <h3 className="text-sm font-bold leading-tight">
+                  <h3 id="wa-order-modal-title" className="text-sm font-bold leading-tight">
                     Order on WhatsApp ({waModalTarget.display})
                   </h3>
                   <p className="text-[10.5px] text-neutral-300">
@@ -1058,7 +1076,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                 aria-label="Close WhatsApp order modal"
                 className="w-9 h-9 rounded-full hover:bg-neutral-800 flex items-center justify-center text-white cursor-pointer"
               >
-                <X className="w-4 h-4" />
+                <X className="w-4 h-4" aria-hidden="true" />
               </button>
             </div>
 
@@ -1066,7 +1084,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
               {/* Ordered Item Photo Preview */}
               <div className="flex items-center gap-3 p-3 rounded-xl bg-neutral-50 border border-neutral-200">
                 <img
-                  src={gallery[activeIndex] || product.imageUrl}
+                  src={optimizeProductImageUrl(gallery[safeActiveIndex] || product.imageUrl, 160)}
                   alt={product.title}
                   width={64}
                   height={64}
@@ -1102,22 +1120,24 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                     </p>
                   </div>
 
-                  <CodNotificationTriggerCard
-                    compact
-                    payload={{
-                      orderCode: waConfirmed.orderCode,
-                      customerName: waConfirmed.customerName,
-                      phone: waConfirmed.phone,
-                      city: waConfirmed.city,
-                      address: waConfirmed.address,
-                      subtotalPkr: waConfirmed.subtotalPkr,
-                      deliveryFeePkr: waConfirmed.deliveryFeePkr,
-                      totalPkr: waConfirmed.totalPkr,
-                      itemCount: quantity,
-                      primaryItemTitle: product.title,
-                      storeConfig,
-                    }}
-                  />
+                  <Suspense fallback={null}>
+                    <CodNotificationTriggerCard
+                      compact
+                      payload={{
+                        orderCode: waConfirmed.orderCode,
+                        customerName: waConfirmed.customerName,
+                        phone: waConfirmed.phone,
+                        city: waConfirmed.city,
+                        address: waConfirmed.address,
+                        subtotalPkr: waConfirmed.subtotalPkr,
+                        deliveryFeePkr: waConfirmed.deliveryFeePkr,
+                        totalPkr: waConfirmed.totalPkr,
+                        itemCount: quantity,
+                        primaryItemTitle: product.title,
+                        storeConfig,
+                      }}
+                    />
+                  </Suspense>
 
                   <a
                     href={waConfirmed.url}
@@ -1157,10 +1177,11 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
 
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
                     <div>
-                      <label className="block text-xs font-semibold text-neutral-700 mb-1">
+                      <label htmlFor="wa-order-name" className="block text-xs font-semibold text-neutral-700 mb-1">
                         Full Name *
                       </label>
                       <input
+                        id="wa-order-name"
                         type="text"
                         required
                         value={waName}
@@ -1170,10 +1191,11 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                       />
                     </div>
                     <div>
-                      <label className="block text-xs font-semibold text-neutral-700 mb-1">
+                      <label htmlFor="wa-order-phone" className="block text-xs font-semibold text-neutral-700 mb-1">
                         Mobile / WhatsApp *
                       </label>
                       <input
+                        id="wa-order-phone"
                         type="tel"
                         required
                         value={waPhone}
@@ -1185,10 +1207,11 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                   </div>
 
                   <div>
-                    <label className="block text-xs font-semibold text-neutral-700 mb-1">
+                    <label htmlFor="wa-order-city" className="block text-xs font-semibold text-neutral-700 mb-1">
                       City *
                     </label>
                     <select
+                      id="wa-order-city"
                       value={waCity}
                       onChange={(e) => setWaCity(e.target.value)}
                       className="w-full px-3 py-2.5 rounded-lg border border-neutral-300 text-xs bg-white focus:outline-none focus:border-[#25D366]"
@@ -1202,12 +1225,13 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                   </div>
 
                   <div>
-                    <label className="block text-xs font-semibold text-neutral-700 mb-1">
+                    <label htmlFor="wa-order-address" className="block text-xs font-semibold text-neutral-700 mb-1">
                       Complete Delivery Address *
                     </label>
                     <div className="relative">
-                      <MapPin className="w-4 h-4 text-neutral-400 absolute left-3 top-2.5" />
+                      <MapPin className="w-4 h-4 text-neutral-400 absolute left-3 top-2.5" aria-hidden="true" />
                       <input
+                        id="wa-order-address"
                         type="text"
                         required
                         value={waAddress}
@@ -1219,10 +1243,11 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                   </div>
 
                   <div>
-                    <label className="block text-xs font-semibold text-neutral-700 mb-1">
+                    <label htmlFor="wa-order-notes" className="block text-xs font-semibold text-neutral-700 mb-1">
                       Notes (Optional)
                     </label>
                     <input
+                      id="wa-order-notes"
                       type="text"
                       value={waNotes}
                       onChange={(e) => setWaNotes(e.target.value)}

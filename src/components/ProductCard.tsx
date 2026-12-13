@@ -8,6 +8,7 @@ interface ProductCardProps {
   onSelect: (product: Product) => void;
   onAddToCart: (product: Product) => void;
   onOrderNow?: (product: Product) => void;
+  onPreload?: () => void;
   priority?: boolean;
 }
 
@@ -16,6 +17,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
   onSelect,
   onAddToCart,
   onOrderNow,
+  onPreload,
   priority = false,
 }) => {
   const [imgStage, setImgStage] = useState<'opt' | 'raw' | 'failed'>('opt');
@@ -38,6 +40,8 @@ export const ProductCard: React.FC<ProductCardProps> = ({
   return (
     <article
       className="group bg-white rounded-lg overflow-hidden flex flex-col transition-all duration-150 hover:shadow-md cursor-pointer"
+      onMouseEnter={() => onPreload?.()}
+      onTouchStart={() => onPreload?.()}
       onClick={() => onSelect(product)}
     >
       {/* Clean Protected Immutable Product Image */}
@@ -110,8 +114,17 @@ export const ProductCard: React.FC<ProductCardProps> = ({
       {/* Product Info Matching Temu Video Card Density */}
       <div className="pt-2 pb-2 px-1 sm:px-1.5 flex flex-col flex-1 justify-between gap-1.5 min-h-[108px]">
         <div className="space-y-1">
-          <h3 className="text-[12.5px] sm:text-[13px] font-normal text-[#222222] leading-snug truncate">
-            {product.title}
+          <h3 className="text-[12.5px] sm:text-[13px] font-normal text-[#222222] leading-snug">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onSelect(product);
+              }}
+              className="w-full text-left truncate hover:text-[#C94500] transition-colors cursor-pointer"
+            >
+              {product.title}
+            </button>
           </h3>
 
           {/* Price + Strikethrough + Sold + -XX% + Outlined Cart Button */}
