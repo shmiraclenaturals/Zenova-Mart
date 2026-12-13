@@ -27,6 +27,7 @@ import { Header } from './components/Header';
 import { ProductCard } from './components/ProductCard';
 import { SocialLinksRow } from './components/SocialLinksRow';
 import { WhatsAppIcon } from './components/WhatsAppIcon';
+import { resolveHealthyRating, resolveHealthyReviewCount } from './types';
 
 const AboutPage = lazy(() =>
   import('./components/AboutPage').then((m) => ({ default: m.AboutPage }))
@@ -666,12 +667,16 @@ function ZenovaMartApp() {
         ...p,
         brand: resolvedSiteBrand,
         soldCount: DEFAULT_PRODUCT_SOLD_COUNT,
+        rating: resolveHealthyRating(p.rating),
+        reviewCount: resolveHealthyReviewCount(p.id || p.title, p.reviewCount),
       }));
     const fallbackNotInDb = INITIAL_SEED_PRODUCTS.filter((p) => !liveMap.has(p.id)).map(
       (p) => ({
         ...p,
         brand: resolvedSiteBrand,
         soldCount: DEFAULT_PRODUCT_SOLD_COUNT,
+        rating: resolveHealthyRating(p.rating),
+        reviewCount: resolveHealthyReviewCount(p.id || p.title, p.reviewCount),
       })
     );
     return [...activeLive, ...fallbackNotInDb];
@@ -683,12 +688,16 @@ function ZenovaMartApp() {
       ...p,
       brand: resolvedSiteBrand,
       soldCount: DEFAULT_PRODUCT_SOLD_COUNT,
+      rating: resolveHealthyRating(p.rating),
+      reviewCount: resolveHealthyReviewCount(p.id || p.title, p.reviewCount),
     }));
     const fallbackNotInDb = INITIAL_SEED_PRODUCTS.filter((p) => !liveMap.has(p.id)).map(
       (p) => ({
         ...p,
         brand: resolvedSiteBrand,
         soldCount: DEFAULT_PRODUCT_SOLD_COUNT,
+        rating: resolveHealthyRating(p.rating),
+        reviewCount: resolveHealthyReviewCount(p.id || p.title, p.reviewCount),
       })
     );
     return [...normalizedLive, ...fallbackNotInDb];
@@ -1863,7 +1872,7 @@ function ZenovaMartApp() {
                               item.imageUrl.startsWith('/src/assets/images/') &&
                               item.imageUrl.endsWith('.jpg');
                             const optimizedFlashUrl = optimizeProductImageUrl(item.imageUrl, 360);
-                            const isFlashPriority = idx < 2;
+                            const isFlashPriority = idx < 5;
                             return (
                               <div
                                 key={`flash-${item.id}`}
@@ -2050,7 +2059,7 @@ function ZenovaMartApp() {
                         }`}
                       >
                         <img
-                          src={quickTabImg}
+                          src={optimizeProductImageUrl(quickTabImg, 160)}
                           alt=""
                           width={48}
                           height={48}
@@ -2097,7 +2106,7 @@ function ZenovaMartApp() {
                         }`}
                       >
                         <img
-                          src={catImgSrc}
+                          src={optimizeProductImageUrl(catImgSrc, 160)}
                           alt=""
                           width={48}
                           height={48}
@@ -2178,7 +2187,7 @@ function ZenovaMartApp() {
                           >
                             <div className="w-16 h-16 sm:w-[74px] sm:h-[74px] rounded-full overflow-hidden border border-neutral-200 group-hover:border-[#C94500] bg-[#F6F6F6] shadow-2xs transition-transform duration-150 group-hover:scale-105">
                               <img
-                                src={catThumb}
+                                src={optimizeProductImageUrl(catThumb, 160)}
                                 alt=""
                                 width={74}
                                 height={74}
@@ -2220,7 +2229,7 @@ function ZenovaMartApp() {
                             >
                               <div className="flex items-center gap-3.5 min-w-0">
                                 <img
-                                  src={catThumb}
+                                  src={optimizeProductImageUrl(catThumb, 160)}
                                   alt=""
                                   width={48}
                                   height={48}
@@ -2258,7 +2267,7 @@ function ZenovaMartApp() {
                                   >
                                     <div className="w-14 h-14 sm:w-16 sm:h-16 rounded-full overflow-hidden border border-neutral-200/90 group-hover:border-[#C94500] bg-[#F7F7F7] transition-transform duration-150 group-hover:scale-105">
                                       <img
-                                        src={subThumb}
+                                        src={optimizeProductImageUrl(subThumb, 160)}
                                         alt=""
                                         width={64}
                                         height={64}
@@ -2541,7 +2550,7 @@ function ZenovaMartApp() {
                     <ProductCard
                       key={product.id}
                       product={product}
-                      priority={idx < 2}
+                      priority={idx < 5}
                       onSelect={handleSelectProduct}
                       onAddToCart={(p) => handleAddToCart(p, 1)}
                       onOrderNow={(p) => handleOrderNow(p, 1)}

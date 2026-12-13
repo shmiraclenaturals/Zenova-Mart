@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Package, ShoppingCart } from 'lucide-react';
-import { Product } from '../types';
+import { Product, resolveHealthyReviewCount } from '../types';
 import { formatPkr, optimizeProductImageUrl } from '../utils/whatsapp';
 
 interface ProductCardProps {
@@ -176,7 +176,9 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                 />
               ))}
             </svg>
-            <span className="font-mono-num">{product.reviewCount.toLocaleString()}</span>
+            <span className="font-mono-num">
+              {resolveHealthyReviewCount(product.id || product.title, product.reviewCount).toLocaleString()}
+            </span>
           </div>
 
           <button

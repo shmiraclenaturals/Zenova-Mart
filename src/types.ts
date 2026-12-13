@@ -23,6 +23,29 @@ export const ADMIN_EMAIL = 'alijang6629@gmail.com';
 
 export const DEFAULT_PRODUCT_SOLD_COUNT = 25000;
 
+export function resolveHealthyReviewCount(seed: string, current?: unknown): number {
+  const num = Math.round(Number(current) || 0);
+  if (num >= 501 && num <= 10000000) {
+    return num;
+  }
+  const cleanSeed = (seed || 'zenova-mart').trim() || 'zenova-mart';
+  let hash = 2166136261;
+  for (let i = 0; i < cleanSeed.length; i += 1) {
+    hash ^= cleanSeed.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  const positiveHash = hash >>> 0;
+  return 515 + (positiveHash % 735);
+}
+
+export function resolveHealthyRating(current?: unknown): number {
+  const num = Number(current);
+  if (Number.isFinite(num) && num >= 4.5 && num <= 5) {
+    return Math.round(num * 10) / 10;
+  }
+  return 4.9;
+}
+
 export type StockStatus = 'in_stock' | 'low_stock' | 'out_of_stock' | 'pre_order';
 
 export type AdminRole = 'CEO' | 'Manager' | 'Admin' | 'Staff';

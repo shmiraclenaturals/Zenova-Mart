@@ -50,6 +50,8 @@ import {
   OrderStatus,
   Product,
   ProductReview,
+  resolveHealthyRating,
+  resolveHealthyReviewCount,
   ReviewTag,
   StockStatus,
   StoreConfig,
@@ -189,6 +191,8 @@ export function subscribeProducts(
           id: d.id,
           ...raw,
           soldCount: DEFAULT_PRODUCT_SOLD_COUNT,
+          rating: resolveHealthyRating(raw.rating),
+          reviewCount: resolveHealthyReviewCount(d.id || raw.title, raw.reviewCount),
           imageUrl: normalizeAssetUrl(raw.imageUrl),
           gallery: Array.isArray(raw.gallery)
             ? raw.gallery.map((g) => normalizeAssetUrl(g))
@@ -307,8 +311,8 @@ export async function createProduct(
       isAvailable: resolvedAvailable,
       sku: generatedSku,
       soldCount: DEFAULT_PRODUCT_SOLD_COUNT,
-      rating: Math.min(5, Math.max(0, Number(input.rating || 4.8))),
-      reviewCount: Math.max(0, Math.round(Number(input.reviewCount || 1))),
+      rating: resolveHealthyRating(input.rating),
+      reviewCount: resolveHealthyReviewCount(safeId, input.reviewCount),
       imageUrl: safePrimaryImg,
       gallery: resolvedGallery,
       colors: cleanColors,
@@ -422,8 +426,8 @@ export async function updateProductDetails(
         discountPercent: Math.min(99, Math.max(0, Math.round(Number(updates.discountPercent) || 0))),
         stock: cleanStock,
         soldCount: DEFAULT_PRODUCT_SOLD_COUNT,
-        rating: Math.min(5, Math.max(0, Number(product.rating || 4.8))),
-        reviewCount: Math.max(0, Math.round(Number(product.reviewCount || 1))),
+        rating: resolveHealthyRating(product.rating),
+        reviewCount: resolveHealthyReviewCount(product.id, product.reviewCount),
         imageUrl: resolvedImageUrl,
         gallery: resolvedGallery,
         colors: cleanColors,
@@ -453,6 +457,8 @@ export async function updateProductDetails(
         discountPercent: Math.min(99, Math.max(0, Math.round(Number(updates.discountPercent) || 0))),
         stock: cleanStock,
         soldCount: DEFAULT_PRODUCT_SOLD_COUNT,
+        rating: resolveHealthyRating(product.rating),
+        reviewCount: resolveHealthyReviewCount(product.id, product.reviewCount),
         stockStatus: updates.stockStatus,
         isAvailable: Boolean(updates.isAvailable),
         ...(updates.sku !== undefined ? { sku: updates.sku.trim().slice(0, 40) } : {}),
@@ -521,8 +527,8 @@ function buildAllowlistedSeedProductPayload(
     discountPercent: Math.min(99, Math.max(0, Math.round(Number(merged.discountPercent) || 0))),
     stock,
     soldCount: DEFAULT_PRODUCT_SOLD_COUNT,
-    rating: Math.min(5, Math.max(0, Number(merged.rating) || 4.8)),
-    reviewCount: Math.min(10000000, Math.max(0, Math.round(Number(merged.reviewCount) || 1))),
+    rating: resolveHealthyRating(merged.rating),
+    reviewCount: resolveHealthyReviewCount(merged.id || merged.title, merged.reviewCount),
     imageUrl: primaryImg,
     gallery,
     colors,
@@ -644,7 +650,14 @@ export async function syncAllProductsSoldAndBrand(brandName: string): Promise<nu
       const data = docSnap.data();
       const currSold = Number(data?.soldCount);
       const currBrand = typeof data?.brand === 'string' ? data.brand.trim() : '';
-      return currSold !== DEFAULT_PRODUCT_SOLD_COUNT || currBrand !== cleanBrand;
+      const currReviews = Math.round(Number(data?.reviewCount) || 0);
+      const currRating = Number(data?.rating) || 0;
+      return (
+        currSold !== DEFAULT_PRODUCT_SOLD_COUNT ||
+        currBrand !== cleanBrand ||
+        currReviews < 501 ||
+        currRating < 4.5
+      );
     });
     if (targets.length === 0) return 0;
 
@@ -654,9 +667,13 @@ export async function syncAllProductsSoldAndBrand(brandName: string): Promise<nu
       const chunk = targets.slice(i, i + BATCH_SIZE);
       const batch = writeBatch(db);
       chunk.forEach((docSnap) => {
+        const data = docSnap.data();
+        const seedKey = docSnap.id || String(data?.title || '');
         batch.update(doc(db, 'products', docSnap.id), {
           soldCount: DEFAULT_PRODUCT_SOLD_COUNT,
           brand: cleanBrand,
+          rating: resolveHealthyRating(data?.rating),
+          reviewCount: resolveHealthyReviewCount(seedKey, data?.reviewCount),
           updatedAt: serverTimestamp(),
         });
       });
@@ -2314,11 +2331,8 @@ export async function restoreStoreBackup(
             ? 0
             : Math.min(1000000, Math.max(0, Math.round(Number(prod.stock) || 0)));
         const soldCount = DEFAULT_PRODUCT_SOLD_COUNT;
-        const rating = Math.min(5, Math.max(0, Number(prod.rating) || 4.8));
-        const reviewCount = Math.min(
-          10000000,
-          Math.max(0, Math.round(Number(prod.reviewCount) || 1))
-        );
+        const rating = resolveHealthyRating(prod.rating);
+        const reviewCount = resolveHealthyReviewCount(prodId, prod.reviewCount);
 
         const rawGallery = Array.isArray(prod.gallery)
           ? prod.gallery.map((img) => sanitizeImageCandidate(img, '')).filter(Boolean).slice(0, 6)
@@ -2726,7 +2740,7 @@ export async function importMarkazCatalogBatch(input: {
             stock,
             soldCount: DEFAULT_PRODUCT_SOLD_COUNT,
             rating: 4.9,
-            reviewCount: 1,
+            reviewCount: resolveHealthyReviewCount(docId, 0),
             imageUrl: primaryImg,
             gallery,
             colors,

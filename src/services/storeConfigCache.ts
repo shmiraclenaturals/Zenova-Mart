@@ -5,6 +5,8 @@ import {
   DEFAULT_STORE_CONFIG,
   GeoCitationPolicy,
   Product,
+  resolveHealthyRating,
+  resolveHealthyReviewCount,
   StoreConfig,
 } from '../types';
 import { safeExternalUrl, safeLogoSrc } from '../utils/whatsapp';
@@ -376,8 +378,8 @@ function compactProductForCache(p: Product): Product {
     isAvailable: p.isAvailable,
     sku: p.sku,
     soldCount: Number(p.soldCount) || 25000,
-    rating: Number(p.rating) || 4.8,
-    reviewCount: Number(p.reviewCount) || 0,
+    rating: resolveHealthyRating(p.rating),
+    reviewCount: resolveHealthyReviewCount(p.id || p.title, p.reviewCount),
     imageUrl: p.imageUrl || '',
     gallery: Array.isArray(p.gallery) ? p.gallery.slice(0, 4) : [],
     colors: Array.isArray(p.colors) ? p.colors.slice(0, 8) : [],
@@ -406,6 +408,8 @@ export function readCachedCatalogFast(): {
           .filter((p) => Boolean(p && p.id && p.title))
           .map((p) => ({
             ...p,
+            rating: resolveHealthyRating(p.rating),
+            reviewCount: resolveHealthyReviewCount(p.id || p.title, p.reviewCount),
             imageUrl: normalizeFastAssetUrl(p.imageUrl),
             gallery: Array.isArray(p.gallery)
               ? p.gallery.map((g) => normalizeFastAssetUrl(g))
@@ -564,6 +568,13 @@ function normalizeFastAssetUrl(raw: unknown): string {
   if (!clean) return '';
   if (clean.startsWith('./src/assets/')) return `/${clean.slice(2)}`;
   if (clean.startsWith('src/assets/')) return `/${clean}`;
+  if (typeof window !== 'undefined' && clean.startsWith('https://')) {
+    const mapped = (window as Window & { __zenovaOptImageMap?: Record<string, string> })
+      .__zenovaOptImageMap?.[clean];
+    if (mapped && mapped.startsWith('/assets/opt/')) {
+      return mapped;
+    }
+  }
   return clean;
 }
 
@@ -576,13 +587,19 @@ function mapRawCatalogPayload(payload: FastCatalogApiResponse): {
     hydrateOptImageMap(payload.optImages);
   }
   const products: Product[] = (payload.products || [])
-    .map((raw) => ({
-      ...(raw as unknown as Product),
-      imageUrl: normalizeFastAssetUrl(raw.imageUrl),
-      gallery: Array.isArray(raw.gallery)
-        ? raw.gallery.map((g) => normalizeFastAssetUrl(g))
-        : [],
-    }))
+    .map((raw) => {
+      const id = String(raw.id || '');
+      const title = String(raw.title || '');
+      return {
+        ...(raw as unknown as Product),
+        rating: resolveHealthyRating(raw.rating),
+        reviewCount: resolveHealthyReviewCount(id || title, raw.reviewCount),
+        imageUrl: normalizeFastAssetUrl(raw.imageUrl),
+        gallery: Array.isArray(raw.gallery)
+          ? raw.gallery.map((g) => normalizeFastAssetUrl(g))
+          : [],
+      };
+    })
     .filter((p) => Boolean(p.id && p.title) && p.isActive !== false);
 
   const categories: CategoryRecord[] = (payload.categories || [])
@@ -697,6 +714,8 @@ export async function fetchPublicCatalogFast(): Promise<{
         return {
           ...(raw as unknown as Omit<Product, 'id'>),
           id: docId,
+          rating: resolveHealthyRating(raw.rating),
+          reviewCount: resolveHealthyReviewCount(docId || String(raw.title || ''), raw.reviewCount),
           imageUrl: normalizeFastAssetUrl(raw.imageUrl),
           gallery: Array.isArray(raw.gallery)
             ? raw.gallery.map((g) => normalizeFastAssetUrl(g))

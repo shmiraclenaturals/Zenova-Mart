@@ -50,6 +50,26 @@ function normalizeBuildAssetPath(raw: unknown): string {
   return clean;
 }
 
+function resolveBuildHealthyReviewCount(seed: string, current: unknown): number {
+  const num = Math.round(Number(current) || 0);
+  if (num >= 501 && num <= 10000000) return num;
+  const cleanSeed = (seed || 'zenova-mart').trim() || 'zenova-mart';
+  let hash = 2166136261;
+  for (let i = 0; i < cleanSeed.length; i += 1) {
+    hash ^= cleanSeed.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return 515 + ((hash >>> 0) % 735);
+}
+
+function resolveBuildHealthyRating(current: unknown): number {
+  const num = Number(current);
+  if (Number.isFinite(num) && num >= 4.5 && num <= 5) {
+    return Math.round(num * 10) / 10;
+  }
+  return 4.9;
+}
+
 const OPT_HOST_ALLOWLIST = new Set([
   'www.markaz.app',
   'static.markaz.app',
@@ -117,8 +137,8 @@ async function generateStaticCatalogSnapshot(rootDir: string, distDir: string): 
           ...(typeof raw.isAvailable === 'boolean' ? {isAvailable: raw.isAvailable} : {}),
           ...(raw.sku ? {sku: raw.sku} : {}),
           soldCount: Number(raw.soldCount) || 25000,
-          rating: Number(raw.rating) || 4.8,
-          reviewCount: Number(raw.reviewCount) || 0,
+          rating: resolveBuildHealthyRating(raw.rating),
+          reviewCount: resolveBuildHealthyReviewCount(docId || String(raw.title || ''), raw.reviewCount),
           imageUrl,
           gallery: imageUrl ? [imageUrl] : [],
           colors: Array.isArray(raw.colors) ? raw.colors.slice(0, 6) : [],
@@ -212,9 +232,9 @@ async function generateStaticCatalogSnapshot(rootDir: string, distDir: string): 
 
       const urlsToOptimize: string[] = [];
       const seenUrls = new Set<string>();
-      for (const prod of compactProducts.slice(0, 60)) {
-        const candidate = typeof prod.imageUrl === 'string' ? prod.imageUrl.trim() : '';
-        if (!candidate || seenUrls.has(candidate)) continue;
+      const queueExternalUrl = (rawUrl: unknown) => {
+        const candidate = typeof rawUrl === 'string' ? rawUrl.trim() : '';
+        if (!candidate || seenUrls.has(candidate)) return;
         try {
           const parsed = new URL(candidate);
           if (parsed.protocol === 'https:' && OPT_HOST_ALLOWLIST.has(parsed.hostname.toLowerCase())) {
@@ -223,6 +243,23 @@ async function generateStaticCatalogSnapshot(rootDir: string, distDir: string): 
           }
         } catch {
           // skip non-HTTP URLs
+        }
+      };
+
+      for (const prod of compactProducts.slice(0, 60)) {
+        queueExternalUrl(prod.imageUrl);
+      }
+      for (const cat of categories) {
+        queueExternalUrl(cat.imageUrl);
+        if (Array.isArray(cat.subcategories)) {
+          for (const sub of cat.subcategories as Array<Record<string, unknown>>) {
+            queueExternalUrl(sub.imageUrl);
+          }
+        }
+      }
+      if (storeConfig && storeConfig.quickTabImages && typeof storeConfig.quickTabImages === 'object') {
+        for (const qImg of Object.values(storeConfig.quickTabImages as Record<string, unknown>)) {
+          queueExternalUrl(qImg);
         }
       }
 
@@ -260,6 +297,28 @@ async function generateStaticCatalogSnapshot(rootDir: string, distDir: string): 
         await Promise.all(
           Array.from({length: Math.min(concurrency, urlsToOptimize.length)}, () => worker())
         );
+
+        // Directly rewrite category, subcategory & quick-tab external URLs to local CDN WebP
+        for (const cat of categories) {
+          if (typeof cat.imageUrl === 'string' && optImages[cat.imageUrl]) {
+            cat.imageUrl = optImages[cat.imageUrl];
+          }
+          if (Array.isArray(cat.subcategories)) {
+            for (const sub of cat.subcategories as Array<Record<string, unknown>>) {
+              if (typeof sub.imageUrl === 'string' && optImages[sub.imageUrl]) {
+                sub.imageUrl = optImages[sub.imageUrl];
+              }
+            }
+          }
+        }
+        if (storeConfig && storeConfig.quickTabImages && typeof storeConfig.quickTabImages === 'object') {
+          const qt = storeConfig.quickTabImages as Record<string, unknown>;
+          for (const [k, v] of Object.entries(qt)) {
+            if (typeof v === 'string' && optImages[v]) {
+              qt[k] = optImages[v];
+            }
+          }
+        }
       }
     } catch {
       // sharp optional fallback
@@ -336,6 +395,11 @@ export default defineConfig(() => {
               }
             }
 
+            finalHtml = finalHtml.replace(
+              '<link rel="preload" as="script" href="./boot.js" />',
+              '<link rel="preload" as="script" href="./boot.js" />\n    <link rel="preload" as="fetch" href="./catalog-snapshot.json" crossorigin="anonymous" />'
+            );
+
             fs.writeFileSync(indexHtmlPath, finalHtml, 'utf8');
             fs.copyFileSync(indexHtmlPath, path.resolve(distDir, '404.html'));
           }
@@ -366,7 +430,6 @@ export default defineConfig(() => {
             if (id.includes('node_modules/firebase') || id.includes('node_modules/@firebase')) {
               return 'vendor-firebase-core';
             }
-            if (id.includes('node_modules/lucide-react')) return 'vendor-icons';
             if (
               id.includes('node_modules/react-dom') ||
               id.includes('node_modules/react/') ||

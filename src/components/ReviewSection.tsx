@@ -20,7 +20,13 @@ import {
   removeProductReview,
   subscribeProductReviews,
 } from '../services/firestoreService';
-import { Product, ProductReview, ReviewTag } from '../types';
+import {
+  Product,
+  ProductReview,
+  resolveHealthyRating,
+  resolveHealthyReviewCount,
+  ReviewTag,
+} from '../types';
 import { getColorHex, resolveColorGalleryIndex } from '../utils/colorMapping';
 import { compressReviewImage } from '../utils/imageProcessor';
 import { checkClientRateLimit, recordClientSubmission } from '../utils/antiSpam';
@@ -248,14 +254,19 @@ export const ReviewSection: React.FC<ReviewSectionProps> = ({
     return [...mappedLive, ...sampleReviews];
   }, [liveReviews, sampleReviews]);
 
-  const effectiveReviewCount = product.reviewCount + liveReviews.length;
+  const baseReviewCount = resolveHealthyReviewCount(
+    product.id || product.title,
+    product.reviewCount
+  );
+  const baseRating = resolveHealthyRating(product.rating);
+  const effectiveReviewCount = baseReviewCount + liveReviews.length;
   const effectiveRating = useMemo(() => {
-    if (liveReviews.length === 0) return product.rating;
-    const baseWeight = Math.max(1, product.reviewCount || 1);
+    if (liveReviews.length === 0) return baseRating;
+    const baseWeight = Math.max(1, baseReviewCount);
     const liveSum = liveReviews.reduce((acc, r) => acc + r.rating, 0);
-    const avg = (product.rating * baseWeight + liveSum) / (baseWeight + liveReviews.length);
+    const avg = (baseRating * baseWeight + liveSum) / (baseWeight + liveReviews.length);
     return Math.min(5, Math.max(1, Number(avg.toFixed(1))));
-  }, [liveReviews, product.rating, product.reviewCount]);
+  }, [baseRating, baseReviewCount, liveReviews]);
 
   useEffect(() => {
     onReviewStatsChange?.({ rating: effectiveRating, count: effectiveReviewCount });

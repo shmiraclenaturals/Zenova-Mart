@@ -1160,6 +1160,22 @@ async function fetchPublicCatalogPayload(): Promise<CachedPublicCatalogPayload |
 
       if (!prodRows && !catRows) return publicCatalogCache?.data || null;
 
+      const resolveServerHealthyReviewCount = (seed: string, current: unknown): number => {
+        const num = Math.round(Number(current) || 0);
+        if (num >= 501 && num <= 10000000) return num;
+        const cleanSeed = (seed || 'zenova-mart').trim() || 'zenova-mart';
+        let hash = 2166136261;
+        for (let i = 0; i < cleanSeed.length; i += 1) {
+          hash ^= cleanSeed.charCodeAt(i);
+          hash = Math.imul(hash, 16777619);
+        }
+        return 515 + ((hash >>> 0) % 735);
+      };
+      const resolveServerHealthyRating = (current: unknown): number => {
+        const num = Number(current);
+        return Number.isFinite(num) && num >= 4.5 && num <= 5 ? Math.round(num * 10) / 10 : 4.9;
+      };
+
       const products = (prodRows || [])
         .filter((row) => Boolean(row.document?.name && row.document?.fields))
         .map((row): Record<string, unknown> => {
@@ -1168,6 +1184,12 @@ async function fetchPublicCatalogPayload(): Promise<CachedPublicCatalogPayload |
           return {
             ...raw,
             id: docId,
+            soldCount: Number(raw.soldCount) || 25000,
+            rating: resolveServerHealthyRating(raw.rating),
+            reviewCount: resolveServerHealthyReviewCount(
+              docId || String(raw.title || ''),
+              raw.reviewCount
+            ),
             imageUrl: normalizeServerAssetPath(raw.imageUrl),
             gallery: Array.isArray(raw.gallery)
               ? raw.gallery.map((g) => normalizeServerAssetPath(g))

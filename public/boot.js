@@ -23,7 +23,8 @@
     } else {
       window.__zenovaSnapshotPromise = fetch('./catalog-snapshot.json', {
         method: 'GET',
-        cache: 'no-cache',
+        mode: 'cors',
+        credentials: 'same-origin',
       })
         .then(function (r) {
           var ct = r.headers.get('content-type') || '';

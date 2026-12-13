@@ -23,6 +23,8 @@ import {
   DEFAULT_STORE_CONFIG,
   OrderChannel,
   Product,
+  resolveHealthyRating,
+  resolveHealthyReviewCount,
   StoreConfig,
   WHATSAPP_NUMBERS,
 } from '../types';
@@ -99,8 +101,8 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   const [secondsLeft, setSecondsLeft] = useState(33 * 3600 + 8 * 60 + 15);
   const [copiedPid, setCopiedPid] = useState(false);
   const [reviewStats, setReviewStats] = useState({
-    rating: product.rating,
-    count: product.reviewCount,
+    rating: resolveHealthyRating(product.rating),
+    count: resolveHealthyReviewCount(product.id || product.title, product.reviewCount),
   });
   const [openAllReviewsTrigger, setOpenAllReviewsTrigger] = useState(0);
   const [waModalTarget, setWaModalTarget] = useState<{
@@ -145,7 +147,10 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
     setQuantity(1);
     setAddedFeedback(false);
     setCopiedPid(false);
-    setReviewStats({ rating: product.rating, count: product.reviewCount });
+    setReviewStats({
+      rating: resolveHealthyRating(product.rating),
+      count: resolveHealthyReviewCount(product.id || product.title, product.reviewCount),
+    });
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }, [product.id]);
 
