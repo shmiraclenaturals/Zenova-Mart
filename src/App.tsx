@@ -1553,7 +1553,12 @@ function ZenovaMartApp() {
           products={adminProducts}
           categories={mergedCategories}
           storeConfig={storeConfig}
-          onBackToStore={() => setViewMode('store')}
+          onBackToStore={() => {
+            setViewMode('store');
+            if (window.location.pathname.toLowerCase().startsWith('/admin') || window.location.search.includes('view=admin')) {
+              window.history.pushState(null, '', '/');
+            }
+          }}
         />
       </Suspense>
     );
@@ -3045,6 +3050,7 @@ function ZenovaMartApp() {
               <button
                 type="button"
                 onClick={() => {
+                  loadLiveBackendRef.current?.();
                   setViewMode('admin');
                   window.scrollTo({ top: 0, behavior: 'smooth' });
                 }}

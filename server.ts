@@ -278,11 +278,11 @@ async function authenticateFirebaseBearer(
       users?: Array<{ localId?: string; email?: string; emailVerified?: boolean }>;
     };
     const u = data.users?.[0];
-    if (!u?.localId || !u.email || !u.emailVerified) return null;
+    if (!u?.localId) return null;
     return {
       uid: u.localId,
-      email: u.email.toLowerCase(),
-      emailVerified: true,
+      email: (u.email || '').toLowerCase(),
+      emailVerified: Boolean(u.emailVerified),
       idToken,
     };
   } catch {
@@ -290,30 +290,148 @@ async function authenticateFirebaseBearer(
   }
 }
 
-async function verifyIsFirestoreAdmin(user: VerifiedFirebaseUser): Promise<boolean> {
-  if (user.email === BOOTSTRAPPED_ADMIN_EMAIL) return true;
-  try {
-    const url = `https://firestore.googleapis.com/v1/projects/${firebaseConfig.projectId}/databases/${firebaseConfig.firestoreDatabaseId}/documents/admins/${encodeURIComponent(user.uid)}`;
-    const res = await fetch(url, {
-      headers: { Authorization: `Bearer ${user.idToken}` },
-      signal: AbortSignal.timeout(3000),
-    });
-    if (!res.ok) return false;
-    const json = (await res.json()) as {
-      fields?: { status?: { stringValue?: string } };
-    };
-    const status = json.fields?.status?.stringValue;
-    return !status || status === 'Active';
-  } catch {
-    return false;
+interface VerifiedAdminUser extends VerifiedFirebaseUser {
+  role: 'CEO' | 'Manager' | 'Admin' | 'Staff';
+  isRootOwner: boolean;
+}
+
+interface AdminRequest extends express.Request {
+  adminUser?: VerifiedAdminUser;
+}
+
+async function resolveVerifiedAdminAccess(
+  user: VerifiedFirebaseUser
+): Promise<{
+  authorized: boolean;
+  role?: 'CEO' | 'Manager' | 'Admin' | 'Staff';
+  isRootOwner: boolean;
+}> {
+  if (user.email === BOOTSTRAPPED_ADMIN_EMAIL) {
+    return { authorized: true, role: 'CEO', isRootOwner: true };
   }
+
+  try {
+    const adminUrl = assertSafeGoogleApiUrl(
+      `https://firestore.googleapis.com/v1/projects/${firebaseConfig.projectId}/databases/${firebaseConfig.firestoreDatabaseId}/documents/admins/${encodeURIComponent(user.uid)}`
+    );
+    const adminRes = await fetch(adminUrl, {
+      headers: { Authorization: `Bearer ${user.idToken}` },
+      redirect: 'error',
+      signal: AbortSignal.timeout(3500),
+    });
+    if (adminRes.ok) {
+      const json = (await adminRes.json()) as {
+        fields?: { status?: { stringValue?: string }; role?: { stringValue?: string } };
+      };
+      const status = json.fields?.status?.stringValue;
+      if (status && status !== 'Active') {
+        return { authorized: false, isRootOwner: false };
+      }
+      const rawRole = json.fields?.role?.stringValue;
+      const role: 'CEO' | 'Manager' | 'Admin' | 'Staff' =
+        rawRole === 'CEO' || rawRole === 'Manager' || rawRole === 'Admin' || rawRole === 'Staff'
+          ? rawRole
+          : 'Manager';
+      return { authorized: true, role, isRootOwner: false };
+    }
+  } catch {
+    return { authorized: false, isRootOwner: false };
+  }
+
+  // Fallback for active invited team members prior to claiming admins/{uid}
+  try {
+    const inviteId = emailToInviteIdServer(user.email);
+    const inviteUrl = assertSafeGoogleApiUrl(
+      `https://firestore.googleapis.com/v1/projects/${firebaseConfig.projectId}/databases/${firebaseConfig.firestoreDatabaseId}/documents/team_invites/${encodeURIComponent(inviteId)}`
+    );
+    const invRes = await fetch(inviteUrl, {
+      headers: { Authorization: `Bearer ${user.idToken}` },
+      redirect: 'error',
+      signal: AbortSignal.timeout(3500),
+    });
+    if (invRes.ok) {
+      const json = (await invRes.json()) as {
+        fields?: Record<string, { stringValue?: string }>;
+      };
+      const f = json.fields;
+      const invEmail = (f?.email?.stringValue || '').toLowerCase();
+      const invStatus = f?.status?.stringValue || '';
+      const invPass = f?.passwordHash?.stringValue || '';
+      const grantedByEmail = (f?.grantedByEmail?.stringValue || '').toLowerCase();
+      const claimedUid = f?.claimedUid?.stringValue || '';
+      if (
+        invEmail === user.email &&
+        invStatus === 'Active' &&
+        invPass.length >= 20 &&
+        grantedByEmail === BOOTSTRAPPED_ADMIN_EMAIL &&
+        (!claimedUid || claimedUid === user.uid)
+      ) {
+        const rawRole = f?.role?.stringValue;
+        const role: 'CEO' | 'Manager' | 'Admin' | 'Staff' =
+          rawRole === 'CEO' || rawRole === 'Manager' || rawRole === 'Admin' || rawRole === 'Staff'
+            ? rawRole
+            : 'Manager';
+        return { authorized: true, role, isRootOwner: false };
+      }
+    }
+  } catch {
+    return { authorized: false, isRootOwner: false };
+  }
+
+  return { authorized: false, isRootOwner: false };
+}
+
+async function requireAdmin(
+  req: AdminRequest,
+  res: express.Response,
+  next: express.NextFunction
+): Promise<void> {
+  const user = await authenticateFirebaseBearer(req.headers.authorization);
+  if (!user) {
+    res.status(401).json({ error: 'Authentication required' });
+    return;
+  }
+  if (!user.emailVerified || !user.email) {
+    res.status(403).json({ error: 'Forbidden: Admin role required' });
+    return;
+  }
+  const access = await resolveVerifiedAdminAccess(user);
+  if (!access.authorized || !access.role) {
+    res.status(403).json({ error: 'Forbidden: Admin role required' });
+    return;
+  }
+  req.adminUser = {
+    ...user,
+    role: access.role,
+    isRootOwner: access.isRootOwner,
+  };
+  next();
+}
+
+function requireRootAdmin(
+  req: AdminRequest,
+  res: express.Response,
+  next: express.NextFunction
+): void {
+  if (!req.adminUser) {
+    res.status(401).json({ error: 'Authentication required' });
+    return;
+  }
+  if (!req.adminUser.isRootOwner) {
+    res.status(403).json({ error: 'Forbidden: Only the primary store owner can perform this action.' });
+    return;
+  }
+  next();
 }
 
 async function fetchStoredAdminLock(idToken: string): Promise<ClaimedLockRecord | null> {
   try {
-    const url = `https://firestore.googleapis.com/v1/projects/${firebaseConfig.projectId}/databases/${firebaseConfig.firestoreDatabaseId}/documents/security_settings/admin_lock`;
+    const url = assertSafeGoogleApiUrl(
+      `https://firestore.googleapis.com/v1/projects/${firebaseConfig.projectId}/databases/${firebaseConfig.firestoreDatabaseId}/documents/security_settings/admin_lock`
+    );
     const res = await fetch(url, {
       headers: { Authorization: `Bearer ${idToken}` },
+      redirect: 'error',
       signal: AbortSignal.timeout(3000),
     });
     if (res.ok) {
@@ -341,7 +459,9 @@ async function persistAdminLock(
   createOnly: boolean
 ): Promise<boolean> {
   const docName = `projects/${firebaseConfig.projectId}/databases/${firebaseConfig.firestoreDatabaseId}/documents/security_settings/admin_lock`;
-  const commitUrl = `https://firestore.googleapis.com/v1/projects/${firebaseConfig.projectId}/databases/${firebaseConfig.firestoreDatabaseId}/documents:commit`;
+  const commitUrl = assertSafeGoogleApiUrl(
+    `https://firestore.googleapis.com/v1/projects/${firebaseConfig.projectId}/databases/${firebaseConfig.firestoreDatabaseId}/documents:commit`
+  );
   try {
     const res = await fetch(commitUrl, {
       method: 'POST',
@@ -369,6 +489,7 @@ async function persistAdminLock(
           },
         ],
       }),
+      redirect: 'error',
       signal: AbortSignal.timeout(4500),
     });
     if (res.status === 409 || res.status === 412) {
@@ -395,11 +516,18 @@ async function fetchTeamInviteByEmail(
   const clean = email.trim().toLowerCase();
   const inviteId = emailToInviteIdServer(clean);
   try {
-    const url = `https://firestore.googleapis.com/v1/projects/${firebaseConfig.projectId}/databases/${firebaseConfig.firestoreDatabaseId}/documents/team_invites/${encodeURIComponent(inviteId)}`;
+    const url = assertSafeGoogleApiUrl(
+      `https://firestore.googleapis.com/v1/projects/${firebaseConfig.projectId}/databases/${firebaseConfig.firestoreDatabaseId}/documents/team_invites/${encodeURIComponent(inviteId)}`
+    );
     const res = await fetch(url, {
       headers: { Authorization: `Bearer ${idToken}` },
+      redirect: 'error',
       signal: AbortSignal.timeout(3000),
     });
+    if (res.status === 403 || res.status === 404) {
+      teamCredentialsCache.delete(clean);
+      return null;
+    }
     if (res.ok) {
       const json = (await res.json()) as {
         fields?: Record<string, { stringValue?: string; timestampValue?: string }>;
@@ -421,18 +549,23 @@ async function fetchTeamInviteByEmail(
         teamCredentialsCache.set(rec.email, rec);
         return rec;
       }
+      teamCredentialsCache.delete(clean);
+      return null;
     }
   } catch {
-    // fallback to cache
+    // fail closed for access checks on error
   }
-  return teamCredentialsCache.get(clean) || null;
+  return null;
 }
 
 async function syncTeamInvitesIntoCache(idToken: string): Promise<void> {
   try {
-    const url = `https://firestore.googleapis.com/v1/projects/${firebaseConfig.projectId}/databases/${firebaseConfig.firestoreDatabaseId}/documents/team_invites?pageSize=100`;
+    const url = assertSafeGoogleApiUrl(
+      `https://firestore.googleapis.com/v1/projects/${firebaseConfig.projectId}/databases/${firebaseConfig.firestoreDatabaseId}/documents/team_invites?pageSize=100`
+    );
     const res = await fetch(url, {
       headers: { Authorization: `Bearer ${idToken}` },
+      redirect: 'error',
       signal: AbortSignal.timeout(3500),
     });
     if (!res.ok) return;
@@ -442,12 +575,13 @@ async function syncTeamInvitesIntoCache(idToken: string): Promise<void> {
         fields?: Record<string, { stringValue?: string; timestampValue?: string }>;
       }>;
     };
+    const nextEntries = new Map<string, TeamCredentialRecord>();
     for (const d of json.documents || []) {
       const f = d.fields;
       const email = f?.email?.stringValue?.toLowerCase();
       if (!email) continue;
       const inviteId = (d.name || '').split('/').pop() || emailToInviteIdServer(email);
-      teamCredentialsCache.set(email, {
+      nextEntries.set(email, {
         inviteId,
         name: f?.name?.stringValue || 'Team Member',
         email,
@@ -459,6 +593,10 @@ async function syncTeamInvitesIntoCache(idToken: string): Promise<void> {
         grantedByEmail: f?.grantedByEmail?.stringValue || BOOTSTRAPPED_ADMIN_EMAIL,
         createdAt: f?.createdAt?.timestampValue,
       });
+    }
+    teamCredentialsCache.clear();
+    for (const [k, v] of nextEntries.entries()) {
+      teamCredentialsCache.set(k, v);
     }
     teamCacheWarmed = true;
   } catch {
@@ -1450,7 +1588,9 @@ async function startServer() {
     }
 
     if (
-      (req.path.startsWith('/admin-lock') || req.path.startsWith('/admin-team')) &&
+      (req.path.startsWith('/admin') ||
+        req.path.startsWith('/admin-lock') ||
+        req.path.startsWith('/admin-team')) &&
       ['POST', 'PUT', 'PATCH', 'DELETE'].includes(req.method)
     ) {
       const hasCustomHeader = req.headers['x-requested-with'] === 'XMLHttpRequest';
@@ -1463,11 +1603,12 @@ async function startServer() {
     next();
   });
 
+  app.use('/api/admin', express.json({ limit: '16kb' }));
   app.use('/api/admin-lock', express.json({ limit: '16kb' }));
   app.use('/api/admin-team', express.json({ limit: '16kb' }));
 
   // Block NoSQL operators ($) and prototype pollution keys on all admin JSON endpoints
-  app.use(['/api/admin-lock', '/api/admin-team'], (req, res, next) => {
+  app.use(['/api/admin', '/api/admin-lock', '/api/admin-team'], (req, res, next) => {
     if (req.body && hasUnsafeNoSqlKeys(req.body)) {
       res.status(400).json({ error: 'Malformed or disallowed request payload keys.' });
       return;
@@ -1475,25 +1616,22 @@ async function startServer() {
     next();
   });
 
-  app.get('/api/admin-lock/public-status', (_req, res) => {
-    const envPass = (process.env.ADMIN_PANEL_PASSWORD || '').trim();
-    const envOverride = envPass.length > 0;
-    const lockConfigured = envOverride || Boolean(claimedLockCache?.passwordHash);
-    res.status(200).json({ lockConfigured, envOverride });
+  // Enforce verified Admin role on EVERY admin route (unauthenticated -> 401, non-admin -> 403)
+  app.use(['/api/admin', '/api/admin-lock', '/api/admin-team'], requireAdmin);
+
+  app.get('/api/admin/session', (req: AdminRequest, res) => {
+    const adminUser = req.adminUser!;
+    res.status(200).json({
+      ok: true,
+      uid: adminUser.uid,
+      email: adminUser.email,
+      role: adminUser.role,
+      isRootOwner: adminUser.isRootOwner,
+    });
   });
 
-  app.get('/api/admin-lock/status', async (req, res) => {
-    const user = await authenticateFirebaseBearer(req.headers.authorization);
-    if (!user) {
-      res.status(401).json({ error: 'Authentication required' });
-      return;
-    }
-    const isAdm = await verifyIsFirestoreAdmin(user);
-    if (!isAdm) {
-      res.status(403).json({ error: 'Admin role required' });
-      return;
-    }
-
+  app.get('/api/admin-lock/status', async (req: AdminRequest, res) => {
+    const user = req.adminUser!;
     const envPass = (process.env.ADMIN_PANEL_PASSWORD || '').trim();
     const envOverride = envPass.length > 0;
     const stored = envOverride ? null : await fetchStoredAdminLock(user.idToken);
@@ -1501,7 +1639,7 @@ async function startServer() {
     const vaultToken = extractVaultToken(req);
     const unlocked = vaultToken ? verifyVaultToken(vaultToken, user.uid, user.email) : false;
 
-    if (user.email === BOOTSTRAPPED_ADMIN_EMAIL) {
+    if (user.isRootOwner) {
       void syncTeamInvitesIntoCache(user.idToken);
     } else {
       void fetchTeamInviteByEmail(user.email, user.idToken);
@@ -1510,18 +1648,16 @@ async function startServer() {
     res.status(200).json({
       lockConfigured,
       envOverride,
-      canConfigureLock: user.email === BOOTSTRAPPED_ADMIN_EMAIL && !envOverride,
+      canConfigureLock: user.isRootOwner && !envOverride,
       unlocked,
       rosterLocked: Boolean(stored?.rosterLocked ?? claimedLockCache?.rosterLocked),
+      role: user.role,
+      isRootOwner: user.isRootOwner,
     });
   });
 
-  app.post('/api/admin-lock/roster-lock', async (req, res) => {
-    const user = await authenticateFirebaseBearer(req.headers.authorization);
-    if (!user || user.email !== BOOTSTRAPPED_ADMIN_EMAIL) {
-      res.status(403).json({ error: 'Only the root owner can change Admin Roster Lock.' });
-      return;
-    }
+  app.post('/api/admin-lock/roster-lock', requireRootAdmin, async (req: AdminRequest, res) => {
+    const user = req.adminUser!;
     const vaultToken = extractVaultToken(req);
     if (!vaultToken || !verifyVaultToken(vaultToken, user.uid, user.email)) {
       res.status(401).json({ error: 'Unlock the Admin Panel first.' });
@@ -1547,12 +1683,13 @@ async function startServer() {
     res.status(200).json({ ok: true, rosterLocked: nextLocked });
   });
 
-  app.post('/api/admin-lock/logout', (_req, res) => {
+  app.post('/api/admin-lock/logout', (_req: AdminRequest, res) => {
     clearVaultHttpOnlyCookie(res);
     res.status(200).json({ ok: true });
   });
 
-  app.post('/api/admin-lock/login-credentials', (req, res) => {
+  app.post('/api/admin-lock/login-credentials', async (req: AdminRequest, res) => {
+    const user = req.adminUser!;
     const body = req.body as { email?: unknown; password?: unknown };
     const emailInput = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '';
     const password = typeof body?.password === 'string' ? body.password : '';
@@ -1571,14 +1708,17 @@ async function startServer() {
       res.status(400).json({ error: 'Please enter a valid Gmail address.' });
       return;
     }
+    if (emailInput !== user.email) {
+      res.status(403).json({ error: 'Entered Gmail does not match your signed-in Admin Gmail.' });
+      return;
+    }
     if (!password || password.length < 6 || password.length > 128) {
       res.status(400).json({ error: 'Password must be at least 6 characters.' });
       return;
     }
 
-    const envPass = (process.env.ADMIN_PANEL_PASSWORD || '').trim();
-
-    if (emailInput === BOOTSTRAPPED_ADMIN_EMAIL) {
+    if (user.isRootOwner) {
+      const envPass = (process.env.ADMIN_PANEL_PASSWORD || '').trim();
       if (envPass.length > 0) {
         if (!verifyEnvPassword(password, envPass)) {
           res.status(401).json({ error: 'Incorrect Gmail or Admin Panel password.' });
@@ -1593,82 +1733,56 @@ async function startServer() {
         return;
       }
 
-      if (claimedLockCache?.passwordHash) {
-        if (!verifyPasswordHash(password, claimedLockCache.passwordHash)) {
-          res.status(401).json({ error: 'Incorrect Gmail or Admin Panel password.' });
-          return;
-        }
-        res.status(200).json({
-          mode: 'verified_preauth',
-          email: emailInput,
-          role: 'CEO',
-          preAuthToken: signPreAuthToken(emailInput, 'CEO'),
-        });
+      const stored = await fetchStoredAdminLock(user.idToken);
+      if (!stored?.passwordHash) {
+        res.status(400).json({ error: 'Admin lock password is not configured yet.' });
         return;
       }
-
-      // First-run or server restart prior to owner Firestore hydration
-      res.status(200).json({
-        mode: 'gmail_challenge',
-        email: emailInput,
-        role: 'CEO',
-      });
-      return;
-    }
-
-    const teamRec = teamCredentialsCache.get(emailInput);
-    if (teamRec) {
-      if (teamRec.status !== 'Active') {
-        res.status(403).json({ error: 'This team account has been suspended by the Admin.' });
-        return;
-      }
-      if (!teamRec.passwordHash) {
-        res.status(401).json({
-          error: 'No password assigned to this team member yet. Ask the CEO to set one in Team & Security.',
-        });
-        return;
-      }
-      if (!verifyPasswordHash(password, teamRec.passwordHash)) {
-        res.status(401).json({ error: 'Incorrect Gmail or password.' });
+      if (!verifyPasswordHash(password, stored.passwordHash)) {
+        res.status(401).json({ error: 'Incorrect Gmail or Admin Panel password.' });
         return;
       }
       res.status(200).json({
         mode: 'verified_preauth',
         email: emailInput,
-        role: teamRec.role,
-        preAuthToken: signPreAuthToken(emailInput, teamRec.role),
+        role: 'CEO',
+        preAuthToken: signPreAuthToken(emailInput, 'CEO'),
       });
       return;
     }
 
-    // Only allow strict Step 2 Gmail verification if server cache hasn't been warmed yet
-    if (!teamCacheWarmed && !claimedLockCache && teamCredentialsCache.size === 0) {
-      res.status(200).json({
-        mode: 'gmail_challenge',
-        email: emailInput,
+    const invite = await fetchTeamInviteByEmail(user.email, user.idToken);
+    if (!invite || invite.status !== 'Active') {
+      res.status(403).json({ error: 'This team account is not active.' });
+      return;
+    }
+    if (!invite.passwordHash) {
+      res.status(401).json({
+        error: 'No password assigned to this team member yet. Ask the CEO to set one in Team & Security.',
       });
       return;
     }
-
-    res.status(401).json({
-      error: 'Access denied. Only the owner or team members invited with Gmail & Password can sign in.',
+    if (!verifyPasswordHash(password, invite.passwordHash)) {
+      res.status(401).json({ error: 'Incorrect Gmail or password.' });
+      return;
+    }
+    res.status(200).json({
+      mode: 'verified_preauth',
+      email: emailInput,
+      role: invite.role,
+      preAuthToken: signPreAuthToken(emailInput, invite.role),
     });
   });
 
-  app.post('/api/admin-lock/exchange-preauth', async (req, res) => {
-    const user = await authenticateFirebaseBearer(req.headers.authorization);
-    if (!user) {
-      res.status(401).json({ error: 'Authentication required' });
-      return;
-    }
+  app.post('/api/admin-lock/exchange-preauth', async (req: AdminRequest, res) => {
+    const user = req.adminUser!;
     const body = req.body as { preAuthToken?: unknown };
     const preAuthToken = typeof body?.preAuthToken === 'string' ? body.preAuthToken : '';
     if (!preAuthToken || !verifyPreAuthToken(preAuthToken, user.email)) {
       res.status(401).json({ error: 'Verified Gmail does not match the unlocked credentials.' });
       return;
     }
-    const isAdm = await verifyIsFirestoreAdmin(user);
-    if (user.email !== BOOTSTRAPPED_ADMIN_EMAIL) {
+    if (!user.isRootOwner) {
       const invite = await fetchTeamInviteByEmail(user.email, user.idToken);
       if (
         !invite ||
@@ -1681,12 +1795,7 @@ async function startServer() {
         });
         return;
       }
-      if (!isAdm && !invite) {
-        res.status(403).json({ error: 'Active team authorization required.' });
-        return;
-      }
-    }
-    if (user.email === BOOTSTRAPPED_ADMIN_EMAIL) {
+    } else {
       void syncTeamInvitesIntoCache(user.idToken);
     }
     const vaultToken = signVaultToken(user.email, user.uid);
@@ -1694,22 +1803,14 @@ async function startServer() {
     res.status(200).json({ vaultToken });
   });
 
-  app.post('/api/admin-lock/setup', async (req, res) => {
+  app.post('/api/admin-lock/setup', requireRootAdmin, async (req: AdminRequest, res) => {
     const setupRetry = checkRateLimit(`setup:${req.ip || 'unknown'}`, 10, 5 * 60 * 1000);
     if (setupRetry > 0) {
       res.setHeader('Retry-After', String(setupRetry));
       res.status(429).json({ error: 'Too many setup attempts. Please try again shortly.' });
       return;
     }
-    const user = await authenticateFirebaseBearer(req.headers.authorization);
-    if (!user) {
-      res.status(401).json({ error: 'Authentication required' });
-      return;
-    }
-    if (user.email !== BOOTSTRAPPED_ADMIN_EMAIL) {
-      res.status(403).json({ error: 'Only the primary owner can configure the Admin Panel lock password.' });
-      return;
-    }
+    const user = req.adminUser!;
 
     const envPass = (process.env.ADMIN_PANEL_PASSWORD || '').trim();
     if (envPass.length > 0) {
@@ -1753,18 +1854,14 @@ async function startServer() {
     res.status(200).json({ vaultToken });
   });
 
-  app.post('/api/admin-lock/verify', async (req, res) => {
+  app.post('/api/admin-lock/verify', async (req: AdminRequest, res) => {
     const verifyRetry = checkRateLimit(`verify:${req.ip || 'unknown'}`, 15, 5 * 60 * 1000);
     if (verifyRetry > 0) {
       res.setHeader('Retry-After', String(verifyRetry));
       res.status(429).json({ error: `Too many verification attempts. Please wait ${verifyRetry}s.` });
       return;
     }
-    const user = await authenticateFirebaseBearer(req.headers.authorization);
-    if (!user) {
-      res.status(401).json({ error: 'Authentication required' });
-      return;
-    }
+    const user = req.adminUser!;
 
     const body = req.body as { email?: unknown; password?: unknown };
     const emailInput = typeof body?.email === 'string' ? body.email.trim().toLowerCase() : '';
@@ -1779,7 +1876,7 @@ async function startServer() {
       return;
     }
 
-    if (user.email === BOOTSTRAPPED_ADMIN_EMAIL) {
+    if (user.isRootOwner) {
       const envPass = (process.env.ADMIN_PANEL_PASSWORD || '').trim();
       if (envPass.length > 0) {
         if (!verifyEnvPassword(password, envPass)) {
@@ -1835,18 +1932,14 @@ async function startServer() {
     res.status(200).json({ vaultToken });
   });
 
-  app.post('/api/admin-lock/change-password', async (req, res) => {
+  app.post('/api/admin-lock/change-password', requireRootAdmin, async (req: AdminRequest, res) => {
     const changeRetry = checkRateLimit(`chpwd:${req.ip || 'unknown'}`, 10, 5 * 60 * 1000);
     if (changeRetry > 0) {
       res.setHeader('Retry-After', String(changeRetry));
       res.status(429).json({ error: 'Too many password change attempts. Please wait and retry.' });
       return;
     }
-    const user = await authenticateFirebaseBearer(req.headers.authorization);
-    if (!user || user.email !== BOOTSTRAPPED_ADMIN_EMAIL) {
-      res.status(403).json({ error: 'Only the primary owner can change the lock password.' });
-      return;
-    }
+    const user = req.adminUser!;
 
     const vaultToken = extractVaultToken(req);
     if (!vaultToken || !verifyVaultToken(vaultToken, user.uid, user.email)) {
@@ -1891,12 +1984,8 @@ async function startServer() {
     res.status(200).json({ vaultToken: nextVaultToken });
   });
 
-  app.post('/api/admin-team/upsert', async (req, res) => {
-    const user = await authenticateFirebaseBearer(req.headers.authorization);
-    if (!user || user.email !== BOOTSTRAPPED_ADMIN_EMAIL) {
-      res.status(403).json({ error: 'Only the root owner can add or manage team members.' });
-      return;
-    }
+  app.post('/api/admin-team/upsert', requireRootAdmin, async (req: AdminRequest, res) => {
+    const user = req.adminUser!;
     const vaultToken = extractVaultToken(req);
     if (!vaultToken || !verifyVaultToken(vaultToken, user.uid, user.email)) {
       res.status(401).json({ error: 'Unlock the Admin Panel first.' });
@@ -1986,15 +2075,16 @@ async function startServer() {
     // Best-effort Firebase Email/Password provisioning if enabled in Firebase Console
     if (password) {
       try {
-        await fetch(
-          `https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=${encodeURIComponent(firebaseConfig.apiKey)}`,
-          {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ email, password, displayName: name, returnSecureToken: false }),
-            signal: AbortSignal.timeout(2500),
-          }
+        const signUpUrl = assertSafeGoogleApiUrl(
+          `https://identitytoolkit.googleapis.com/v1/accounts:signUp?key=${encodeURIComponent(firebaseConfig.apiKey)}`
         );
+        await fetch(signUpUrl, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, password, displayName: name, returnSecureToken: false }),
+          redirect: 'error',
+          signal: AbortSignal.timeout(2500),
+        });
       } catch {
         // Non-blocking if Email/Password provider is disabled in Console
       }
@@ -2006,16 +2096,12 @@ async function startServer() {
       role,
       status,
       savedToFirestore: ok,
-      passwordHash,
+      ...(ok ? {} : { passwordHash }),
     });
   });
 
-  app.post('/api/admin-team/remove', async (req, res) => {
-    const user = await authenticateFirebaseBearer(req.headers.authorization);
-    if (!user || user.email !== BOOTSTRAPPED_ADMIN_EMAIL) {
-      res.status(403).json({ error: 'Only the root owner can remove team members.' });
-      return;
-    }
+  app.post('/api/admin-team/remove', requireRootAdmin, async (req: AdminRequest, res) => {
+    const user = req.adminUser!;
     const vaultToken = extractVaultToken(req);
     if (!vaultToken || !verifyVaultToken(vaultToken, user.uid, user.email)) {
       res.status(401).json({ error: 'Unlock the Admin Panel first.' });

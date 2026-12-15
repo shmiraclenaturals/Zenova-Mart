@@ -101,9 +101,8 @@ import {
   WHATSAPP_NUMBERS,
 } from '../types';
 import {
-  checkAdminLoginCredentials,
+  AdminApiError,
   changeAdminVaultPassword,
-  exchangeAdminPreAuth,
   fetchAdminLockStatus,
   logoutAdminVaultSession,
   MAX_TEAM_INVITES,
@@ -365,6 +364,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
   // Admin Vault Lock State (stored strictly in React memory — never localStorage/sessionStorage)
   const [vaultToken, setVaultToken] = useState('');
+  const [serverForbidden, setServerForbidden] = useState(false);
   const [lockStatusLoaded, setLockStatusLoaded] = useState(false);
   const [lockConfigured, setLockConfigured] = useState(true);
   const [canConfigureLock, setCanConfigureLock] = useState(false);
@@ -377,13 +377,6 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [lockConfirmInput, setLockConfirmInput] = useState('');
   const [lockError, setLockError] = useState('');
   const [lockAuthError, setLockAuthError] = useState<ParsedFirebaseAuthError | null>(null);
-  const [pendingChallenge, setPendingChallenge] = useState<{
-    mode: 'verified_preauth' | 'gmail_challenge';
-    email: string;
-    password: string;
-    preAuthToken?: string;
-    role?: string;
-  } | null>(null);
   const [failedLoginCount, setFailedLoginCount] = useState(0);
   const [loginCooldownUntil, setLoginCooldownUntil] = useState(0);
   const [copiedInvPid, setCopiedInvPid] = useState<string | null>(null);
@@ -948,8 +941,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   };
 
   useEffect(() => {
-    if (!user || !isAdminUser) {
+    if (!user) {
       setVaultToken('');
+      setServerForbidden(false);
       setLockStatusLoaded(false);
       setLockConfigured(true);
       setCanConfigureLock(false);
@@ -957,13 +951,14 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       return;
     }
 
-    setLockEmailInput((prev) => prev || user.email || '');
+    setLockEmailInput(user.email || '');
     let cancelled = false;
     const checkLockStatus = async () => {
       setLockStatusLoaded(false);
       try {
         const data = await fetchAdminLockStatus(user, vaultToken);
         if (!cancelled) {
+          setServerForbidden(false);
           setLockConfigured(data.lockConfigured);
           setCanConfigureLock(data.canConfigureLock);
           setEnvOverride(data.envOverride);
@@ -972,8 +967,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             setVaultToken('');
           }
         }
-      } catch {
+      } catch (err) {
         if (!cancelled) {
+          const isDenied =
+            (err instanceof AdminApiError && (err.status === 403 || err.status === 401)) ||
+            !isAdminUser;
+          setServerForbidden(isDenied);
+          setVaultToken('');
           setLockConfigured(true);
           setCanConfigureLock(false);
         }
@@ -999,8 +999,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       idleTimer = window.setTimeout(() => {
         setVaultToken('');
         setLockPasswordInput('');
-        setPendingChallenge(null);
-        void logoutAdminVaultSession();
+        void logoutAdminVaultSession(user);
       }, 30 * 60 * 1000);
     };
     resetTimer();
@@ -1014,7 +1013,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         window.removeEventListener(evt, resetTimer);
       }
     };
-  }, [vaultToken]);
+  }, [vaultToken, user]);
 
   useEffect(() => {
     if (!user || !isAdminUser || !vaultToken) return;
@@ -1356,12 +1355,6 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       primary: catalogImg,
       fallback: normalizeAdminImgSrc(prod?.imageUrl),
     };
-  };
-
-  const clearPendingChallenge = () => {
-    setPendingChallenge(null);
-    setLockError('');
-    setAuthError('');
   };
 
   const handleSeedCatalog = async () => {
@@ -2000,10 +1993,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     }
   };
 
-  // --- Admin Vault Lock & Team Handlers (Gmail + Password First) ---
+  // --- Admin Vault Lock & Team Handlers (Server requireAdmin + Vault Password) ---
   const handleSetupVaultLock = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!user) return;
+    if (!user || !isAdminUser || serverForbidden) return;
     setLockError('');
 
     if (lockPasswordInput.length < 6) {
@@ -2019,14 +2012,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     try {
       const result = await setupInitialAdminLock(
         user,
-        lockEmailInput.trim(),
+        (user.email || lockEmailInput).trim(),
         lockPasswordInput
       );
       setVaultToken(result.vaultToken);
       setLockConfigured(true);
       setLockPasswordInput('');
       setLockConfirmInput('');
-      setPendingChallenge(null);
       showToast('Admin Panel Vault Lock activated & unlocked.');
     } catch (err) {
       setLockError(err instanceof Error ? err.message : 'Failed to configure lock.');
@@ -2035,8 +2027,50 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     }
   };
 
+  const handleVerifyAdminGoogleAccount = async () => {
+    setLockError('');
+    setLockAuthError(null);
+    setAuthError('');
+    setLockLoading(true);
+    try {
+      googleProvider.setCustomParameters({ prompt: 'select_account' });
+      const cred = await signInWithPopup(auth, googleProvider);
+      if (!cred.user.emailVerified) {
+        await signOut(auth);
+        throw new Error('Verified Google email is required for Admin authorization.');
+      }
+      setLockEmailInput(cred.user.email || '');
+      try {
+        const data = await fetchAdminLockStatus(cred.user, '');
+        setServerForbidden(false);
+        setLockConfigured(data.lockConfigured);
+        setCanConfigureLock(data.canConfigureLock);
+        setEnvOverride(data.envOverride);
+        setRosterLocked(data.rosterLocked);
+        setLockStatusLoaded(true);
+      } catch (statusErr) {
+        if (statusErr instanceof AdminApiError && statusErr.status === 403) {
+          setServerForbidden(true);
+          setLockStatusLoaded(true);
+          return;
+        }
+        throw statusErr;
+      }
+    } catch (err) {
+      const parsed = parseFirebaseAuthError(err, 'Google account verification failed.');
+      if (parsed.isUnauthorizedDomain) {
+        setLockAuthError(parsed);
+      } else {
+        setLockError(parsed.message);
+      }
+    } finally {
+      setLockLoading(false);
+    }
+  };
+
   const handleUnifiedAdminLogin = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (!user || !isAdminUser || serverForbidden) return;
     setLockError('');
     setLockAuthError(null);
     setAuthError('');
@@ -2048,9 +2082,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       return;
     }
 
-    const cleanEmail = lockEmailInput.trim().toLowerCase();
+    const cleanEmail = (user.email || lockEmailInput).trim().toLowerCase();
     if (!cleanEmail || !cleanEmail.includes('@')) {
-      setLockError('Please enter your authorized Gmail address.');
+      setLockError('Authorized Google session is required first.');
       return;
     }
     if (!lockPasswordInput || lockPasswordInput.length < 6) {
@@ -2060,38 +2094,26 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
     setLockLoading(true);
     try {
-      // Fast path if already signed in & verified with this exact Gmail
-      if (user && isAdminUser && user.email?.toLowerCase() === cleanEmail && user.emailVerified) {
-        const ver = await verifyAdminVaultPassword(user, cleanEmail, lockPasswordInput);
-        if (ver.needsSetup) {
-          setLockConfigured(false);
-          setCanConfigureLock(true);
-          setPendingChallenge(null);
-          return;
-        }
-        if (!ver.vaultToken) {
-          throw new Error('Incorrect Gmail or password.');
-        }
-        setVaultToken(ver.vaultToken);
-        setLockPasswordInput('');
-        setPendingChallenge(null);
-        setFailedLoginCount(0);
-        setLoginCooldownUntil(0);
-        showToast('Admin Panel unlocked.');
+      const ver = await verifyAdminVaultPassword(user, cleanEmail, lockPasswordInput);
+      if (ver.needsSetup) {
+        setLockConfigured(false);
+        setCanConfigureLock(true);
         return;
       }
-
-      // Credential-first check BEFORE allowing any Google verification
-      const credResult = await checkAdminLoginCredentials(cleanEmail, lockPasswordInput);
-      setPendingChallenge({
-        mode: credResult.mode,
-        email: cleanEmail,
-        password: lockPasswordInput,
-        preAuthToken: credResult.preAuthToken,
-        role: credResult.role,
-      });
+      if (!ver.vaultToken) {
+        throw new Error('Incorrect Gmail or password.');
+      }
+      setVaultToken(ver.vaultToken);
+      setLockPasswordInput('');
       setFailedLoginCount(0);
+      setLoginCooldownUntil(0);
+      showToast('Admin Panel unlocked.');
     } catch (err) {
+      if (err instanceof AdminApiError && err.status === 403) {
+        setServerForbidden(true);
+        setVaultToken('');
+        return;
+      }
       const nextFails = failedLoginCount + 1;
       setFailedLoginCount(nextFails);
       if (nextFails >= 5) {
@@ -2103,97 +2125,12 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     }
   };
 
-  const handleConfirmAuthorizedGmail = async () => {
-    if (!pendingChallenge) return;
-    setLockError('');
-    setLockAuthError(null);
-    setAuthError('');
-    setLockLoading(true);
-
-    try {
-      googleProvider.setCustomParameters({
-        login_hint: pendingChallenge.email,
-        prompt: 'select_account',
-      });
-      const cred = await signInWithPopup(auth, googleProvider);
-      const signedEmail = (cred.user.email || '').trim().toLowerCase();
-
-      if (!cred.user.emailVerified) {
-        await signOut(auth);
-        setPendingChallenge(null);
-        throw new Error('Verified Google email is required to pass 2-step Admin MFA verification.');
-      }
-
-      if (signedEmail !== pendingChallenge.email) {
-        await signOut(auth);
-        setPendingChallenge(null);
-        throw new Error(
-          `Gmail mismatch (${signedEmail || 'unknown'}). Sign-in must match ${pendingChallenge.email}.`
-        );
-      }
-
-      if (pendingChallenge.mode === 'verified_preauth' && pendingChallenge.preAuthToken) {
-        try {
-          const ex = await exchangeAdminPreAuth(cred.user, pendingChallenge.preAuthToken);
-          setVaultToken(ex.vaultToken);
-          setLockPasswordInput('');
-          setPendingChallenge(null);
-          setFailedLoginCount(0);
-          setLoginCooldownUntil(0);
-          showToast('Admin Panel unlocked.');
-          return;
-        } catch (exErr) {
-          await signOut(auth);
-          setPendingChallenge(null);
-          throw exErr;
-        }
-      }
-
-      // Cold-start or static fallback gmail_challenge -> validate typed password against server/Firestore
-      const ver = await verifyAdminVaultPassword(
-        cred.user,
-        pendingChallenge.email,
-        pendingChallenge.password
-      );
-      if (ver.needsSetup && signedEmail === ADMIN_EMAIL.toLowerCase()) {
-        setLockConfigured(false);
-        setCanConfigureLock(true);
-        setPendingChallenge(null);
-        return;
-      }
-      if (!ver.vaultToken) {
-        await signOut(auth);
-        setPendingChallenge(null);
-        throw new Error('Incorrect Gmail or team login password.');
-      }
-
-      setVaultToken(ver.vaultToken);
-      setLockPasswordInput('');
-      setPendingChallenge(null);
-      setFailedLoginCount(0);
-      setLoginCooldownUntil(0);
-      showToast('Admin Panel unlocked.');
-    } catch (err) {
-      await signOut(auth).catch(() => {});
-      setPendingChallenge(null);
-      const parsed = parseFirebaseAuthError(err, 'Gmail confirmation failed.');
-      if (parsed.isUnauthorizedDomain) {
-        setLockAuthError(parsed);
-      } else {
-        setLockError(parsed.message);
-      }
-    } finally {
-      setLockLoading(false);
-    }
-  };
-
   const handleLockPanelNow = () => {
     setVaultToken('');
     setLockPasswordInput('');
-    setPendingChallenge(null);
     setLockError('');
     setLockAuthError(null);
-    void logoutAdminVaultSession();
+    void logoutAdminVaultSession(user);
   };
 
   const handleChangeVaultPassword = async (e: React.FormEvent) => {
@@ -2722,10 +2659,17 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     }
   };
 
-  // --- Admin Auth & Vault Gate (Gmail + Password Required; Direct Google Login Disabled) ---
-  if (!user || !isAdminUser || !vaultToken) {
+  // --- Admin Auth & Vault Gate (Server requireAdmin + Vault Password Required) ---
+  if (!user || !isAdminUser || serverForbidden || !vaultToken) {
     const showInitialSetup =
-      Boolean(user && isAdminUser && lockStatusLoaded && !lockConfigured && canConfigureLock);
+      Boolean(
+        user &&
+          isAdminUser &&
+          !serverForbidden &&
+          lockStatusLoaded &&
+          !lockConfigured &&
+          canConfigureLock
+      );
 
     return (
       <div className="min-h-screen bg-[#F6F6F6] flex flex-col items-center justify-center p-6">
@@ -2737,10 +2681,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               </div>
               <div>
                 <h1 className="text-base font-bold text-neutral-900">
-                  Zenova Seller Central Login
+                  Zenova Seller Central
                 </h1>
                 <p className="text-xs text-neutral-500">
-                  Gmail & Password Protected Access
+                  Role-Verified Admin Access
                 </p>
               </div>
             </div>
@@ -2754,9 +2698,71 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             </button>
           </div>
 
-          {user && isAdminUser && !lockStatusLoaded ? (
+          {user && !lockStatusLoaded ? (
             <div className="py-8 text-center text-xs text-neutral-500">
-              Verifying security lock status...
+              Verifying server admin authorization...
+            </div>
+          ) : user && (serverForbidden || !isAdminUser) ? (
+            <div className="space-y-4" role="alert" data-testid="admin-forbidden-403">
+              <div className="p-4 rounded-xl bg-red-50 border border-red-200 text-xs text-red-950 space-y-2">
+                <p className="font-bold text-sm flex items-center gap-1.5 text-red-800">
+                  <ShieldAlert className="w-4 h-4 text-red-600 shrink-0" />
+                  403 — Access Denied
+                </p>
+                <p className="leading-relaxed text-red-900">
+                  Your account (<strong>{user.email || 'signed-in user'}</strong>) does not have
+                  Administrator permissions to open Seller Central.
+                </p>
+                <p className="text-[11px] text-red-700">
+                  Admin routes and controls are blocked on the server for non-admin users.
+                </p>
+              </div>
+
+              <div className="flex flex-col sm:flex-row gap-2.5">
+                <button
+                  type="button"
+                  onClick={onBackToStore}
+                  className="flex-1 py-2.5 px-4 rounded-full bg-[#111111] hover:bg-neutral-800 text-white text-xs font-bold transition-colors cursor-pointer"
+                >
+                  Return to Storefront
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setLockPasswordInput('');
+                    setLockError('');
+                    setServerForbidden(false);
+                    void signOut(auth);
+                  }}
+                  className="flex-1 py-2.5 px-4 rounded-full border border-neutral-300 hover:border-neutral-500 text-neutral-800 text-xs font-semibold transition-colors cursor-pointer"
+                >
+                  Sign Out & Switch Account
+                </button>
+              </div>
+            </div>
+          ) : !user ? (
+            <div className="space-y-4">
+              <div className="p-3.5 rounded-xl bg-neutral-50 border border-neutral-200 text-xs text-neutral-700 space-y-1">
+                <p className="font-bold text-neutral-900 flex items-center gap-1.5">
+                  <ShieldAlert className="w-4 h-4 text-[#FB7701]" />
+                  Step 1: Verify Authorized Admin Account
+                </p>
+                <p className="text-neutral-600 leading-relaxed">
+                  Verify your authorized Google account first. Non-admin customer accounts are
+                  rejected automatically by the server (403 Forbidden).
+                </p>
+              </div>
+
+              <FirebaseAuthErrorBanner error={lockAuthError || lockError || authError || null} />
+
+              <button
+                type="button"
+                disabled={lockLoading}
+                onClick={handleVerifyAdminGoogleAccount}
+                className="w-full py-3 rounded-full bg-[#111111] hover:bg-[#FB7701] text-white text-sm font-bold transition-colors cursor-pointer"
+              >
+                {lockLoading ? 'Verifying Google Session...' : 'Continue with Authorized Google Account'}
+              </button>
             </div>
           ) : showInitialSetup ? (
             <form onSubmit={handleSetupVaultLock} className="space-y-4">
@@ -2767,7 +2773,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 </p>
                 <p className="text-amber-900 leading-relaxed">
                   Create your Admin Panel password below. Going forward, both you and added team
-                  members (CEO, Manager, Admin, Staff) will log in with Gmail and Password.
+                  members (CEO, Manager, Admin, Staff) will verify with your authorized Gmail and
+                  Vault Password.
                 </p>
               </div>
 
@@ -2783,10 +2790,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 </label>
                 <input
                   type="email"
-                  required
-                  value={lockEmailInput}
-                  onChange={(e) => setLockEmailInput(e.target.value)}
-                  className="w-full px-3 py-2.5 rounded-lg border border-neutral-300 text-xs bg-neutral-50"
+                  readOnly
+                  value={user.email || lockEmailInput}
+                  className="w-full px-3 py-2.5 rounded-lg border border-neutral-300 text-xs bg-neutral-100 text-neutral-700"
                 />
               </div>
 
@@ -2828,93 +2834,36 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 {lockLoading ? 'Securing Admin Panel...' : 'Activate Lock & Enter Admin Panel'}
               </button>
             </form>
-          ) : pendingChallenge ? (
-            <div className="space-y-4">
-              <div className="p-4 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-950 space-y-1.5">
-                <p className="font-bold flex items-center gap-1.5">
-                  <ShieldCheck className="w-4 h-4 text-emerald-700" />
-                  Step 2: Confirm Gmail Ownership
-                </p>
-                <p className="leading-relaxed">
-                  {pendingChallenge.mode === 'verified_preauth' ? (
-                    <>
-                      Password verified for{' '}
-                      <strong className="font-mono-num">{pendingChallenge.email}</strong>
-                      {pendingChallenge.role ? ` (${pendingChallenge.role})` : ''}. Confirm this
-                      exact Gmail once to open your Admin session.
-                    </>
-                  ) : (
-                    <>
-                      Confirm ownership of{' '}
-                      <strong className="font-mono-num">{pendingChallenge.email}</strong> to finish
-                      verifying your Admin / Team credentials.
-                    </>
-                  )}
-                </p>
-              </div>
-
-              <FirebaseAuthErrorBanner error={lockAuthError || lockError || null} />
-
-              <button
-                type="button"
-                disabled={lockLoading}
-                onClick={handleConfirmAuthorizedGmail}
-                className="w-full py-3 rounded-full bg-[#FB7701] hover:bg-[#e56a00] text-white text-sm font-bold transition-colors cursor-pointer"
-              >
-                {lockLoading
-                  ? 'Confirming Authorized Gmail...'
-                  : `Verify ${pendingChallenge.email}`}
-              </button>
-
-              <button
-                type="button"
-                onClick={clearPendingChallenge}
-                className="w-full py-2 text-xs font-semibold text-neutral-600 hover:text-neutral-900 cursor-pointer"
-              >
-                ← Back to Gmail & Password Login
-              </button>
-            </div>
           ) : (
             <form onSubmit={handleUnifiedAdminLogin} className="space-y-4">
-              <div className="p-3.5 rounded-xl bg-neutral-50 border border-neutral-200 text-xs text-neutral-700 space-y-1">
-                <p className="font-bold text-neutral-900 flex items-center gap-1.5">
-                  <ShieldAlert className="w-4 h-4 text-[#FB7701]" />
-                  Authorized Gmail & Password Required
+              <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-950 space-y-1">
+                <p className="font-bold flex items-center gap-1.5">
+                  <ShieldCheck className="w-4 h-4 text-emerald-700" />
+                  Step 2: Unlock Admin Vault
                 </p>
-                <p className="text-neutral-600 leading-relaxed">
-                  Direct Google login is disabled. Sign in using your authorized Admin Gmail &
-                  Password, or credentials assigned by the Admin in Team & Security.
+                <p className="text-emerald-900 leading-relaxed">
+                  Verified as <strong>{user.email}</strong> ({adminRole}). Enter your Admin / Team
+                  Vault Password to open Seller Central.
                 </p>
               </div>
-
-              {user && !isAdminUser && (
-                <div className="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-800 space-y-1.5">
-                  <p>
-                    Signed in customer session (<strong>{user.email}</strong>) is not authorized for
-                    the Admin Panel. Enter authorized Admin / Manager Gmail & Password below.
-                  </p>
-                </div>
-              )}
 
               <FirebaseAuthErrorBanner error={lockAuthError || lockError || authError || null} />
 
               <div>
                 <label className="block text-xs font-semibold text-neutral-700 mb-1">
-                  Authorized Gmail *
+                  Verified Admin Gmail
                 </label>
                 <input
                   type="email"
-                  required
-                  value={lockEmailInput}
-                  onChange={(e) => setLockEmailInput(e.target.value)}
-                  placeholder="Enter authorized Gmail"
-                  className="w-full px-3 py-2.5 rounded-lg border border-neutral-300 text-xs"
+                  readOnly
+                  value={user.email || lockEmailInput}
+                  className="w-full px-3 py-2.5 rounded-lg border border-neutral-300 text-xs bg-neutral-100 text-neutral-700"
                 />
               </div>
 
               <div>
                 <label className="block text-xs font-semibold text-neutral-700 mb-1">
-                  Password *
+                  Vault Password *
                 </label>
                 <input
                   type="password"
@@ -2929,9 +2878,9 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
               <button
                 type="submit"
                 disabled={lockLoading}
-                className="w-full py-3 rounded-full bg-[#111111] hover:bg-[#FB7701] text-white text-sm font-bold transition-colors cursor-pointer"
+                className="w-full py-3 rounded-full bg-[#FB7701] hover:bg-[#e56a00] text-white text-sm font-bold transition-colors cursor-pointer"
               >
-                {lockLoading ? 'Verifying Credentials...' : 'Login to Admin Panel'}
+                {lockLoading ? 'Verifying Credentials...' : 'Unlock Admin Panel'}
               </button>
             </form>
           )}
@@ -2940,12 +2889,14 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             {user ? (
               <button
                 type="button"
-                onClick={() => {
-                  setPendingChallenge(null);
+                onClick={async () => {
                   setLockEmailInput('');
                   setLockPasswordInput('');
-                  void logoutAdminVaultSession();
-                  void signOut(auth);
+                  setServerForbidden(false);
+                  if (isAdminUser && !serverForbidden) {
+                    await logoutAdminVaultSession(user);
+                  }
+                  await signOut(auth);
                 }}
                 className="text-neutral-500 hover:text-red-600 font-semibold cursor-pointer"
               >
@@ -3214,7 +3165,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             </button>
             <button
               type="button"
-              onClick={() => signOut(auth)}
+              onClick={async () => {
+                await logoutAdminVaultSession(user);
+                await signOut(auth);
+              }}
               aria-label="Sign out"
               className="p-2 rounded-lg bg-neutral-800 hover:bg-red-600 text-neutral-200 cursor-pointer"
             >

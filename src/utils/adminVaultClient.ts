@@ -23,6 +23,15 @@ export interface SafeApiResult<T> {
   data: T | null;
 }
 
+export class AdminApiError extends Error {
+  status: number;
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'AdminApiError';
+    this.status = status;
+  }
+}
+
 export async function safeApiJson<T>(
   url: string,
   init?: RequestInit
@@ -177,8 +186,17 @@ async function verifyStoredHashOffline(
   return { valid: false };
 }
 
-export async function logoutAdminVaultSession(): Promise<void> {
-  await safeApiJson('/api/admin-lock/logout', { method: 'POST' });
+export async function logoutAdminVaultSession(user?: User | null): Promise<void> {
+  if (!user) return;
+  try {
+    const idToken = await user.getIdToken();
+    await safeApiJson('/api/admin-lock/logout', {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${idToken}` },
+    });
+  } catch {
+    // non-blocking on sign-out
+  }
 }
 
 function createClientVaultToken(uid: string): string {
@@ -203,6 +221,7 @@ export async function fetchAdminLockStatus(
     envOverride: boolean;
     unlocked: boolean;
     rosterLocked?: boolean;
+    error?: string;
   }>('/api/admin-lock/status', {
     headers: {
       Authorization: `Bearer ${idToken}`,
@@ -212,7 +231,15 @@ export async function fetchAdminLockStatus(
 
   if (api.apiAvailable) {
     if (!api.ok || !api.data) {
-      throw new Error('Could not verify lock configuration.');
+      throw new AdminApiError(
+        api.data?.error ||
+          (api.status === 403
+            ? 'Forbidden: Admin role required.'
+            : api.status === 401
+            ? 'Authentication required.'
+            : 'Could not verify lock configuration.'),
+        api.status
+      );
     }
     return {
       ...api.data,
@@ -291,6 +318,7 @@ export async function setAdminRosterLocked(
 }
 
 export async function checkAdminLoginCredentials(
+  user: User,
   email: string,
   password: string
 ): Promise<{
@@ -300,6 +328,7 @@ export async function checkAdminLoginCredentials(
   preAuthToken?: string;
 }> {
   const cleanEmail = email.trim().toLowerCase();
+  const idToken = await user.getIdToken();
   const api = await safeApiJson<{
     mode?: 'verified_preauth' | 'gmail_challenge';
     email?: string;
@@ -308,15 +337,19 @@ export async function checkAdminLoginCredentials(
     error?: string;
   }>('/api/admin-lock/login-credentials', {
     method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${idToken}`,
+    },
     body: JSON.stringify({ email: cleanEmail, password }),
   });
 
   if (api.apiAvailable) {
     if (!api.ok || !api.data?.mode) {
-      throw new Error(
+      throw new AdminApiError(
         api.data?.error ||
-          'Access denied. Only the Admin or team members added with Gmail & Password can sign in.'
+          'Access denied. Only the Admin or team members added with Gmail & Password can sign in.',
+        api.status
       );
     }
     return {
