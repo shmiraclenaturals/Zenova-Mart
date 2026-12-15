@@ -406,3 +406,22 @@ export function optimizeProductImageUrl(rawUrl: string | undefined, width = 400)
   }
   return trimmed;
 }
+
+export function isNonReturnableElectronics(
+  product?: { category?: string; subcategory?: string; title?: string } | null
+): boolean {
+  if (!product) return false;
+  const cat = (product.category || '').toLowerCase();
+  const sub = (product.subcategory || '').toLowerCase();
+  const combined = `${cat} ${sub}`;
+  if (
+    /\b(electronic|electronics|electronic accessories|electrical|smart home|appliances|mobile phones)\b/.test(
+      combined
+    )
+  ) {
+    return true;
+  }
+  return /\b(headphones|headsets|smart watches|speakers|chargers|cables|power banks|ring lights|cameras|massager|handsfree|mobile accessories|computer accessories)\b/.test(
+    sub
+  );
+}

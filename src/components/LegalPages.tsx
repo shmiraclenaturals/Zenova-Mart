@@ -188,10 +188,14 @@ export const LegalPages: React.FC<LegalPagesProps> = ({
                   3. 7-Day Returns &amp; 30-Day Price Adjustment
                 </h2>
                 <p>
-                  Eligible unused items in original packaging qualify for return or replacement
-                  assistance within 7 days of delivery. If a catalog item drops in promotional
-                  price within 30 days of order confirmation, contact support with your order code
-                  for review.
+                  Eligible unused non-electronic items in original packaging qualify for return or
+                  replacement assistance within 7 days of delivery.{' '}
+                  <strong>
+                    Electronics and electrical items are strictly non-returnable (no return or
+                    refund policy applies to electronics).
+                  </strong>{' '}
+                  If a catalog item drops in promotional price within 30 days of order
+                  confirmation, contact support with your order code for review.
                 </p>
               </section>
 

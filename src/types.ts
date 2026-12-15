@@ -348,7 +348,7 @@ export const DEFAULT_STORE_CONFIG: StoreConfig = {
   aeoEnabled: true,
   aeoDirectAnswerTitle: 'Quick Answers About Zenova Mart Pakistan (COD, Delivery & Returns)',
   aeoSummarySnippet:
-    'Zenova Mart is a Pakistani online shopping store offering homeware, smart gadgets, kitchen tools, and fashion with nationwide Cash on Delivery (COD) via PostEx, Speedaf, and TCS. Standard delivery is Rs. 250 with 7-day free returns, 30-day price adjustment, and instant WhatsApp support.',
+    'Zenova Mart is a Pakistani online shopping store offering homeware, smart gadgets, kitchen tools, and fashion with nationwide Cash on Delivery (COD) via PostEx, Speedaf, and TCS. Standard delivery is Rs. 250 with 7-day eligible returns (electronics are non-returnable) and instant WhatsApp support.',
   aeoFaqs: [
     {
       question: 'Does Zenova Mart offer Cash on Delivery across Pakistan?',
@@ -363,7 +363,7 @@ export const DEFAULT_STORE_CONFIG: StoreConfig = {
     {
       question: 'How does the 7-day return and 30-day price adjustment policy work?',
       answer:
-        'If an item arrives damaged, defective, or different from its listing photos, customers can request a free return or replacement within 7 days via WhatsApp (0336-7887262, 0321-4883442, or 0331-4425942) or the Support Center.',
+        'If an eligible non-electronic item arrives damaged, defective, or different from its listing photos, customers can request a return within 7 days via WhatsApp (0336-7887262, 0321-4883442, or 0331-4425942). Note: Electronics items have no return policy (non-returnable).',
     },
     {
       question: 'How can I confirm or track my Cash on Delivery order?',

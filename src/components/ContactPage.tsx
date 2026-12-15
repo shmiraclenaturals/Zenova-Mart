@@ -67,7 +67,7 @@ const buildHelpFaqs = (storeConfig: StoreConfig) => {
     {
       id: 'returns',
       q: 'What is Zenova Mart’s 7-Day Free Return & Refund Policy?',
-      a: 'If an item arrives damaged, defective, or different from what you ordered, you can request a free return or replacement within 7 days of delivery. Contact us on WhatsApp (0336-7887262, 0321-4883442, or 0331-4425942) with your Order Code (#ZM-...) and unboxing photo.',
+      a: 'If an eligible non-electronic item arrives damaged, defective, or different from what you ordered, you can request a free return or replacement within 7 days of delivery. Contact us on WhatsApp (0336-7887262, 0321-4883442, or 0331-4425942) with your Order Code (#ZM-...) and unboxing photo. Important: Electronics items have no return policy and are non-returnable (الیکٹرانکس آئٹمز کی واپسی نہیں ہے).',
     },
     {
       id: 'price',
@@ -704,7 +704,9 @@ export const ContactPage: React.FC<ContactPageProps> = ({
               <div className="space-y-1">
                 <RotateCcw className="w-4 h-4 text-emerald-600" />
                 <p className="font-bold text-neutral-900">7-Day Returns</p>
-                <p className="text-neutral-600">Easy replacement or refund on damaged items.</p>
+                <p className="text-neutral-600">
+                  Easy replacement on eligible items. Electronics items are non-returnable.
+                </p>
               </div>
               <div className="space-y-1">
                 <ShieldCheck className="w-4 h-4 text-neutral-900" />

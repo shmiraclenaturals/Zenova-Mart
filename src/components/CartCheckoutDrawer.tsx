@@ -26,6 +26,7 @@ import {
   formatPkr,
   formatWhatsAppDisplay,
   isFreeShippingActive,
+  isNonReturnableElectronics,
   optimizeProductImageUrl,
   toIntlWhatsApp,
 } from '../utils/whatsapp';
@@ -90,6 +91,16 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
   } | null>(null);
   const prevItemQtyRef = React.useRef<Record<string, number>>({});
   const [highlightedItems, setHighlightedItems] = useState<Record<string, boolean>>({});
+  const totalUnits = items.reduce((sum, item) => sum + item.quantity, 0);
+  const prevTotalUnitsRef = React.useRef<number>(totalUnits);
+  const [badgePulseTick, setBadgePulseTick] = useState(0);
+
+  React.useEffect(() => {
+    if (totalUnits > prevTotalUnitsRef.current) {
+      setBadgePulseTick((t) => t + 1);
+    }
+    prevTotalUnitsRef.current = totalUnits;
+  }, [totalUnits]);
 
   React.useEffect(() => {
     const nextQtyMap: Record<string, number> = {};
@@ -124,7 +135,7 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
     }
   }, [items, cartBounceTick]);
 
-  const totalUnits = items.reduce((sum, item) => sum + item.quantity, 0);
+  const hasElectronicsInCart = items.some((it) => isNonReturnableElectronics(it.product));
 
   if (!isOpen) return null;
 
@@ -310,8 +321,10 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
             </h2>
             {!confirmedOrder && totalUnits > 0 && (
               <span
-                key={`drawer-badge-${cartBounceTick}-${totalUnits}`}
-                className="min-w-[24px] h-6 px-2 rounded-full bg-[#C94500] text-white text-xs font-bold font-mono-num inline-flex items-center justify-center animate-cart-bounce"
+                key={`drawer-badge-${badgePulseTick}-${cartBounceTick}`}
+                className={`min-w-[24px] h-6 px-2 rounded-full bg-[#C94500] text-white text-xs font-bold font-mono-num inline-flex items-center justify-center ${
+                  badgePulseTick > 0 || cartBounceTick > 0 ? 'animate-cart-pulse' : ''
+                }`}
               >
                 {totalUnits}
               </span>
@@ -605,7 +618,12 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
                           >
                             <Minus className="w-3.5 h-3.5 sm:w-3 sm:h-3" />
                           </button>
-                          <span className="w-8 sm:w-7 text-center font-mono-num text-xs font-semibold">
+                          <span
+                            key={isHighlighted ? `${itemKey}-${item.quantity}` : itemKey}
+                            className={`w-8 sm:w-7 text-center font-mono-num text-xs font-semibold ${
+                              isHighlighted ? 'animate-cart-qty-pulse' : ''
+                            }`}
+                          >
                             {item.quantity}
                           </span>
                           <button
@@ -757,6 +775,11 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
                       {formatPkr(grandTotal)}
                     </span>
                   </div>
+                  {hasElectronicsInCart && (
+                    <p className="text-[11px] text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 leading-relaxed">
+                      <strong>No Return Policy (Electronics):</strong> Electronic items in your cart are non-returnable after delivery (الیکٹرانکس آئٹمز کی واپسی نہیں ہے).
+                    </p>
+                  )}
                 </div>
 
                 {storeConfig.codEnabled && (

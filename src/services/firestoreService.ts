@@ -1483,7 +1483,8 @@ export async function saveStoreConfig(input: StoreConfig): Promise<void> {
     )
   );
 
-  const cleanLogo = safeLogoSrc(input.logoUrl);
+  const cleanLogo = (safeLogoSrc(input.logoUrl) || '').replace(/[\r\n]+/g, '');
+  const cleanHeroBanner = (input.heroBannerImage || '').trim().replace(/[\r\n]+/g, '');
   const facebookUrl = normalizeSocialUrl(input.facebookUrl, 'facebook');
   const tiktokUrl = normalizeSocialUrl(input.tiktokUrl, 'tiktok');
   const instagramUrl = normalizeSocialUrl(input.instagramUrl, 'instagram');
@@ -1495,12 +1496,14 @@ export async function saveStoreConfig(input: StoreConfig): Promise<void> {
   const flashDealEndsAt = Number.isFinite(parsedEndsAt)
     ? new Date(parsedEndsAt).toISOString().slice(0, 40)
     : '';
-  const cleanOgImageUrl = sanitizeSeoImageUrl(input.ogImageUrl);
+  const cleanOgImageUrl = sanitizeSeoImageUrl(input.ogImageUrl).replace(/[\r\n]+/g, '');
   let cleanCanonical = '';
   if (input.seoCanonicalUrl && input.seoCanonicalUrl.trim()) {
-    const parsedCanonical = safeExternalUrl(input.seoCanonicalUrl);
+    const rawCanonical = input.seoCanonicalUrl.trim();
+    const withProtocol = /^https?:\/\//i.test(rawCanonical) ? rawCanonical : `https://${rawCanonical}`;
+    const parsedCanonical = safeExternalUrl(withProtocol);
     if (!parsedCanonical) {
-      throw new Error('Canonical URL must start with https:// or http://');
+      throw new Error('Canonical URL must be a valid https:// or http:// URL');
     }
     cleanCanonical = parsedCanonical.slice(0, 200);
   }
@@ -1523,7 +1526,7 @@ export async function saveStoreConfig(input: StoreConfig): Promise<void> {
   await withAdminPermissionRetry(OperationType.WRITE, 'store_config/main', async (user) => {
     const payload = {
       brandName: clampStr(input.brandName, DEFAULT_STORE_CONFIG.brandName, 2, 60),
-      ...(cleanLogo ? { logoUrl: cleanLogo.slice(0, 245000) } : {}),
+      ...(cleanLogo && cleanLogo.length <= 245000 ? { logoUrl: cleanLogo } : {}),
       showTopBar: Boolean(input.showTopBar),
       shippingBarTitle: clampStr(
         input.shippingBarTitle,
@@ -1556,8 +1559,8 @@ export async function saveStoreConfig(input: StoreConfig): Promise<void> {
       heroCtaText: clampStr(input.heroCtaText, DEFAULT_STORE_CONFIG.heroCtaText, 2, 40),
       heroTheme:
         input.heroTheme === 'dark' || input.heroTheme === 'crimson' ? input.heroTheme : 'orange',
-      ...(input.heroBannerImage && input.heroBannerImage.trim().length > 0
-        ? { heroBannerImage: input.heroBannerImage.trim().slice(0, 245000) }
+      ...(cleanHeroBanner.length > 0 && cleanHeroBanner.length <= 245000
+        ? { heroBannerImage: cleanHeroBanner }
         : {}),
       heroProductIds,
       flashDealEnabled: input.flashDealEnabled !== false,

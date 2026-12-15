@@ -2821,7 +2821,7 @@ function ZenovaMartApp() {
                 <span
                   key={cartBounceTick}
                   className={`absolute -top-1.5 -right-2.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#C94500] text-white text-[10px] font-bold font-mono-num flex items-center justify-center ${
-                    cartBounceTick > 0 ? 'animate-cart-bounce' : ''
+                    cartBounceTick > 0 ? 'animate-cart-pulse' : ''
                   }`}
                 >
                   {totalCartCount}

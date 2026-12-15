@@ -35,6 +35,7 @@ import {
   formatWhatsAppDisplay,
   getDisplayProductId,
   isFreeShippingActive,
+  isNonReturnableElectronics,
   optimizeProductImageUrl,
   toIntlWhatsApp,
 } from '../utils/whatsapp';
@@ -92,6 +93,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   const gallery =
     product.gallery && product.gallery.length > 0 ? product.gallery : [product.imageUrl];
   const initialColor = product.colors?.[0] || 'Standard';
+  const isElectronicsNoReturn = isNonReturnableElectronics(product);
 
   const [selectedColor, setSelectedColor] = useState(initialColor);
   const [activeIndex, setActiveIndex] = useState(() =>
@@ -875,6 +877,15 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                   <strong className="text-neutral-900">SPEEDAF</strong> ·{' '}
                   <strong className="text-neutral-900">TCS</strong>
                 </p>
+                {isElectronicsNoReturn ? (
+                  <p className="text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2 font-medium leading-relaxed">
+                    <strong className="font-bold">No Return Policy:</strong> Electronics items are non-returnable after delivery (الیکٹرانکس آئٹمز کی واپسی نہیں ہے).
+                  </p>
+                ) : (
+                  <p className="text-neutral-600">
+                    Return policy: <strong className="text-neutral-900">7-day eligible returns</strong> (Electronics items are non-returnable).
+                  </p>
+                )}
               </div>
             </div>
           </div>
@@ -976,11 +987,20 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                         DEFAULT_STORE_CONFIG.geoServiceRegions}{' '}
                       via PostEx, Speedaf &amp; TCS.
                     </p>
-                    <p>
-                      <strong className="text-neutral-900">Return Guarantee:</strong> Covered by
-                      7-day free returns and 30-day price adjustment via WhatsApp ({primaryWaDisplay},{' '}
-                      {secondaryWaDisplay}, {tertiaryWaDisplay}).
-                    </p>
+                    {isElectronicsNoReturn ? (
+                      <p>
+                        <strong className="text-neutral-900">Return Policy:</strong> No return or
+                        exchange on electronics items (Non-returnable category · الیکٹرانکس آئٹمز کی واپسی نہیں ہے). Support via WhatsApp ({primaryWaDisplay},{' '}
+                        {secondaryWaDisplay}, {tertiaryWaDisplay}).
+                      </p>
+                    ) : (
+                      <p>
+                        <strong className="text-neutral-900">Return Guarantee:</strong> Covered by
+                        7-day free returns and 30-day price adjustment via WhatsApp ({primaryWaDisplay},{' '}
+                        {secondaryWaDisplay}, {tertiaryWaDisplay}). Note: Electronics items are
+                        non-returnable.
+                      </p>
+                    )}
                   </div>
                 </div>
               )}

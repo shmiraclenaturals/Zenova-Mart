@@ -712,7 +712,7 @@ export const Header: React.FC<HeaderProps> = ({
               <span
                 key={cartBounceTick}
                 className={`min-w-[18px] h-[18px] px-1 rounded-full bg-[#C94500] text-white text-[10px] font-bold font-mono-num flex items-center justify-center ${
-                  cartBounceTick > 0 ? 'animate-cart-bounce' : ''
+                  cartBounceTick > 0 ? 'animate-cart-pulse' : ''
                 }`}
               >
                 {cartCount}
