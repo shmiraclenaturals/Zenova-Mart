@@ -905,7 +905,7 @@ function ZenovaMartApp() {
         : rawConfiguredOgImg.startsWith('/')
         ? `${publicShareOrigin}${rawConfiguredOgImg}`
         : rawConfiguredOgImg
-      : `${publicShareOrigin}/assets/og-banner-1200x630.jpg`;
+      : `${publicShareOrigin}/assets/zenova-mart-og-1200x630.jpg`;
     let isGuaranteed1200x630Jpeg =
       !rawConfiguredOgImg ||
       (hasServerApi && (rawConfiguredOgImg.startsWith('data:') || rawConfiguredOgImg.startsWith('/')));

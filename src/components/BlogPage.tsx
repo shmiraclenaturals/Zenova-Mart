@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { BLOG_CATEGORIES, BLOG_POSTS, BlogCategory, BlogPost } from '../data/editorialContent';
 import { DEFAULT_STORE_CONFIG, StoreConfig } from '../types';
+import { getPublicShareOrigin } from '../utils/whatsapp';
 import { WhatsAppIcon } from './WhatsAppIcon';
 
 interface BlogPageProps {
@@ -91,12 +92,7 @@ export const BlogPage: React.FC<BlogPageProps> = ({
 
   const handleCopyArticleLink = async (post: BlogPost) => {
     try {
-      const origin =
-        typeof window !== 'undefined' &&
-        !window.location.hostname.startsWith('ais-dev-') &&
-        !['localhost', '127.0.0.1'].includes(window.location.hostname)
-          ? window.location.origin
-          : 'https://ais-pre-536g7dsd7jmjr2xefzbrsi-480064575641.asia-southeast1.run.app';
+      const origin = getPublicShareOrigin();
       const shareUrl = `${origin}/blog?post=${encodeURIComponent(post.slug)}`;
       await navigator.clipboard?.writeText(shareUrl);
       setCopiedSlug(true);
@@ -107,12 +103,7 @@ export const BlogPage: React.FC<BlogPageProps> = ({
   };
 
   const buildWhatsAppShareUrl = (post: BlogPost) => {
-    const origin =
-      typeof window !== 'undefined' &&
-      !window.location.hostname.startsWith('ais-dev-') &&
-      !['localhost', '127.0.0.1'].includes(window.location.hostname)
-        ? window.location.origin
-        : 'https://ais-pre-536g7dsd7jmjr2xefzbrsi-480064575641.asia-southeast1.run.app';
+    const origin = getPublicShareOrigin();
     const shareUrl = `${origin}/blog?post=${encodeURIComponent(post.slug)}`;
     return `https://wa.me/?text=${encodeURIComponent(`${post.title} — ${brand} Blog\n${shareUrl}`)}`;
   };

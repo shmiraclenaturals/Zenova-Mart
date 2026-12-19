@@ -1014,16 +1014,13 @@ interface PublicStoreSeoConfig {
   seoRobots: string;
 }
 
-const UNRESOLVED_CUSTOM_HOSTS = new Set([
-  'zenovamart.indevs.in',
-  'www.zenovamart.indevs.in',
-]);
+const UNRESOLVED_CUSTOM_HOSTS = new Set<string>();
 
 function resolveSafeCanonicalOrigin(
   configuredCanonical: string | undefined,
   activeOrigin: string
 ): string {
-  const cleanActive = (activeOrigin || process.env.APP_URL || 'https://ais-pre-536g7dsd7jmjr2xefzbrsi-480064575641.asia-southeast1.run.app')
+  const cleanActive = (activeOrigin || process.env.APP_URL || 'https://zenovamart.indevs.in')
     .trim()
     .replace(/\/+$/, '');
   const trimmed = (configuredCanonical || '').trim();
@@ -1186,7 +1183,7 @@ function injectProductOpenGraph(
       : seo.ogImageUrl.trim().startsWith('/')
       ? `${canonicalOrigin}/og/store.jpg`
       : seo.ogImageUrl.trim()
-    : `${canonicalOrigin}/assets/og-banner-1200x630.jpg`;
+    : `${canonicalOrigin}/assets/zenova-mart-og-1200x630.jpg`;
 
   const displayPid = product
     ? product.sku.trim() || `ZM-${product.id.replace(/[^a-zA-Z0-9]/g, '').slice(-6).toUpperCase()}`
@@ -1250,7 +1247,7 @@ function injectProductOpenGraph(
       )
     : escapeHtmlAttr(`${canonicalOrigin}${pagePathSuffix || '/'}`);
 
-  let twitterDomain = 'ais-pre-536g7dsd7jmjr2xefzbrsi-480064575641.asia-southeast1.run.app';
+  let twitterDomain = 'zenovamart.indevs.in';
   try {
     twitterDomain = new URL(canonicalOrigin).hostname;
   } catch {
@@ -1289,8 +1286,6 @@ function injectProductOpenGraph(
   ].join('\n');
 
   const updated = html
-    .replace(/https:\/\/(?:www\.)?zenovamart\.indevs\.in/gi, canonicalOrigin)
-    .replace(/\(zenovamart\.indevs\.in\)/gi, '')
     .replace(/__OG_TITLE__/g, ogTitle)
     .replace(/__OG_DESCRIPTION__/g, ogDesc)
     .replace(/__OG_IMAGE__/g, ogImage)
@@ -2435,8 +2430,8 @@ async function startServer() {
       }
     }
     const fallbackCandidates = [
-      path.resolve(__dirname, 'public/assets/og-banner-1200x630.jpg'),
-      path.resolve(__dirname, 'dist/assets/og-banner-1200x630.jpg'),
+      path.resolve(__dirname, 'public/assets/zenova-mart-og-1200x630.jpg'),
+      path.resolve(__dirname, 'dist/assets/zenova-mart-og-1200x630.jpg'),
     ];
     for (const fallback of fallbackCandidates) {
       if (fs.existsSync(fallback)) {
@@ -2467,8 +2462,8 @@ async function startServer() {
     }
 
     const fallbackCandidates = [
-      path.resolve(__dirname, 'public/assets/og-banner-1200x630.jpg'),
-      path.resolve(__dirname, 'dist/assets/og-banner-1200x630.jpg'),
+      path.resolve(__dirname, 'public/assets/zenova-mart-og-1200x630.jpg'),
+      path.resolve(__dirname, 'dist/assets/zenova-mart-og-1200x630.jpg'),
     ];
     for (const fallback of fallbackCandidates) {
       if (fs.existsSync(fallback)) {
@@ -2592,7 +2587,7 @@ async function startServer() {
         'Cache-Control': 'public, max-age=3600',
       })
       .send(
-        `User-agent: *\nAllow: /\nAllow: /og/\nAllow: /api/product-image/\nAllow: /api/seo-og-image\nDisallow: /api/\nDisallow: /admin\n\nSitemap: ${baseOrigin}/sitemap.xml\n`
+        `User-agent: *\nAllow: /\nAllow: /assets/\nAllow: /og/\nAllow: /api/product-image/\nAllow: /api/seo-og-image\nDisallow: /api/\nDisallow: /admin\n\nSitemap: ${baseOrigin}/sitemap.xml\n`
       );
   });
 

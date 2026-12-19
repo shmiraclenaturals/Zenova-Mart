@@ -671,7 +671,7 @@ export const AdminSeoAeoGeoStudio: React.FC<AdminSeoAeoGeoStudioProps> = ({
                     placeholder={
                       typeof window !== 'undefined'
                         ? `${window.location.origin}/`
-                        : 'https://ais-pre-536g7dsd7jmjr2xefzbrsi-480064575641.asia-southeast1.run.app/'
+                        : 'https://zenovamart.indevs.in/'
                     }
                     className="w-full px-3 py-2 rounded-lg border border-neutral-300 text-xs"
                   />
@@ -850,7 +850,7 @@ export const AdminSeoAeoGeoStudio: React.FC<AdminSeoAeoGeoStudioProps> = ({
                       maxLength={400}
                       value={cmsDraft.ogImageUrl || ''}
                       onChange={(e) => setCmsDraft((p) => ({ ...p, ogImageUrl: e.target.value }))}
-                      placeholder="https://... or /assets/og-banner-1200x630.jpg"
+                      placeholder="https://... or /assets/zenova-mart-og-1200x630.jpg"
                       className="flex-1 px-3 py-2 rounded-lg border border-neutral-300 text-xs"
                     />
                   )}

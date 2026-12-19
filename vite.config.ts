@@ -404,11 +404,11 @@ export default defineConfig(() => {
               .replace(/__OG_TITLE__/g, 'Zenova Mart — Pakistan Online Shopping & Cash on Delivery')
               .replace(
                 /__OG_DESCRIPTION__/g,
-                'Shop Zenova Mart Pakistan for homeware, smart gadgets, fashion & everyday essentials with fast nationwide Cash on Delivery and WhatsApp order support.'
+                'Shop Zenova Mart Pakistan for homeware, smart gadgets, fashion & everyday essentials with fast Cash on Delivery & 7-day returns.'
               )
               .replace(
                 /__OG_IMAGE__/g,
-                'https://zenovamart.indevs.in/src/assets/images/product_shoe_washing_bag_1795872664971.jpg'
+                'https://zenovamart.indevs.in/assets/zenova-mart-og-1200x630.jpg'
               )
               .replace(/__OG_URL__/g, 'https://zenovamart.indevs.in/');
 
@@ -456,6 +456,122 @@ export default defineConfig(() => {
 
             fs.writeFileSync(indexHtmlPath, finalHtml, 'utf8');
             fs.copyFileSync(indexHtmlPath, path.resolve(distDir, '404.html'));
+
+            // Emit route-specific static HTML files with tailored Open Graph & Twitter tags
+            // so WhatsApp/Facebook/Messenger crawlers get exact metadata on static Cloudflare hosting.
+            const staticOgRoutes: Array<{
+              route: string;
+              title: string;
+              description: string;
+              ogType?: string;
+            }> = [
+              {
+                route: 'about',
+                title: 'About Zenova Mart Pakistan — Our Mission & COD Standards',
+                description:
+                  'Learn how Zenova Mart delivers homeware, smart gadgets, fashion & everyday essentials across Pakistan with Cash on Delivery and 7-day returns.',
+              },
+              {
+                route: 'blog',
+                title: 'Blog & Shopping Guides | Zenova Mart Pakistan',
+                description:
+                  'Explore Cash on Delivery parcel tips, home organization ideas, and smart tech setup guides on the Zenova Mart Pakistan Blog.',
+                ogType: 'article',
+              },
+              {
+                route: 'course',
+                title: 'Courses & Zenova Academy | Zenova Mart Pakistan',
+                description:
+                  'Browse free practical courses on Cash on Delivery e-commerce, smart gadgets setup, and home organization at Zenova Mart Academy.',
+              },
+              {
+                route: 'contact',
+                title: 'Contact Us & Customer Support | Zenova Mart Pakistan',
+                description:
+                  'Contact Zenova Mart Pakistan via official WhatsApp helplines or support tickets for fast COD order help, tracking, and returns.',
+              },
+              {
+                route: 'shipping',
+                title: 'Nationwide Cash on Delivery & Shipping | Zenova Mart Pakistan',
+                description:
+                  'Fast nationwide Cash on Delivery across Pakistan via PostEx, Speedaf & TCS with transparent PKR pricing and 2–5 day delivery.',
+              },
+              {
+                route: 'returns',
+                title: '7-Day Return & Refund Policy | Zenova Mart Pakistan',
+                description:
+                  'Read Zenova Mart Pakistan’s 7-day free return, damaged-item replacement, and 30-day price adjustment policy with WhatsApp support.',
+              },
+              {
+                route: 'privacy',
+                title: 'Privacy Policy | Zenova Mart Pakistan',
+                description:
+                  'Read how Zenova Mart Pakistan protects customer Cash on Delivery details, cookies, analytics consent, and WhatsApp order privacy.',
+              },
+              {
+                route: 'terms',
+                title: 'Terms of Use | Zenova Mart Pakistan',
+                description:
+                  'Review Zenova Mart Pakistan terms covering PKR pricing, nationwide Cash on Delivery couriers, 7-day free returns, and price adjustment.',
+              },
+            ];
+
+            const escAttr = (s: string) =>
+              s
+                .replace(/&/g, '&amp;')
+                .replace(/"/g, '&quot;')
+                .replace(/</g, '&lt;')
+                .replace(/>/g, '&gt;');
+
+            for (const entry of staticOgRoutes) {
+              const pageUrl = `https://zenovamart.indevs.in/${entry.route}`;
+              const safeTitle = escAttr(entry.title);
+              const safeDesc = escAttr(entry.description);
+              const routeHtml = finalHtml
+                // Switch relative ./assets/ and ./catalog-snapshot.json to root-absolute /... inside nested route folders
+                .replace(/(href|src)="\.\/([^"]+)"/g, '$1="/$2"')
+                .replace(/<title>.*?<\/title>/is, `<title>${safeTitle}</title>`)
+                .replace(
+                  /<link\s+rel="canonical"\s+href="[^"]*"\s*\/?>/i,
+                  `<link rel="canonical" href="${pageUrl}" />`
+                )
+                .replace(
+                  /<meta\s+name="description"\s+content="[^"]*"\s*\/?>/is,
+                  `<meta name="description" content="${safeDesc}" />`
+                )
+                .replace(
+                  /<meta\s+property="og:type"\s+content="[^"]*"\s*\/?>/is,
+                  `<meta property="og:type" content="${entry.ogType || 'website'}" />`
+                )
+                .replace(
+                  /<meta\s+property="og:title"\s+content="[^"]*"\s*\/?>/is,
+                  `<meta property="og:title" content="${safeTitle}" />`
+                )
+                .replace(
+                  /<meta\s+property="og:description"\s+content="[^"]*"\s*\/?>/is,
+                  `<meta property="og:description" content="${safeDesc}" />`
+                )
+                .replace(
+                  /<meta\s+property="og:url"\s+content="[^"]*"\s*\/?>/is,
+                  `<meta property="og:url" content="${pageUrl}" />`
+                )
+                .replace(
+                  /<meta\s+name="twitter:url"\s+content="[^"]*"\s*\/?>/is,
+                  `<meta name="twitter:url" content="${pageUrl}" />`
+                )
+                .replace(
+                  /<meta\s+name="twitter:title"\s+content="[^"]*"\s*\/?>/is,
+                  `<meta name="twitter:title" content="${safeTitle}" />`
+                )
+                .replace(
+                  /<meta\s+name="twitter:description"\s+content="[^"]*"\s*\/?>/is,
+                  `<meta name="twitter:description" content="${safeDesc}" />`
+                );
+
+              const routeDir = path.resolve(distDir, entry.route);
+              fs.mkdirSync(routeDir, {recursive: true});
+              fs.writeFileSync(path.resolve(routeDir, 'index.html'), routeHtml, 'utf8');
+            }
           }
 
           if (fs.existsSync(distDir)) {

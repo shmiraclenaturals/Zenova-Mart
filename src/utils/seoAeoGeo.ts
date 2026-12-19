@@ -1,13 +1,9 @@
 import { DEFAULT_STORE_CONFIG, Product, StoreConfig, WHATSAPP_NUMBERS } from '../types';
 import { formatPkr, formatWhatsAppDisplay, getDisplayProductId, safeExternalUrl, toIntlWhatsApp } from './whatsapp';
 
-export const LIVE_FALLBACK_ORIGIN =
-  'https://ais-pre-536g7dsd7jmjr2xefzbrsi-480064575641.asia-southeast1.run.app';
+export const LIVE_FALLBACK_ORIGIN = 'https://zenovamart.indevs.in';
 
-const UNRESOLVED_CUSTOM_HOSTS = new Set([
-  'zenovamart.indevs.in',
-  'www.zenovamart.indevs.in',
-]);
+const UNRESOLVED_CUSTOM_HOSTS = new Set<string>();
 
 export function isUnresolvedCustomCanonical(rawUrl: string | undefined): boolean {
   const trimmed = (rawUrl || '').trim();
@@ -127,7 +123,7 @@ export function formatMetaDescription(raw: string, fallbackSuffix = ''): string 
   return `${trimmed.replace(/[,.;:\s-]+$/, '')}...`;
 }
 
-export const DEFAULT_OG_IMAGE_PATH = '/assets/og-banner-1200x630.jpg';
+export const DEFAULT_OG_IMAGE_PATH = '/assets/zenova-mart-og-1200x630.jpg';
 
 export function detectOgImageMimeType(url: string): string {
   const lower = (url || '').trim().toLowerCase();

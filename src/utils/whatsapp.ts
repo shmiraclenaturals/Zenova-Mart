@@ -63,8 +63,7 @@ export function getDisplayProductId(product: Pick<Product, 'id' | 'sku'>): strin
   return `ZM-${compact || 'ITEM'}`;
 }
 
-const PUBLIC_LIVE_ORIGIN =
-  'https://ais-pre-536g7dsd7jmjr2xefzbrsi-480064575641.asia-southeast1.run.app';
+const PUBLIC_LIVE_ORIGIN = 'https://zenovamart.indevs.in';
 
 export function getPublicShareOrigin(): string {
   if (typeof window === 'undefined') return PUBLIC_LIVE_ORIGIN;
