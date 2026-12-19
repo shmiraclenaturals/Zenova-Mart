@@ -83,8 +83,7 @@ export function getPublicShareOrigin(): string {
 
 export function getProductShareUrl(productId: string, displayPid?: string): string {
   const origin = getPublicShareOrigin();
-  const pathname = typeof window !== 'undefined' ? window.location.pathname : '/';
-  const url = new URL(`${origin}${pathname || '/'}`);
+  const url = new URL(`${origin}/`);
   url.searchParams.set('product', productId);
   if (displayPid) {
     url.searchParams.set('pid', displayPid);

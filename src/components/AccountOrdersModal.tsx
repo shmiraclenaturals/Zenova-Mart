@@ -141,7 +141,17 @@ export const AccountOrdersModal: React.FC<AccountOrdersModalProps> = ({
                         <span className="font-mono-num font-bold text-neutral-900">
                           {ord.orderCode}
                         </span>
-                        <span className="font-semibold text-[#FB7701]">{ord.status}</span>
+                        <span
+                          className={`font-semibold ${
+                            ord.status === 'Cancelled'
+                              ? 'text-red-600'
+                              : ord.status === 'Delivered'
+                              ? 'text-emerald-700'
+                              : 'text-[#FB7701]'
+                          }`}
+                        >
+                          {ord.status}
+                        </span>
                       </div>
                       <div className="space-y-1.5">
                         {ord.items.slice(0, 3).map((it, idx) => {
@@ -179,6 +189,17 @@ export const AccountOrdersModal: React.FC<AccountOrdersModalProps> = ({
                       <p className="text-neutral-600 text-[11px]">
                         {ord.customerName} · {ord.phone} · {ord.address}, {ord.city}
                       </p>
+                      {ord.notes && (
+                        <p
+                          className={`text-[11px] px-2.5 py-1.5 rounded-lg border ${
+                            ord.status === 'Cancelled'
+                              ? 'bg-red-50 border-red-200 text-red-700'
+                              : 'bg-amber-50 border-amber-200 text-amber-800'
+                          }`}
+                        >
+                          Note: {ord.notes}
+                        </p>
+                      )}
                       <div className="flex items-center justify-between pt-1 border-t border-neutral-100">
                         <span className="font-mono-num font-bold text-neutral-900">
                           {formatPkr(ord.totalPkr)}

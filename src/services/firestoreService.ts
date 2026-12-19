@@ -1065,13 +1065,36 @@ export function subscribeMyOrders(
 
 export async function updateOrderStatus(
   orderId: string,
-  status: OrderStatus
+  status: OrderStatus,
+  notes?: string
 ): Promise<void> {
-  await withAdminPermissionRetry(OperationType.UPDATE, `orders/${orderId}`, async () => {
-    await updateDoc(doc(db, 'orders', orderId), {
-      status,
-      updatedAt: serverTimestamp(),
-    });
+  const safeId = orderId.trim();
+  if (!safeId) {
+    throw new Error('Invalid order ID.');
+  }
+  const payload: {
+    status: OrderStatus;
+    notes?: string;
+    updatedAt: ReturnType<typeof serverTimestamp>;
+  } = {
+    status,
+    updatedAt: serverTimestamp(),
+  };
+  if (notes !== undefined) {
+    payload.notes = notes.trim().slice(0, 300);
+  }
+  await withAdminPermissionRetry(OperationType.UPDATE, `orders/${safeId}`, async () => {
+    await updateDoc(doc(db, 'orders', safeId), payload);
+  });
+}
+
+export async function deleteOrder(orderId: string): Promise<void> {
+  const safeId = orderId.trim();
+  if (!safeId) {
+    throw new Error('Invalid order ID.');
+  }
+  await withAdminPermissionRetry(OperationType.DELETE, `orders/${safeId}`, async () => {
+    await deleteDoc(doc(db, 'orders', safeId));
   });
 }
 

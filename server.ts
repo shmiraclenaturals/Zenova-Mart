@@ -807,47 +807,94 @@ function readNumberField(field: unknown): number {
   return 0;
 }
 
-async function resolveProductById(productId: string): Promise<ResolvedProductMeta | null> {
-  if (!productId || !/^[a-zA-Z0-9_-]{1,128}$/.test(productId)) {
+function readFirstGalleryImage(field: unknown): string {
+  if (!field || typeof field !== 'object') return '';
+  const arr = (field as { arrayValue?: { values?: unknown[] } }).arrayValue?.values;
+  if (!Array.isArray(arr)) return '';
+  for (const item of arr) {
+    const val = readStringField(item);
+    if (val) return val;
+  }
+  return '';
+}
+
+async function resolveProductById(productId: string, skuHint = ''): Promise<ResolvedProductMeta | null> {
+  const cleanId = (productId || '').trim();
+  const cleanSku = (skuHint || '').trim();
+  if (cleanId && !/^[a-zA-Z0-9_-]{1,128}$/.test(cleanId)) {
+    return null;
+  }
+  if (!cleanId && !cleanSku) {
     return null;
   }
 
-  try {
-    const endpoint = `https://firestore.googleapis.com/v1/projects/${firebaseConfig.projectId}/databases/${firebaseConfig.firestoreDatabaseId}/documents/products/${encodeURIComponent(productId)}`;
-    const res = await fetch(endpoint, { signal: AbortSignal.timeout(2500) });
-    if (res.ok) {
-      const docJson = (await res.json()) as { fields?: Record<string, unknown> };
-      if (docJson.fields) {
-        const title = readStringField(docJson.fields.title);
-        const sku = readStringField(docJson.fields.sku);
-        const description = readStringField(docJson.fields.description);
-        const imageUrl = readStringField(docJson.fields.imageUrl);
-        const pricePkr = readNumberField(docJson.fields.pricePkr);
-        const discountPercent = readNumberField(docJson.fields.discountPercent);
-        const brand = readStringField(docJson.fields.brand);
-        const category = readStringField(docJson.fields.category);
-        const stockStatus = readStringField(docJson.fields.stockStatus);
-        const isAvailField = docJson.fields.isAvailable as { booleanValue?: boolean } | undefined;
-        const inStock =
-          isAvailField?.booleanValue === false || stockStatus === 'out_of_stock' ? false : true;
-        if (title && imageUrl) {
-          return {
-            id: productId,
-            sku,
-            title,
-            description,
-            pricePkr,
-            discountPercent,
-            imageUrl,
-            brand,
-            category,
-            inStock,
-          };
-        }
+  // Fast path: check in-memory public catalog cache first so social crawlers get instant responses
+  if (publicCatalogCache?.data?.products?.length) {
+    const match = publicCatalogCache.data.products.find(
+      (p) =>
+        (cleanId && String(p.id || '') === cleanId) ||
+        (!cleanId && cleanSku && String(p.sku || '').toLowerCase() === cleanSku.toLowerCase())
+    );
+    if (match) {
+      const mGal = Array.isArray(match.gallery) ? match.gallery.find((g) => typeof g === 'string' && g.trim()) : '';
+      const img = String(match.imageUrl || mGal || '').trim();
+      const title = String(match.title || '').trim();
+      if (title && img) {
+        return {
+          id: String(match.id),
+          sku: String(match.sku || ''),
+          title,
+          description: String(match.description || ''),
+          pricePkr: Number(match.pricePkr || 0),
+          discountPercent: Number(match.discountPercent || 0),
+          imageUrl: img,
+          brand: String(match.brand || 'Zenova Mart'),
+          category: String(match.category || ''),
+          inStock: match.isAvailable !== false && match.stockStatus !== 'out_of_stock',
+        };
       }
     }
-  } catch {
-    // Fall back cleanly to starter catalog if Firestore REST lookup times out
+  }
+
+  if (cleanId) {
+    try {
+      const endpoint = `https://firestore.googleapis.com/v1/projects/${firebaseConfig.projectId}/databases/${firebaseConfig.firestoreDatabaseId}/documents/products/${encodeURIComponent(cleanId)}`;
+      const res = await fetch(endpoint, { signal: AbortSignal.timeout(4500) });
+      if (res.ok) {
+        const docJson = (await res.json()) as { fields?: Record<string, unknown> };
+        if (docJson.fields) {
+          const title = readStringField(docJson.fields.title);
+          const sku = readStringField(docJson.fields.sku);
+          const description = readStringField(docJson.fields.description);
+          const imageUrl =
+            readStringField(docJson.fields.imageUrl) || readFirstGalleryImage(docJson.fields.gallery);
+          const pricePkr = readNumberField(docJson.fields.pricePkr);
+          const discountPercent = readNumberField(docJson.fields.discountPercent);
+          const brand = readStringField(docJson.fields.brand);
+          const category = readStringField(docJson.fields.category);
+          const stockStatus = readStringField(docJson.fields.stockStatus);
+          const isAvailField = docJson.fields.isAvailable as { booleanValue?: boolean } | undefined;
+          const inStock =
+            isAvailField?.booleanValue === false || stockStatus === 'out_of_stock' ? false : true;
+          if (title && imageUrl) {
+            return {
+              id: cleanId,
+              sku,
+              title,
+              description,
+              pricePkr,
+              discountPercent,
+              imageUrl,
+              brand,
+              category,
+              inStock,
+            };
+          }
+        }
+      }
+    } catch {
+      // Fall back cleanly to starter catalog if Firestore REST lookup times out
+    }
   }
 
   try {
@@ -866,7 +913,11 @@ async function resolveProductById(productId: string): Promise<ResolvedProductMet
         stockStatus?: string;
       }>;
     };
-    const seed = catalogMod.INITIAL_SEED_PRODUCTS?.find((p) => p.id === productId);
+    const seed = catalogMod.INITIAL_SEED_PRODUCTS?.find(
+      (p) =>
+        (cleanId && p.id === cleanId) ||
+        (!cleanId && cleanSku && (p.sku || '').toLowerCase() === cleanSku.toLowerCase())
+    );
     if (!seed) return null;
     return {
       id: seed.id,
@@ -2290,15 +2341,28 @@ async function startServer() {
 
     if (/^https:\/\//i.test(trimmed)) {
       try {
-        const parsed = new URL(trimmed);
-        if (
-          parsed.protocol === 'https:' &&
-          ALLOWED_OPT_IMAGE_HOSTS.has(parsed.hostname.toLowerCase())
-        ) {
-          const upstream = await fetch(parsed.toString(), {
+        let currentUrl = new URL(trimmed);
+        for (let hop = 0; hop < 3; hop++) {
+          if (
+            currentUrl.protocol !== 'https:' ||
+            !ALLOWED_OPT_IMAGE_HOSTS.has(currentUrl.hostname.toLowerCase())
+          ) {
+            return null;
+          }
+          const upstream = await fetch(currentUrl.toString(), {
             redirect: 'manual',
-            signal: AbortSignal.timeout(6500),
+            headers: {
+              Accept: 'image/jpeg,image/png,image/webp,image/*;q=0.8',
+              'User-Agent': 'ZenovaMart-OG-Renderer/1.0',
+            },
+            signal: AbortSignal.timeout(7000),
           });
+          if (upstream.status >= 300 && upstream.status < 400) {
+            const loc = upstream.headers.get('location');
+            if (!loc) return null;
+            currentUrl = new URL(loc, currentUrl);
+            continue;
+          }
           if (!upstream.ok) return null;
           const ct = (upstream.headers.get('content-type') || '').toLowerCase();
           if (!ct.startsWith('image/') || ct.includes('svg')) return null;
@@ -2306,6 +2370,7 @@ async function startServer() {
           if (rawBuf.length > 0 && rawBuf.length <= 10 * 1024 * 1024) {
             return rawBuf;
           }
+          return null;
         }
       } catch {
         return null;
@@ -2321,14 +2386,23 @@ async function startServer() {
     const rawBuf = await resolveOgSourceBuffer(sourceUrl);
     if (!rawBuf) return null;
     try {
-      const jpegBuf = await sharp(rawBuf)
+      const innerBuf = await sharp(rawBuf)
         .rotate()
         .flatten({ background: '#ffffff' })
-        .resize(1200, 630, {
+        .resize(1140, 590, {
           fit: 'contain',
           background: { r: 255, g: 255, b: 255, alpha: 1 },
         })
-        .jpeg({ quality: 84, progressive: true, mozjpeg: true })
+        .toBuffer();
+      const jpegBuf = await sharp(innerBuf)
+        .extend({
+          top: 20,
+          bottom: 20,
+          left: 30,
+          right: 30,
+          background: { r: 255, g: 255, b: 255, alpha: 1 },
+        })
+        .jpeg({ quality: 86, progressive: true, mozjpeg: true })
         .toBuffer();
       setOgJpegCache(cacheKey, jpegBuf);
       return jpegBuf;
@@ -2340,6 +2414,7 @@ async function startServer() {
   const sendOgJpegResponse = (res: express.Response, buffer: Buffer, maxAgeSeconds = 86400) => {
     res.setHeader('Content-Type', 'image/jpeg');
     res.setHeader('Content-Length', String(buffer.length));
+    res.setHeader('Content-Disposition', 'inline');
     res.setHeader('Accept-Ranges', 'bytes');
     res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
     res.setHeader('X-Content-Type-Options', 'nosniff');
@@ -2379,7 +2454,7 @@ async function startServer() {
 
     if (product?.imageUrl) {
       const rendered = await renderOgJpeg1200x630(
-        `prod:${product.id}:${product.imageUrl.slice(0, 120)}`,
+        `prod:${product.id}:${product.imageUrl.length}:${product.imageUrl.slice(-48)}`,
         product.imageUrl
       );
       if (rendered) {
@@ -2731,8 +2806,9 @@ export class ErrorOverlay {
         const origin = getSafeRequestOrigin(req);
         const parsed = new URL(url, origin);
         const productId = parsed.searchParams.get('product') || '';
+        const pidHint = parsed.searchParams.get('pid') || '';
         const [product, seo] = await Promise.all([
-          productId ? resolveProductById(productId) : Promise.resolve(null),
+          productId || pidHint ? resolveProductById(productId, pidHint) : Promise.resolve(null),
           fetchPublicStoreSeoConfig(),
         ]);
 
@@ -2788,8 +2864,9 @@ export class ErrorOverlay {
       const origin = getSafeRequestOrigin(req);
       const parsed = new URL(req.originalUrl, origin);
       const productId = parsed.searchParams.get('product') || '';
+      const pidHint = parsed.searchParams.get('pid') || '';
       const [product, seo] = await Promise.all([
-        productId ? resolveProductById(productId) : Promise.resolve(null),
+        productId || pidHint ? resolveProductById(productId, pidHint) : Promise.resolve(null),
         fetchPublicStoreSeoConfig(),
       ]);
 
