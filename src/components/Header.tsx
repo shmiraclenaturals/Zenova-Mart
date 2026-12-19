@@ -170,7 +170,7 @@ export const Header: React.FC<HeaderProps> = ({
   };
 
   return (
-    <header className="sticky top-0 z-40 bg-white border-b border-neutral-200">
+    <header className="sticky top-0 z-40 zm-3d-header bg-white border-b border-neutral-200">
       {/* Announcement Banner (Admin Controlled) */}
       {storeConfig.announcementBar.trim() && (
         <div className="bg-[#C94500] text-white text-center text-[10px] sm:text-[11px] font-bold px-3 py-1 tracking-wide truncate">
@@ -280,7 +280,7 @@ export const Header: React.FC<HeaderProps> = ({
               decoding="sync"
               fetchPriority="high"
               draggable={false}
-              className="w-9 h-9 sm:w-10 sm:h-10 object-contain rounded-md"
+              className="w-9 h-9 sm:w-10 sm:h-10 object-contain rounded-lg zm-3d-medallion"
             />
           ) : !configResolved ? (
             <span
@@ -297,7 +297,7 @@ export const Header: React.FC<HeaderProps> = ({
               decoding="sync"
               fetchPriority="high"
               draggable={false}
-              className="w-9 h-9 sm:w-10 sm:h-10 object-contain rounded-lg"
+              className="w-9 h-9 sm:w-10 sm:h-10 object-contain rounded-lg zm-3d-medallion"
             />
           )}
         </button>

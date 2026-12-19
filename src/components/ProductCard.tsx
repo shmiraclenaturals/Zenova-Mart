@@ -39,13 +39,13 @@ export const ProductCard: React.FC<ProductCardProps> = ({
 
   return (
     <article
-      className="group bg-white rounded-lg overflow-hidden flex flex-col transition-all duration-150 hover:shadow-md cursor-pointer"
+      className="group zm-3d-card bg-white rounded-xl p-1.5 sm:p-2 overflow-hidden flex flex-col cursor-pointer"
       onMouseEnter={() => onPreload?.()}
       onTouchStart={() => onPreload?.()}
       onClick={() => onSelect(product)}
     >
       {/* Clean Protected Immutable Product Image */}
-      <div className="relative aspect-square bg-[#F5F5F5] overflow-hidden select-none rounded-lg">
+      <div className="relative aspect-square zm-3d-card-media bg-[#F5F5F5] overflow-hidden select-none rounded-lg">
         {imgStage !== 'failed' && activeImgSrc ? (
           (() => {
             const isLocalProductJpg =
@@ -207,7 +207,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
             className={`w-full min-h-[38px] px-3 py-1.5 rounded-full text-xs font-extrabold transition-colors flex items-center justify-center gap-1 ${
               isOutOfStock
                 ? 'bg-neutral-200 text-neutral-500 cursor-not-allowed'
-                : 'bg-[#C94500] hover:bg-[#B43C00] active:scale-[0.98] text-white cursor-pointer shadow-2xs'
+                : 'zm-3d-btn-orange bg-[#C94500] hover:bg-[#B43C00] text-white cursor-pointer'
             }`}
           >
             {isOutOfStock ? 'Out of Stock' : isPreOrder ? 'Pre-Order Now' : 'Order Now'}

@@ -451,7 +451,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
               </div>
 
               {/* Large Main Product Photo (Automatically updates on Color Click) */}
-              <div className="relative flex-1 aspect-square max-h-[540px] sm:max-h-[600px] bg-[#F8F8F8] rounded-md overflow-hidden select-none">
+              <div className="relative zm-3d-panel flex-1 aspect-square max-h-[540px] sm:max-h-[600px] bg-[#F8F8F8] border border-neutral-200/80 rounded-xl overflow-hidden select-none">
                 <img
                   src={optimizeProductImageUrl(gallery[safeActiveIndex] || product.imageUrl, 600)}
                   alt={`${product.title}${selectedColor ? ` - ${selectedColor}` : ''}`}
@@ -755,7 +755,9 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                         type="button"
                         disabled={isOutOfStock}
                         onClick={handleDirectOrderNow}
-                        className="w-full py-3.5 px-5 rounded-full bg-[#C94500] hover:bg-[#B43C00] disabled:bg-neutral-300 disabled:text-neutral-600 text-white font-extrabold text-sm sm:text-base flex items-center justify-center gap-2 transition-colors shadow-sm cursor-pointer disabled:cursor-not-allowed"
+                        className={`w-full py-3.5 px-5 rounded-full bg-[#C94500] hover:bg-[#B43C00] disabled:bg-neutral-300 disabled:text-neutral-600 text-white font-extrabold text-sm sm:text-base flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed ${
+                          isOutOfStock ? '' : 'zm-3d-btn-orange'
+                        }`}
                       >
                         {isOutOfStock
                           ? 'Out of Stock'
@@ -768,7 +770,9 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                         type="button"
                         disabled={isOutOfStock}
                         onClick={handleAdd}
-                        className="w-full py-3.5 px-5 rounded-full border-2 border-[#111111] bg-white hover:bg-[#111111] hover:text-white disabled:border-neutral-300 disabled:bg-neutral-100 disabled:text-neutral-500 text-[#111111] font-extrabold text-sm sm:text-base flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:cursor-not-allowed"
+                        className={`w-full py-3.5 px-5 rounded-full border-2 border-[#111111] bg-white hover:bg-[#111111] hover:text-white disabled:border-neutral-300 disabled:bg-neutral-100 disabled:text-neutral-500 text-[#111111] font-extrabold text-sm sm:text-base flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed ${
+                          isOutOfStock ? '' : 'zm-3d-btn-light'
+                        }`}
                       >
                         {isOutOfStock ? (
                           'Unavailable'
@@ -791,7 +795,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
               })()}
 
               {/* Direct WhatsApp Order (All 3 Official Numbers) & Cash on Delivery */}
-              <div className="p-3.5 rounded-xl border border-emerald-200 bg-emerald-50/70 space-y-2">
+              <div className="zm-3d-panel p-3.5 rounded-xl border border-emerald-200 bg-emerald-50/70 space-y-2">
                 <p className="text-xs font-bold text-emerald-950">
                   Order on WhatsApp (Cash on Delivery Pakistan)
                 </p>

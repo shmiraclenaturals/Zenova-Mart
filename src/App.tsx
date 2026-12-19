@@ -2364,7 +2364,7 @@ function ZenovaMartApp() {
             <button
               type="button"
               onClick={() => openOverlay('account')}
-              className="min-h-[44px] px-3 py-2 rounded-xl border border-neutral-300 bg-neutral-50 hover:border-[#C94500] text-neutral-900 text-xs font-bold flex items-center justify-center gap-2 cursor-pointer shadow-2xs"
+              className="zm-3d-btn-light min-h-[44px] px-3 py-2 rounded-xl border border-neutral-300 bg-neutral-50 hover:border-[#C94500] text-neutral-900 text-xs font-bold flex items-center justify-center gap-2 cursor-pointer"
             >
               <UserIcon className="w-4 h-4 text-[#C2410C] shrink-0" />
               <span>My Orders</span>
@@ -2373,7 +2373,7 @@ function ZenovaMartApp() {
               href={buildWhatsAppSupportUrl(primaryWaIntl)}
               target="_blank"
               rel="noopener noreferrer"
-              className="min-h-[44px] px-3 py-2 rounded-xl bg-[#15803D] hover:bg-[#166534] active:scale-[0.98] text-white text-xs font-extrabold flex items-center justify-center gap-2 shadow-xs transition-all"
+              className="zm-3d-btn-green min-h-[44px] px-3 py-2 rounded-xl bg-[#15803D] hover:bg-[#166534] text-white text-xs font-extrabold flex items-center justify-center gap-2"
             >
               <WhatsAppIcon className="w-4 h-4 text-white shrink-0" />
               <span>Order on WhatsApp</span>
@@ -2390,7 +2390,7 @@ function ZenovaMartApp() {
                       <p className="text-[11px] sm:text-xs font-extrabold uppercase tracking-wider text-orange-100">
                         {storeConfig.heroKicker || 'SEASONAL DEALS · UP TO 65% OFF'}
                       </p>
-                      <h1 className="font-display text-2xl sm:text-4xl lg:text-[42px] font-extrabold tracking-tight leading-[1.1] text-balance">
+                      <h1 className="zm-3d-text font-display text-2xl sm:text-4xl lg:text-[42px] font-extrabold tracking-tight leading-[1.1] text-balance">
                         {storeConfig.heroHeadline || 'Shop like a billionaire at factory-direct prices'}
                       </h1>
                       <p className="text-xs sm:text-[15px] text-orange-50/95 max-w-lg leading-relaxed">
@@ -2402,7 +2402,7 @@ function ZenovaMartApp() {
                         <button
                           type="button"
                           onClick={() => handleSelectCategory('Best-Selling')}
-                          className="min-h-[44px] inline-flex items-center gap-1.5 px-5 sm:px-6 py-2.5 rounded-full bg-[#111111] hover:bg-neutral-800 text-white text-xs sm:text-sm font-bold shadow-sm transition-colors cursor-pointer"
+                          className="zm-3d-btn-dark min-h-[44px] inline-flex items-center gap-1.5 px-5 sm:px-6 py-2.5 rounded-full bg-[#111111] hover:bg-neutral-800 text-white text-xs sm:text-sm font-bold cursor-pointer"
                         >
                           <span>{storeConfig.heroCtaText || 'Shop Lightning Deals'}</span>
                           <ChevronRight className="w-4 h-4" />
@@ -2410,15 +2410,15 @@ function ZenovaMartApp() {
                         <button
                           type="button"
                           onClick={() => handleSelectCategory('All Categories')}
-                          className="min-h-[44px] inline-flex items-center px-5 sm:px-6 py-2.5 rounded-full bg-white hover:bg-orange-50 text-[#C94500] text-xs sm:text-sm font-bold shadow-sm transition-colors cursor-pointer"
+                          className="zm-3d-btn-light min-h-[44px] inline-flex items-center px-5 sm:px-6 py-2.5 rounded-full bg-white hover:bg-orange-50 text-[#C94500] text-xs sm:text-sm font-bold cursor-pointer"
                         >
                           Explore All Deals
                         </button>
                       </div>
                     </div>
 
-                    <div className="lg:col-span-7">
-                      <div className="rounded-2xl overflow-hidden shadow-2xl bg-orange-950/10 border border-white/15 aspect-[684/334] max-h-[340px] w-full">
+                    <div className="lg:col-span-7 zm-3d-stage py-1">
+                      <div className="zm-3d-hero-frame rounded-2xl overflow-hidden bg-orange-950/10 border border-white/25 aspect-[684/334] max-h-[340px] w-full">
                         {!storeConfig.heroBannerImage?.trim() ||
                         storeConfig.heroBannerImage.trim() === '/assets/hero-banner-studio.jpg' ? (
                           <picture className="block w-full h-full">
@@ -2467,10 +2467,10 @@ function ZenovaMartApp() {
                 {flashDealMeta.enabled &&
                   !flashDealMeta.isExpired &&
                   (flashDealProducts.length > 0 || !productsLoaded) && (
-                    <div className="bg-white rounded-xl sm:rounded-2xl border border-orange-200 shadow-2xs overflow-hidden">
+                    <div className="zm-3d-panel bg-white rounded-xl sm:rounded-2xl border border-orange-200 overflow-hidden">
                       <div className="bg-gradient-to-r from-[#111111] via-[#1F1F1F] to-[#2B1707] text-white px-3.5 sm:px-5 py-2.5 sm:py-3 flex flex-wrap items-center justify-between gap-2.5">
                         <div className="flex items-center gap-2 min-w-0">
-                          <span className="w-7 h-7 rounded-lg bg-[#C94500] text-white inline-flex items-center justify-center shrink-0">
+                          <span className="zm-3d-icon w-7 h-7 rounded-lg bg-[#C94500] text-white inline-flex items-center justify-center shrink-0">
                             <Zap className="w-4 h-4 fill-white" />
                           </span>
                           <div className="min-w-0">
@@ -2508,10 +2508,10 @@ function ZenovaMartApp() {
                                 onMouseEnter={() => { void preloadProductDetailPage(); }}
                                 onTouchStart={() => { void preloadProductDetailPage(); }}
                                 onClick={() => handleSelectProduct(item)}
-                                className="group border border-neutral-200 hover:border-[#FB7701] rounded-xl p-2 bg-white transition-all cursor-pointer flex flex-col justify-between gap-2"
+                                className="group zm-3d-card rounded-xl p-2 bg-white cursor-pointer flex flex-col justify-between gap-2"
                               >
                                 <div>
-                                  <div className="relative aspect-square rounded-lg overflow-hidden bg-neutral-100">
+                                  <div className="relative zm-3d-card-media aspect-square rounded-lg overflow-hidden bg-neutral-100">
                                     {isLocalFlashJpg ? (
                                       <picture>
                                         <source
@@ -2632,7 +2632,7 @@ function ZenovaMartApp() {
               <button
                 type="button"
                 onClick={() => openOverlay('menu')}
-                className="xl:hidden px-3 py-2 min-h-[44px] rounded-xl bg-[#C94500] text-white text-xs font-bold inline-flex flex-col items-center justify-center gap-1 shrink-0 shadow-2xs cursor-pointer"
+                className="zm-3d-btn-orange xl:hidden px-3 py-2 min-h-[44px] rounded-xl bg-[#C94500] text-white text-xs font-bold inline-flex flex-col items-center justify-center gap-1 shrink-0 cursor-pointer"
               >
                 <LayoutGrid className="w-4 h-4" />
                 <span>All</span>
@@ -2672,14 +2672,14 @@ function ZenovaMartApp() {
                       key={tab.label}
                       type="button"
                       onClick={() => handleSelectCategory(tab.label, undefined, { preserveScroll: true })}
-                      className={`group flex flex-col items-center justify-start gap-1.5 w-[78px] sm:w-[88px] py-1.5 px-1.5 rounded-xl shrink-0 border transition-all cursor-pointer ${
+                      className={`group zm-3d-cat-tile flex flex-col items-center justify-start gap-1.5 w-[78px] sm:w-[88px] py-1.5 px-1.5 rounded-xl shrink-0 border cursor-pointer ${
                         active
-                          ? 'bg-[#FFF5EB] text-[#B43C00] border-[#C94500] shadow-2xs'
+                          ? 'bg-[#FFF5EB] text-[#B43C00] border-[#C94500]'
                           : 'bg-white text-neutral-800 border-neutral-200 hover:border-[#C94500]/60 hover:bg-neutral-50'
                       }`}
                     >
                       <div
-                        className={`w-11 h-11 sm:w-12 sm:h-12 rounded-full overflow-hidden border shrink-0 bg-neutral-100 ${
+                        className={`zm-3d-medallion w-11 h-11 sm:w-12 sm:h-12 rounded-full overflow-hidden border shrink-0 bg-neutral-100 ${
                           active
                             ? 'border-[#C94500] ring-2 ring-[#C94500]/20'
                             : 'border-neutral-200'
@@ -2715,14 +2715,14 @@ function ZenovaMartApp() {
                       key={cat.id || cat.name}
                       type="button"
                       onClick={() => handleSelectCategory(cat.name, undefined, { preserveScroll: true })}
-                      className={`group flex flex-col items-center justify-start gap-1.5 w-[78px] sm:w-[88px] py-1.5 px-1.5 rounded-xl shrink-0 border transition-all cursor-pointer ${
+                      className={`group zm-3d-cat-tile flex flex-col items-center justify-start gap-1.5 w-[78px] sm:w-[88px] py-1.5 px-1.5 rounded-xl shrink-0 border cursor-pointer ${
                         active
-                          ? 'bg-[#FFF5EB] text-[#B43C00] border-[#C94500] shadow-2xs'
+                          ? 'bg-[#FFF5EB] text-[#B43C00] border-[#C94500]'
                           : 'bg-white text-neutral-800 border-neutral-200 hover:border-[#C94500]/60 hover:bg-neutral-50'
                       }`}
                     >
                       <div
-                        className={`w-11 h-11 sm:w-12 sm:h-12 rounded-full overflow-hidden border shrink-0 bg-neutral-100 ${
+                        className={`zm-3d-medallion w-11 h-11 sm:w-12 sm:h-12 rounded-full overflow-hidden border shrink-0 bg-neutral-100 ${
                           active
                             ? 'border-[#C94500] ring-2 ring-[#C94500]/20'
                             : 'border-neutral-200'
@@ -3190,7 +3190,7 @@ function ZenovaMartApp() {
                 <button
                   type="button"
                   onClick={() => setVisibleLimit((prev) => prev + 15)}
-                  className="inline-flex items-center gap-1.5 px-12 py-3 min-h-[44px] rounded-full bg-[#C94500] hover:bg-[#B43C00] text-white text-sm font-bold shadow-xs transition-colors cursor-pointer"
+                  className="zm-3d-btn-orange inline-flex items-center gap-1.5 px-12 py-3 min-h-[44px] rounded-full bg-[#C94500] hover:bg-[#B43C00] text-white text-sm font-bold cursor-pointer"
                 >
                   View more
                   <ChevronDown className="w-4 h-4" />
@@ -3217,7 +3217,7 @@ function ZenovaMartApp() {
       )}
 
       {/* Floating Right Quick Utility Dock positioned clear of bottom-right host badges */}
-      <div className="fixed right-3 bottom-24 z-30 hidden sm:flex flex-col bg-white border border-neutral-200 rounded-xl shadow-lg overflow-hidden text-[10px] font-semibold text-neutral-700">
+      <div className="zm-3d-dock fixed right-3 bottom-24 z-30 hidden sm:flex flex-col bg-white border border-neutral-200 rounded-xl overflow-hidden text-[10px] font-semibold text-neutral-700">
         <a
           href={buildWhatsAppSupportUrl(primaryWaIntl)}
           target="_blank"
@@ -3270,7 +3270,7 @@ function ZenovaMartApp() {
       {!selectedProduct && (
         <nav
           aria-label="Mobile navigation"
-          className="sm:hidden fixed bottom-0 inset-x-0 z-40 h-[66px] bg-white/98 backdrop-blur-md border-t border-neutral-200 grid grid-cols-5 items-center px-1.5 shadow-[0_-6px_22px_rgba(0,0,0,0.09)]"
+          className="zm-3d-bottom-nav sm:hidden fixed bottom-0 inset-x-0 z-40 h-[66px] bg-white/98 backdrop-blur-md border-t border-neutral-200 grid grid-cols-5 items-center px-1.5"
         >
           <button
             type="button"
@@ -3300,7 +3300,7 @@ function ZenovaMartApp() {
               target="_blank"
               rel="noopener noreferrer"
               aria-label="Order or Chat on WhatsApp"
-              className="w-full max-w-[84px] py-2 px-2 rounded-full bg-[#15803D] hover:bg-[#166534] active:scale-95 text-white shadow-md flex flex-col items-center justify-center gap-0.5 transition-all"
+              className="zm-3d-btn-green w-full max-w-[84px] py-2 px-2 rounded-full bg-[#15803D] hover:bg-[#166534] text-white flex flex-col items-center justify-center gap-0.5"
             >
               <WhatsAppIcon className="w-5 h-5 shrink-0 text-white" />
               <span className="text-[10.5px] font-extrabold leading-none tracking-tight">
