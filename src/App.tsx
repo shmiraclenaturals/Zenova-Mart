@@ -182,6 +182,15 @@ import {
   resolveSafeCanonicalOrigin,
 } from './utils/seoAeoGeo';
 import {
+  buildNavUrl,
+  commitHistoryTransition,
+  createZenovaHistoryState,
+  isZenovaHistoryState,
+  NavOverlayName,
+  readCurrentUrl,
+  resolveStoreFiltersFromSearch,
+} from './utils/navigationHistory';
+import {
   buildWhatsAppSupportUrl,
   formatPkr,
   formatWhatsAppDisplay,
@@ -283,15 +292,15 @@ function ZenovaMartApp() {
   const [cookieConsent, setCookieConsentState] = useState<CookieConsentStatus>(() =>
     getCookieConsent()
   );
-  const [searchQuery, setSearchQuery] = useState(() => {
-    try {
-      return new URLSearchParams(window.location.search).get('q') || '';
-    } catch {
-      return '';
-    }
-  });
-  const [activeTab, setActiveTab] = useState('Recommended');
-  const [selectedSubcategory, setSelectedSubcategory] = useState<string | null>(null);
+  const initialStoreFilters =
+    typeof window !== 'undefined'
+      ? resolveStoreFiltersFromSearch(window.location.search)
+      : { activeTab: 'Recommended', selectedSubcategory: null, searchQuery: '' };
+  const [searchQuery, setSearchQuery] = useState(initialStoreFilters.searchQuery);
+  const [activeTab, setActiveTab] = useState(initialStoreFilters.activeTab);
+  const [selectedSubcategory, setSelectedSubcategory] = useState<string | null>(
+    initialStoreFilters.selectedSubcategory
+  );
   const [sortBy, setSortBy] = useState<'relevance' | 'best_selling' | 'price_asc' | 'price_desc'>('relevance');
   const [catDirectoryExpanded, setCatDirectoryExpanded] = useState(false);
   const [visibleLimit, setVisibleLimit] = useState(10);
@@ -342,6 +351,52 @@ function ZenovaMartApp() {
 
   const tabsRef = useRef<HTMLDivElement>(null);
   const loadLiveBackendRef = useRef<(() => void) | null>(null);
+  const allProductsRef = useRef<Product[]>(initialCatalogCache?.products || []);
+  const scrollPositionsRef = useRef<Map<number, number>>(new Map());
+  const currentOverlayRef = useRef<NavOverlayName>(null);
+  const navSnapshotRef = useRef<{
+    viewMode: AppViewMode;
+    contactSection: ContactSectionType;
+    blogPostSlug: string;
+    activeTab: string;
+    selectedSubcategory: string | null;
+    searchQuery: string;
+    productId: string | null;
+    productPid: string | null;
+    overlay: NavOverlayName;
+  }>({
+    viewMode: initialRoute.viewMode,
+    contactSection: initialRoute.contactSection,
+    blogPostSlug: initialRoute.blogPostSlug,
+    activeTab: initialStoreFilters.activeTab,
+    selectedSubcategory: initialStoreFilters.selectedSubcategory,
+    searchQuery: initialStoreFilters.searchQuery,
+    productId: selectedProduct?.id || null,
+    productPid: selectedProduct ? getDisplayProductId(selectedProduct) : null,
+    overlay: null,
+  });
+
+  useEffect(() => {
+    navSnapshotRef.current = {
+      viewMode,
+      contactSection,
+      blogPostSlug,
+      activeTab,
+      selectedSubcategory,
+      searchQuery,
+      productId: selectedProduct?.id || null,
+      productPid: selectedProduct ? getDisplayProductId(selectedProduct) : null,
+      overlay: currentOverlayRef.current,
+    };
+  }, [
+    viewMode,
+    contactSection,
+    blogPostSlug,
+    activeTab,
+    selectedSubcategory,
+    searchQuery,
+    selectedProduct,
+  ]);
 
   useEffect(() => {
     try {
@@ -352,18 +407,141 @@ function ZenovaMartApp() {
   }, [cart]);
 
   useEffect(() => {
-    const onPopState = () => {
+    const prevScrollRestoration =
+      'scrollRestoration' in window.history ? window.history.scrollRestoration : undefined;
+    try {
+      if ('scrollRestoration' in window.history) {
+        window.history.scrollRestoration = 'manual';
+      }
+    } catch {
+      // ignore
+    }
+
+    if (!isZenovaHistoryState(window.history.state)) {
+      const sp = new URLSearchParams(window.location.search);
+      const initialEntry = createZenovaHistoryState(0, {
+        viewMode: initialRoute.viewMode,
+        contactSection: initialRoute.contactSection,
+        blogPostSlug: initialRoute.blogPostSlug,
+        activeTab: initialStoreFilters.activeTab,
+        selectedSubcategory: initialStoreFilters.selectedSubcategory,
+        searchQuery: initialStoreFilters.searchQuery,
+        productId: sp.get('product') || selectedProduct?.id || null,
+        productPid:
+          sp.get('pid') || (selectedProduct ? getDisplayProductId(selectedProduct) : null),
+        overlay: null,
+        scrollY: window.scrollY || 0,
+      });
+      window.history.replaceState(initialEntry, '', readCurrentUrl(window.location));
+    }
+
+    const restoreOverlayFromHistory = (nextOverlay: NavOverlayName) => {
+      currentOverlayRef.current = nextOverlay;
+      setMobileCategoriesOpen(nextOverlay === 'menu');
+      setCartOpen(nextOverlay === 'cart');
+      setSupportOpen(nextOverlay === 'support');
+      setAccountOpen(nextOverlay === 'account');
+      if (nextOverlay !== 'share') {
+        setShareProduct(null);
+      }
+    };
+
+    const restoreProductFromHistory = (sharedId: string | null, sharedPid: string | null) => {
+      const normPid = sharedPid?.trim().toLowerCase() || '';
+      if (!sharedId && !normPid) {
+        setHasProductDeepLink(false);
+        setSelectedProduct(null);
+        return;
+      }
+      setHasProductDeepLink(true);
+      const catalog = allProductsRef.current;
+      const cached =
+        (sharedId ? hydratedFullProductsRef.current[sharedId] : undefined) ||
+        (sharedId ? catalog.find((p) => p.id === sharedId) : undefined) ||
+        (normPid
+          ? catalog.find(
+              (p) =>
+                (p.sku || '').trim().toLowerCase() === normPid ||
+                getDisplayProductId(p).toLowerCase() === normPid
+            )
+          : undefined);
+      if (cached) {
+        setSelectedProduct(cached);
+        return;
+      }
+      if (sharedId) {
+        void fetchSingleProductFast(sharedId).then((directProd) => {
+          const spNow = new URLSearchParams(window.location.search);
+          if (spNow.get('product') !== sharedId) return;
+          if (directProd) {
+            hydratedFullProductsRef.current[directProd.id] = directProd;
+            setSelectedProduct(directProd);
+          } else {
+            setHasProductDeepLink(false);
+            setSelectedProduct(null);
+          }
+        });
+      }
+    };
+
+    const onPopState = (event: PopStateEvent) => {
+      const st = event.state;
+      if (isZenovaHistoryState(st)) {
+        setViewMode(st.viewMode);
+        setContactSection(st.contactSection);
+        setBlogPostSlug(st.blogPostSlug);
+        setActiveTab(st.activeTab || 'Recommended');
+        setSelectedSubcategory(st.selectedSubcategory || null);
+        setSearchQuery(st.searchQuery || '');
+        restoreOverlayFromHistory(st.overlay || null);
+        restoreProductFromHistory(st.productId, st.productPid);
+
+        navSnapshotRef.current = {
+          viewMode: st.viewMode,
+          contactSection: st.contactSection,
+          blogPostSlug: st.blogPostSlug,
+          activeTab: st.activeTab || 'Recommended',
+          selectedSubcategory: st.selectedSubcategory || null,
+          searchQuery: st.searchQuery || '',
+          productId: st.productId || null,
+          productPid: st.productPid || null,
+          overlay: st.overlay || null,
+        };
+
+        const targetScroll =
+          scrollPositionsRef.current.get(st.idx) ??
+          (typeof st.scrollY === 'number' ? st.scrollY : 0);
+        window.requestAnimationFrame(() => {
+          window.scrollTo({ top: targetScroll, behavior: 'auto' });
+        });
+        return;
+      }
+
       const next = resolveRouteFromLocation();
+      const nextFilters = resolveStoreFiltersFromSearch(window.location.search);
+      const sp = new URLSearchParams(window.location.search);
       setViewMode(next.viewMode);
       setContactSection(next.contactSection);
       setBlogPostSlug(next.blogPostSlug);
-      const sp = new URLSearchParams(window.location.search);
-      if (!sp.get('product') && !sp.get('pid')) {
-        setSelectedProduct(null);
+      setActiveTab(nextFilters.activeTab);
+      setSelectedSubcategory(nextFilters.selectedSubcategory);
+      setSearchQuery(nextFilters.searchQuery);
+      restoreOverlayFromHistory(null);
+      restoreProductFromHistory(sp.get('product'), sp.get('pid'));
+    };
+
+    window.addEventListener('popstate', onPopState);
+    return () => {
+      window.removeEventListener('popstate', onPopState);
+      if (prevScrollRestoration !== undefined && 'scrollRestoration' in window.history) {
+        try {
+          window.history.scrollRestoration = prevScrollRestoration;
+        } catch {
+          // ignore
+        }
       }
     };
-    window.addEventListener('popstate', onPopState);
-    return () => window.removeEventListener('popstate', onPopState);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   useEffect(() => {
@@ -782,6 +960,10 @@ function ZenovaMartApp() {
     }, 450);
     return () => window.clearTimeout(timer);
   }, [productsLoaded]);
+
+  useEffect(() => {
+    allProductsRef.current = allProducts;
+  }, [allProducts]);
 
   const activeSelectedProduct = useMemo(() => {
     if (!selectedProduct) return null;
@@ -1387,22 +1569,167 @@ function ZenovaMartApp() {
     setTimeout(() => setToastMsg(''), 2400);
   };
 
-  const clearProductFromUrl = () => {
-    setSelectedProduct(null);
-    const params = new URLSearchParams(window.location.search);
-    if (params.has('product') || params.has('pid')) {
-      window.history.replaceState(null, '', '/');
+  const applyOverlayVisual = (overlay: NavOverlayName, nextShareProduct?: Product | null) => {
+    currentOverlayRef.current = overlay;
+    setMobileCategoriesOpen(overlay === 'menu');
+    setCartOpen(overlay === 'cart');
+    setSupportOpen(overlay === 'support');
+    setAccountOpen(overlay === 'account');
+    if (overlay === 'share' && nextShareProduct) {
+      setShareProduct(nextShareProduct);
+    } else if (overlay !== 'share') {
+      setShareProduct(null);
     }
   };
 
+  const navigateToState = (
+    patch: Partial<{
+      viewMode: AppViewMode;
+      contactSection: ContactSectionType;
+      blogPostSlug: string;
+      activeTab: string;
+      selectedSubcategory: string | null;
+      searchQuery: string;
+      productId: string | null;
+      productPid: string | null;
+      overlay: NavOverlayName;
+    }>,
+    options?: {
+      replace?: boolean;
+      targetUrl?: string;
+      scrollTop?: boolean;
+      preserveScroll?: boolean;
+    }
+  ) => {
+    const prev = { ...navSnapshotRef.current, overlay: currentOverlayRef.current };
+    const next = {
+      ...prev,
+      ...patch,
+      overlay: patch.overlay !== undefined ? patch.overlay : null,
+    };
+    const url = options?.targetUrl ?? buildNavUrl(next);
+
+    const res = commitHistoryTransition(window.history, window.location, prev, next, url, {
+      replace: options?.replace,
+      currentScrollY: window.scrollY || 0,
+      replaceIfOverlayOpen: true,
+    });
+    if (res.action === 'push' && typeof res.prevIdx === 'number' && typeof res.prevScrollY === 'number') {
+      scrollPositionsRef.current.set(res.prevIdx, res.prevScrollY);
+    }
+
+    navSnapshotRef.current = next;
+    currentOverlayRef.current = next.overlay;
+
+    if (options?.scrollTop && !options?.preserveScroll) {
+      window.scrollTo({ top: 0, behavior: 'auto' });
+    }
+    return res;
+  };
+
+  const openOverlay = (overlay: Exclude<NavOverlayName, null>, productToShare?: Product) => {
+    const prev = { ...navSnapshotRef.current, overlay: currentOverlayRef.current };
+    if (prev.overlay === overlay) {
+      if (overlay === 'share' && productToShare) {
+        setShareProduct(productToShare);
+      }
+      return;
+    }
+    const next = { ...prev, overlay };
+    const currentUrl = readCurrentUrl(window.location);
+    const shouldReplace = prev.overlay !== null;
+    const res = commitHistoryTransition(window.history, window.location, prev, next, currentUrl, {
+      replace: shouldReplace,
+      currentScrollY: window.scrollY || 0,
+      replaceIfOverlayOpen: false,
+    });
+    if (res.action === 'push' && typeof res.prevIdx === 'number' && typeof res.prevScrollY === 'number') {
+      scrollPositionsRef.current.set(res.prevIdx, res.prevScrollY);
+    }
+    navSnapshotRef.current = next;
+    applyOverlayVisual(overlay, productToShare);
+  };
+
+  const closeOverlay = (overlay: Exclude<NavOverlayName, null>) => {
+    if (currentOverlayRef.current !== overlay) return;
+    const st = window.history.state;
+    if (isZenovaHistoryState(st) && st.overlay === overlay && st.idx > 0) {
+      currentOverlayRef.current = null;
+      navSnapshotRef.current = { ...navSnapshotRef.current, overlay: null };
+      window.history.back();
+      return;
+    }
+    if (isZenovaHistoryState(st) && st.overlay === overlay) {
+      const next = { ...navSnapshotRef.current, overlay: null };
+      window.history.replaceState(
+        createZenovaHistoryState(st.idx, { ...next, scrollY: window.scrollY || 0 }),
+        '',
+        readCurrentUrl(window.location)
+      );
+      navSnapshotRef.current = next;
+    }
+    applyOverlayVisual(null);
+  };
+
+  const handleSetMobileMenuOpen = (open: boolean) => {
+    if (open) {
+      openOverlay('menu');
+    } else if (currentOverlayRef.current === 'menu') {
+      closeOverlay('menu');
+    }
+  };
+
+  const handleCloseProduct = () => {
+    applyOverlayVisual(null);
+    const st = window.history.state;
+    if (isZenovaHistoryState(st) && st.idx > 0 && st.productId) {
+      window.history.back();
+      return;
+    }
+    setViewMode('store');
+    setSelectedProduct(null);
+    setHasProductDeepLink(false);
+    setActiveTab('Recommended');
+    setSelectedSubcategory(null);
+    setSearchQuery('');
+    navigateToState(
+      {
+        viewMode: 'store',
+        contactSection: 'contact',
+        blogPostSlug: '',
+        activeTab: 'Recommended',
+        selectedSubcategory: null,
+        searchQuery: '',
+        productId: null,
+        productPid: null,
+        overlay: null,
+      },
+      { replace: true, targetUrl: '/', scrollTop: true }
+    );
+  };
+
   const handleSelectProduct = (product: Product) => {
+    const displayPid = getDisplayProductId(product);
+    const targetUrl = `/?product=${encodeURIComponent(product.id)}&pid=${encodeURIComponent(displayPid)}`;
+    const alreadyViewing =
+      navSnapshotRef.current.viewMode === 'store' &&
+      navSnapshotRef.current.productId === product.id &&
+      currentOverlayRef.current === null &&
+      `${window.location.pathname}${window.location.search}` === targetUrl;
+    if (alreadyViewing) return;
+
+    applyOverlayVisual(null);
     setViewMode('store');
     setSelectedProduct(product);
-    const displayPid = getDisplayProductId(product);
-    window.history.replaceState(
-      null,
-      '',
-      `/?product=${encodeURIComponent(product.id)}&pid=${encodeURIComponent(displayPid)}`
+    setHasProductDeepLink(true);
+    navigateToState(
+      {
+        viewMode: 'store',
+        productId: product.id,
+        productPid: displayPid,
+        overlay: null,
+      },
+      { targetUrl, scrollTop: true }
     );
     trackViewItem(product);
     window.setTimeout(() => {
@@ -1480,7 +1807,7 @@ function ZenovaMartApp() {
         category: product.category,
       })
     );
-    setCartOpen(true);
+    openOverlay('cart');
   };
 
   const handleUpdateCartQty = (productId: string, color: string, delta: number) => {
@@ -1507,83 +1834,188 @@ function ZenovaMartApp() {
     );
   };
 
-  const handleSelectCategory = (category: string, subcategory?: string) => {
+  const handleSelectCategory = (
+    category: string,
+    subcategory?: string,
+    options?: { preserveScroll?: boolean }
+  ) => {
+    const nextTab = category === 'Featured' ? 'Recommended' : category;
+    const nextSub = subcategory || null;
+    applyOverlayVisual(null);
     setViewMode('store');
-    clearProductFromUrl();
-    if (window.location.pathname !== '/') {
-      window.history.pushState(null, '', '/');
-    }
+    setSelectedProduct(null);
+    setHasProductDeepLink(false);
     setSearchQuery('');
-    setActiveTab(category === 'Featured' ? 'Recommended' : category);
-    setSelectedSubcategory(subcategory || null);
+    setActiveTab(nextTab);
+    setSelectedSubcategory(nextSub);
     setSortBy('relevance');
     setVisibleLimit(storeConfig.defaultPageSize || 25);
-    window.scrollTo({ top: 0, behavior: 'smooth' });
+    navigateToState(
+      {
+        viewMode: 'store',
+        activeTab: nextTab,
+        selectedSubcategory: nextSub,
+        searchQuery: '',
+        productId: null,
+        productPid: null,
+        overlay: null,
+      },
+      { scrollTop: !options?.preserveScroll, preserveScroll: options?.preserveScroll }
+    );
+    if (!options?.preserveScroll) {
+      window.scrollTo({ top: 0, behavior: 'smooth' });
+    }
   };
 
   const handleGoHome = () => {
+    applyOverlayVisual(null);
     setViewMode('store');
-    clearProductFromUrl();
-    if (window.location.pathname !== '/') {
-      window.history.pushState(null, '', '/');
-    }
+    setSelectedProduct(null);
+    setHasProductDeepLink(false);
     setSearchQuery('');
     setActiveTab('Recommended');
     setSelectedSubcategory(null);
     setSortBy('relevance');
     setVisibleLimit(storeConfig.defaultPageSize || 25);
-    setMobileCategoriesOpen(false);
+    navigateToState(
+      {
+        viewMode: 'store',
+        contactSection: 'contact',
+        blogPostSlug: '',
+        activeTab: 'Recommended',
+        selectedSubcategory: null,
+        searchQuery: '',
+        productId: null,
+        productPid: null,
+        overlay: null,
+      },
+      { targetUrl: '/' }
+    );
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const openBlogView = (slug = '') => {
-    clearProductFromUrl();
+    applyOverlayVisual(null);
+    setSelectedProduct(null);
+    setHasProductDeepLink(false);
     setBlogPostSlug(slug);
     setViewMode('blog');
-    const targetUrl = slug ? `/blog?post=${encodeURIComponent(slug)}` : '/blog';
-    if (`${window.location.pathname}${window.location.search}` !== targetUrl) {
-      window.history.pushState(null, '', targetUrl);
+    navigateToState(
+      {
+        viewMode: 'blog',
+        blogPostSlug: slug,
+        productId: null,
+        productPid: null,
+        overlay: null,
+      },
+      { targetUrl: slug ? `/blog?post=${encodeURIComponent(slug)}` : '/blog' }
+    );
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleOpenBlogPost = (slug: string) => {
+    setBlogPostSlug(slug);
+    navigateToState(
+      {
+        viewMode: 'blog',
+        blogPostSlug: slug,
+        overlay: null,
+      },
+      { targetUrl: `/blog?post=${encodeURIComponent(slug)}` }
+    );
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleCloseBlogPost = () => {
+    const st = window.history.state;
+    if (isZenovaHistoryState(st) && st.viewMode === 'blog' && st.blogPostSlug && st.idx > 0) {
+      window.history.back();
+      return;
     }
+    setBlogPostSlug('');
+    navigateToState(
+      { viewMode: 'blog', blogPostSlug: '', overlay: null },
+      { replace: true, targetUrl: '/blog' }
+    );
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const openAboutView = () => {
-    clearProductFromUrl();
+    applyOverlayVisual(null);
+    setSelectedProduct(null);
+    setHasProductDeepLink(false);
     setViewMode('about');
-    if (window.location.pathname !== '/about') {
-      window.history.pushState(null, '', '/about');
-    }
+    navigateToState(
+      { viewMode: 'about', productId: null, productPid: null, overlay: null },
+      { targetUrl: '/about' }
+    );
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const openCourseView = () => {
-    clearProductFromUrl();
+    applyOverlayVisual(null);
+    setSelectedProduct(null);
+    setHasProductDeepLink(false);
     setViewMode('course');
-    if (window.location.pathname !== '/course') {
-      window.history.pushState(null, '', '/course');
-    }
+    navigateToState(
+      { viewMode: 'course', productId: null, productPid: null, overlay: null },
+      { targetUrl: '/course' }
+    );
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const openContactView = (section: ContactSectionType = 'contact') => {
+    applyOverlayVisual(null);
     setContactSection(section);
-    clearProductFromUrl();
+    setSelectedProduct(null);
+    setHasProductDeepLink(false);
     setViewMode('contact');
     const targetPath = section === 'contact' ? '/contact' : `/${section}`;
-    if (window.location.pathname !== targetPath) {
-      window.history.pushState(null, '', targetPath);
-    }
+    navigateToState(
+      {
+        viewMode: 'contact',
+        contactSection: section,
+        productId: null,
+        productPid: null,
+        overlay: null,
+      },
+      { targetUrl: targetPath }
+    );
     window.scrollTo({ top: 0, behavior: 'smooth' });
   };
 
   const openLegalView = (section: 'privacy' | 'terms') => {
-    clearProductFromUrl();
+    applyOverlayVisual(null);
+    setSelectedProduct(null);
+    setHasProductDeepLink(false);
     setViewMode(section);
-    const targetPath = `/${section}`;
-    if (window.location.pathname !== targetPath) {
-      window.history.pushState(null, '', targetPath);
-    }
+    navigateToState(
+      { viewMode: section, productId: null, productPid: null, overlay: null },
+      { targetUrl: `/${section}` }
+    );
     window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleOpenAdmin = () => {
+    loadLiveBackendRef.current?.();
+    applyOverlayVisual(null);
+    setSelectedProduct(null);
+    setHasProductDeepLink(false);
+    setViewMode('admin');
+    navigateToState(
+      { viewMode: 'admin', productId: null, productPid: null, overlay: null },
+      { targetUrl: '/admin' }
+    );
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleBackFromAdmin = () => {
+    const st = window.history.state;
+    if (isZenovaHistoryState(st) && st.viewMode === 'admin' && st.idx > 0) {
+      window.history.back();
+      return;
+    }
+    handleGoHome();
   };
 
   const totalCartCount = cart.reduce((acc, item) => acc + item.quantity, 0);
@@ -1639,12 +2071,7 @@ function ZenovaMartApp() {
           products={adminProducts}
           categories={mergedCategories}
           storeConfig={storeConfig}
-          onBackToStore={() => {
-            setViewMode('store');
-            if (window.location.pathname.toLowerCase().startsWith('/admin') || window.location.search.includes('view=admin')) {
-              window.history.pushState(null, '', '/');
-            }
-          }}
+          onBackToStore={handleBackFromAdmin}
         />
       </Suspense>
     );
@@ -1695,27 +2122,32 @@ function ZenovaMartApp() {
         onSearchChange={(q) => {
           setSearchQuery(q);
           if (q.trim()) {
-            if (viewMode !== 'store') setViewMode('store');
-            if (selectedProduct) clearProductFromUrl();
+            if (viewMode !== 'store' || selectedProduct) {
+              setViewMode('store');
+              setSelectedProduct(null);
+              setHasProductDeepLink(false);
+              navigateToState(
+                {
+                  viewMode: 'store',
+                  searchQuery: q,
+                  productId: null,
+                  productPid: null,
+                  overlay: null,
+                },
+                { replace: true }
+              );
+            }
           }
         }}
         activeNavFilter={activeTab}
-        onSelectNavFilter={(f) => {
-          setViewMode('store');
-          clearProductFromUrl();
-          if (window.location.pathname !== '/') {
-            window.history.pushState(null, '', '/');
-          }
-          setActiveTab(f);
-          setSelectedSubcategory(null);
-        }}
+        onSelectNavFilter={(f) => handleSelectCategory(f)}
         onSelectCategory={handleSelectCategory}
         onGoHome={handleGoHome}
         cartCount={totalCartCount}
         cartBounceTick={cartBounceTick}
-        onOpenCart={() => setCartOpen(true)}
-        onOpenAccount={() => setAccountOpen(true)}
-        onOpenSupport={() => setSupportOpen(true)}
+        onOpenCart={() => openOverlay('cart')}
+        onOpenAccount={() => openOverlay('account')}
+        onOpenSupport={() => openOverlay('support')}
         onOpenBlog={() => openBlogView()}
         onOpenAbout={openAboutView}
         onOpenCourse={openCourseView}
@@ -1730,7 +2162,7 @@ function ZenovaMartApp() {
         }
         userEmail={user?.email}
         mobileMenuOpen={mobileCategoriesOpen}
-        onSetMobileMenuOpen={setMobileCategoriesOpen}
+        onSetMobileMenuOpen={handleSetMobileMenuOpen}
       />
 
       {viewMode === 'not-found' ? (
@@ -1807,6 +2239,8 @@ function ZenovaMartApp() {
             onShopCategory={(cat) => handleSelectCategory(cat)}
             onOpenContact={() => openContactView('contact')}
             onActivePostChange={setActiveBlogPostMeta}
+            onOpenPost={handleOpenBlogPost}
+            onClosePost={handleCloseBlogPost}
           />
         </Suspense>
       ) : viewMode === 'about' ? (
@@ -1823,7 +2257,7 @@ function ZenovaMartApp() {
             onOpenContact={() => openContactView('contact')}
             onOpenBlog={() => openBlogView()}
             onOpenCourse={openCourseView}
-            onOpenTrackOrders={() => setAccountOpen(true)}
+            onOpenTrackOrders={() => openOverlay('account')}
           />
         </Suspense>
       ) : viewMode === 'course' ? (
@@ -1853,7 +2287,7 @@ function ZenovaMartApp() {
             initialSection={contactSection}
             storeConfig={storeConfig}
             onBackToStore={handleGoHome}
-            onOpenTrackOrders={() => setAccountOpen(true)}
+            onOpenTrackOrders={() => openOverlay('account')}
           />
         </Suspense>
       ) : activeSelectedProduct ? (
@@ -1878,10 +2312,10 @@ function ZenovaMartApp() {
               storeConfig={storeConfig}
               defaultReviewerName={user?.displayName || ''}
               canModerateReviews={isAdminUser}
-              onBack={clearProductFromUrl}
+              onBack={handleCloseProduct}
               onAddToCart={handleAddToCart}
               onOrderNow={handleOrderNow}
-              onOpenShare={(p) => setShareProduct(p)}
+              onOpenShare={(p) => openOverlay('share', p)}
               onSelectRelated={(p) => handleSelectProduct(p)}
               onWhatsAppClick={(p, phoneRaw) => {
                 trackLead('whatsapp_product', p.title);
@@ -1929,7 +2363,7 @@ function ZenovaMartApp() {
           <div className="sm:hidden bg-white border-b border-neutral-200 px-3 py-2 grid grid-cols-2 gap-2.5">
             <button
               type="button"
-              onClick={() => setAccountOpen(true)}
+              onClick={() => openOverlay('account')}
               className="min-h-[44px] px-3 py-2 rounded-xl border border-neutral-300 bg-neutral-50 hover:border-[#C94500] text-neutral-900 text-xs font-bold flex items-center justify-center gap-2 cursor-pointer shadow-2xs"
             >
               <UserIcon className="w-4 h-4 text-[#C2410C] shrink-0" />
@@ -1967,10 +2401,7 @@ function ZenovaMartApp() {
                       <div className="flex flex-wrap items-center gap-3 pt-1.5">
                         <button
                           type="button"
-                          onClick={() => {
-                            setActiveTab('Best-Selling');
-                            setSelectedSubcategory(null);
-                          }}
+                          onClick={() => handleSelectCategory('Best-Selling')}
                           className="min-h-[44px] inline-flex items-center gap-1.5 px-5 sm:px-6 py-2.5 rounded-full bg-[#111111] hover:bg-neutral-800 text-white text-xs sm:text-sm font-bold shadow-sm transition-colors cursor-pointer"
                         >
                           <span>{storeConfig.heroCtaText || 'Shop Lightning Deals'}</span>
@@ -2055,10 +2486,7 @@ function ZenovaMartApp() {
 
                           <button
                             type="button"
-                            onClick={() => {
-                              setActiveTab('Cyber Deals');
-                              setSelectedSubcategory(null);
-                            }}
+                            onClick={() => handleSelectCategory('Cyber Deals')}
                             className="hidden sm:inline-flex items-center gap-1 text-[11px] font-bold text-[#FDE047] hover:text-white cursor-pointer"
                           >
                             All Deals →
@@ -2203,7 +2631,7 @@ function ZenovaMartApp() {
             <div className="max-w-[1440px] mx-auto px-3 sm:px-4 py-2.5 sm:py-3 flex items-center gap-2">
               <button
                 type="button"
-                onClick={() => setMobileCategoriesOpen(true)}
+                onClick={() => openOverlay('menu')}
                 className="xl:hidden px-3 py-2 min-h-[44px] rounded-xl bg-[#C94500] text-white text-xs font-bold inline-flex flex-col items-center justify-center gap-1 shrink-0 shadow-2xs cursor-pointer"
               >
                 <LayoutGrid className="w-4 h-4" />
@@ -2243,11 +2671,7 @@ function ZenovaMartApp() {
                     <button
                       key={tab.label}
                       type="button"
-                      onClick={() => {
-                        setActiveTab(tab.label);
-                        setSelectedSubcategory(null);
-                        setVisibleLimit(25);
-                      }}
+                      onClick={() => handleSelectCategory(tab.label, undefined, { preserveScroll: true })}
                       className={`group flex flex-col items-center justify-start gap-1.5 w-[78px] sm:w-[88px] py-1.5 px-1.5 rounded-xl shrink-0 border transition-all cursor-pointer ${
                         active
                           ? 'bg-[#FFF5EB] text-[#B43C00] border-[#C94500] shadow-2xs'
@@ -2290,11 +2714,7 @@ function ZenovaMartApp() {
                     <button
                       key={cat.id || cat.name}
                       type="button"
-                      onClick={() => {
-                        setActiveTab(cat.name);
-                        setSelectedSubcategory(null);
-                        setVisibleLimit(25);
-                      }}
+                      onClick={() => handleSelectCategory(cat.name, undefined, { preserveScroll: true })}
                       className={`group flex flex-col items-center justify-start gap-1.5 w-[78px] sm:w-[88px] py-1.5 px-1.5 rounded-xl shrink-0 border transition-all cursor-pointer ${
                         active
                           ? 'bg-[#FFF5EB] text-[#B43C00] border-[#C94500] shadow-2xs'
@@ -2550,7 +2970,7 @@ function ZenovaMartApp() {
                     {/* All {Category} Tile */}
                     <button
                       type="button"
-                      onClick={() => setSelectedSubcategory(null)}
+                      onClick={() => handleSelectCategory(activeTab, undefined, { preserveScroll: true })}
                       className="group flex flex-col items-center text-center gap-2 p-1 rounded-xl cursor-pointer"
                     >
                       <div
@@ -2600,7 +3020,11 @@ function ZenovaMartApp() {
                           key={sub.name}
                           type="button"
                           onClick={() =>
-                            setSelectedSubcategory(isSubActive ? null : sub.name)
+                            handleSelectCategory(
+                              activeTab,
+                              isSubActive ? undefined : sub.name,
+                              { preserveScroll: true }
+                            )
                           }
                           className="group flex flex-col items-center text-center gap-2 p-1 rounded-xl cursor-pointer"
                         >
@@ -2734,11 +3158,7 @@ function ZenovaMartApp() {
                   </p>
                   <button
                     type="button"
-                    onClick={() => {
-                      setSearchQuery('');
-                      setActiveTab('Recommended');
-                      setSelectedSubcategory(null);
-                    }}
+                    onClick={handleGoHome}
                     className="px-5 py-2.5 min-h-[44px] rounded-full bg-[#C94500] hover:bg-[#B43C00] text-white text-xs font-bold cursor-pointer"
                   >
                     View All Products
@@ -2854,14 +3274,7 @@ function ZenovaMartApp() {
         >
           <button
             type="button"
-            onClick={() => {
-              setViewMode('store');
-              clearProductFromUrl();
-              setActiveTab('Recommended');
-              setSelectedSubcategory(null);
-              setSearchQuery('');
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
+            onClick={handleGoHome}
             className={`min-h-[52px] flex flex-col items-center justify-center gap-1 text-[11px] font-bold cursor-pointer ${
               viewMode === 'store' && activeTab === 'Recommended'
                 ? 'text-[#C2410C]'
@@ -2874,7 +3287,7 @@ function ZenovaMartApp() {
 
           <button
             type="button"
-            onClick={() => setAccountOpen(true)}
+            onClick={() => openOverlay('account')}
             className="min-h-[52px] flex flex-col items-center justify-center gap-1 text-[11px] font-bold text-neutral-800 hover:text-[#C2410C] cursor-pointer"
           >
             <UserIcon className="w-5 h-5" />
@@ -2898,7 +3311,7 @@ function ZenovaMartApp() {
 
           <button
             type="button"
-            onClick={() => setCartOpen(true)}
+            onClick={() => openOverlay('cart')}
             className="relative min-h-[52px] flex flex-col items-center justify-center gap-1 text-[11px] font-bold text-neutral-800 cursor-pointer"
           >
             <span className="relative">
@@ -2919,7 +3332,7 @@ function ZenovaMartApp() {
 
           <button
             type="button"
-            onClick={() => setMobileCategoriesOpen(true)}
+            onClick={() => openOverlay('menu')}
             className={`min-h-[52px] flex flex-col items-center justify-center gap-1 text-[11px] font-bold cursor-pointer ${
               mobileCategoriesOpen ? 'text-[#C2410C]' : 'text-neutral-800'
             }`}
@@ -3041,7 +3454,7 @@ function ZenovaMartApp() {
               </button>
               <button
                 type="button"
-                onClick={() => setSupportOpen(true)}
+                onClick={() => openOverlay('support')}
                 className="min-h-[38px] py-1.5 inline-flex items-center text-neutral-300 underline hover:text-orange-300 cursor-pointer"
               >
                 Quick Complaint Form
@@ -3084,7 +3497,7 @@ function ZenovaMartApp() {
               <li>
                 <button
                   type="button"
-                  onClick={() => setAccountOpen(true)}
+                  onClick={() => openOverlay('account')}
                   className="min-h-[38px] py-1.5 inline-flex items-center text-left hover:text-white cursor-pointer"
                 >
                   Track Your COD Order
@@ -3135,11 +3548,7 @@ function ZenovaMartApp() {
               </span>
               <button
                 type="button"
-                onClick={() => {
-                  loadLiveBackendRef.current?.();
-                  setViewMode('admin');
-                  window.scrollTo({ top: 0, behavior: 'smooth' });
-                }}
+                onClick={handleOpenAdmin}
                 className="inline-flex items-center gap-1 px-2.5 py-1.5 min-h-[36px] rounded text-neutral-300 hover:text-white hover:bg-neutral-900 transition-colors cursor-pointer"
               >
                 <SlidersHorizontal className="w-3 h-3" />
@@ -3157,7 +3566,7 @@ function ZenovaMartApp() {
             items={cart}
             cartBounceTick={cartBounceTick}
             storeConfig={storeConfig}
-            onClose={() => setCartOpen(false)}
+            onClose={() => closeOverlay('cart')}
             onUpdateQty={handleUpdateCartQty}
             onRemoveItem={handleRemoveCartItem}
             onClearCart={() => setCart([])}
@@ -3167,13 +3576,13 @@ function ZenovaMartApp() {
 
       {shareProduct && (
         <Suspense fallback={null}>
-          <ShareModal product={shareProduct} onClose={() => setShareProduct(null)} />
+          <ShareModal product={shareProduct} onClose={() => closeOverlay('share')} />
         </Suspense>
       )}
 
       {supportOpen && (
         <Suspense fallback={null}>
-          <SupportModal isOpen={supportOpen} onClose={() => setSupportOpen(false)} />
+          <SupportModal isOpen={supportOpen} onClose={() => closeOverlay('support')} />
         </Suspense>
       )}
 
@@ -3182,7 +3591,7 @@ function ZenovaMartApp() {
           <AccountOrdersModal
             isOpen={accountOpen}
             user={user}
-            onClose={() => setAccountOpen(false)}
+            onClose={() => closeOverlay('account')}
           />
         </Suspense>
       )}

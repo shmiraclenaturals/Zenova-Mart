@@ -21,6 +21,8 @@ interface BlogPageProps {
   onShopCategory: (categoryName: string) => void;
   onOpenContact: () => void;
   onActivePostChange?: (post: { slug: string; title: string; excerpt: string } | null) => void;
+  onOpenPost?: (slug: string) => void;
+  onClosePost?: () => void;
 }
 
 export const BlogPage: React.FC<BlogPageProps> = ({
@@ -30,6 +32,8 @@ export const BlogPage: React.FC<BlogPageProps> = ({
   onShopCategory,
   onOpenContact,
   onActivePostChange,
+  onOpenPost,
+  onClosePost,
 }) => {
   const brand = (storeConfig.brandName || 'Zenova Mart').trim();
   const [selectedCategory, setSelectedCategory] = useState<'All' | BlogCategory>('All');
@@ -68,12 +72,17 @@ export const BlogPage: React.FC<BlogPageProps> = ({
   }, [activePost, onActivePostChange]);
 
   const openArticle = (slug: string) => {
+    if (activePostSlug === slug) return;
     setActivePostSlug(slug);
+    if (onOpenPost) {
+      onOpenPost(slug);
+      return;
+    }
     try {
       const url = new URL(window.location.href);
       url.pathname = '/blog';
       url.searchParams.set('post', slug);
-      window.history.pushState(null, '', url.pathname + url.search);
+      window.history.pushState({ zmBlogArticle: true }, '', url.pathname + url.search);
     } catch {
       // ignore history errors
     }
@@ -82,8 +91,20 @@ export const BlogPage: React.FC<BlogPageProps> = ({
 
   const closeArticle = () => {
     setActivePostSlug('');
+    if (onClosePost) {
+      onClosePost();
+      return;
+    }
     try {
-      window.history.pushState(null, '', '/blog');
+      if (
+        window.history.state &&
+        typeof window.history.state === 'object' &&
+        (window.history.state as { zmBlogArticle?: boolean }).zmBlogArticle
+      ) {
+        window.history.back();
+      } else {
+        window.history.replaceState(null, '', '/blog');
+      }
     } catch {
       // ignore history errors
     }
