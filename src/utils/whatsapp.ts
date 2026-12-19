@@ -352,7 +352,7 @@ export function safeExternalUrl(raw: string | undefined): string | null {
 export function safeLogoSrc(raw: string | undefined): string | null {
   const trimmed = (raw || '').trim();
   if (!trimmed) return null;
-  if (/^\/assets\/[a-zA-Z0-9_./-]+$/.test(trimmed)) {
+  if (/^(\/assets\/|\/src\/assets\/|\.\/assets\/|\.\/src\/assets\/)[a-zA-Z0-9_./-]+$/.test(trimmed)) {
     return trimmed;
   }
   if (/^data:image\/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(trimmed)) {

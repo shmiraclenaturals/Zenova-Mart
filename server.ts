@@ -677,6 +677,9 @@ interface ResolvedProductMeta {
   pricePkr: number;
   discountPercent: number;
   imageUrl: string;
+  brand?: string;
+  category?: string;
+  inStock?: boolean;
 }
 
 function escapeHtmlAttr(input: string): string {
@@ -821,6 +824,12 @@ async function resolveProductById(productId: string): Promise<ResolvedProductMet
         const imageUrl = readStringField(docJson.fields.imageUrl);
         const pricePkr = readNumberField(docJson.fields.pricePkr);
         const discountPercent = readNumberField(docJson.fields.discountPercent);
+        const brand = readStringField(docJson.fields.brand);
+        const category = readStringField(docJson.fields.category);
+        const stockStatus = readStringField(docJson.fields.stockStatus);
+        const isAvailField = docJson.fields.isAvailable as { booleanValue?: boolean } | undefined;
+        const inStock =
+          isAvailField?.booleanValue === false || stockStatus === 'out_of_stock' ? false : true;
         if (title && imageUrl) {
           return {
             id: productId,
@@ -830,6 +839,9 @@ async function resolveProductById(productId: string): Promise<ResolvedProductMet
             pricePkr,
             discountPercent,
             imageUrl,
+            brand,
+            category,
+            inStock,
           };
         }
       }
@@ -848,6 +860,10 @@ async function resolveProductById(productId: string): Promise<ResolvedProductMet
         pricePkr: number;
         discountPercent: number;
         imageUrl: string;
+        brand?: string;
+        category?: string;
+        isAvailable?: boolean;
+        stockStatus?: string;
       }>;
     };
     const seed = catalogMod.INITIAL_SEED_PRODUCTS?.find((p) => p.id === productId);
@@ -860,6 +876,9 @@ async function resolveProductById(productId: string): Promise<ResolvedProductMet
       pricePkr: seed.pricePkr,
       discountPercent: seed.discountPercent,
       imageUrl: seed.imageUrl,
+      brand: seed.brand || 'Zenova Mart',
+      category: seed.category || '',
+      inStock: seed.isAvailable !== false && seed.stockStatus !== 'out_of_stock',
     };
   } catch {
     return null;
@@ -1116,13 +1135,15 @@ function injectProductOpenGraph(
       : seo.ogImageUrl.trim().startsWith('/')
       ? `${origin}${seo.ogImageUrl.trim()}`
       : seo.ogImageUrl.trim()
-    : `${origin}/assets/hero-banner-studio.jpg`;
+    : `${origin}/assets/og-banner-1200x630.jpg`;
+
+  const displayPid = product
+    ? product.sku.trim() || `ZM-${product.id.replace(/[^a-zA-Z0-9]/g, '').slice(-6).toUpperCase()}`
+    : '';
 
   const title = product
     ? escapeHtmlAttr(
-        `${product.title} [ID: ${
-          product.sku.trim() || `ZM-${product.id.replace(/[^a-zA-Z0-9]/g, '').slice(-6).toUpperCase()}`
-        }] — Rs.${Math.round(product.pricePkr).toLocaleString('en-PK')} | ${brand}`
+        `${product.title} [ID: ${displayPid}] — Rs.${Math.round(product.pricePkr).toLocaleString('en-PK')} | ${brand}`
       )
     : escapeHtmlAttr(baseTitle);
 
@@ -1134,9 +1155,7 @@ function injectProductOpenGraph(
 
   const desc = product
     ? escapeHtmlAttr(
-        `Product ID: ${
-          product.sku.trim() || `ZM-${product.id.replace(/[^a-zA-Z0-9]/g, '').slice(-6).toUpperCase()}`
-        } · ${product.discountPercent > 0 ? `${product.discountPercent}% OFF · ` : ''}Rs.${Math.round(
+        `Product ID: ${displayPid} · ${product.discountPercent > 0 ? `${product.discountPercent}% OFF · ` : ''}Rs.${Math.round(
           product.pricePkr
         ).toLocaleString('en-PK')} (Cash on Delivery Pakistan) — ${product.description.slice(0, 125)}`
       )
@@ -1148,26 +1167,71 @@ function injectProductOpenGraph(
     ? escapeHtmlAttr(seo.ogDescription.trim())
     : desc;
 
-  const ogImage = product
-    ? escapeHtmlAttr(`${origin}/api/product-image/${encodeURIComponent(product.id)}`)
-    : escapeHtmlAttr(configuredOgImg);
+  const rawOgImage = product
+    ? `${origin}/api/product-image/${encodeURIComponent(product.id)}`
+    : configuredOgImg;
+  const ogImage = escapeHtmlAttr(rawOgImage);
 
-  const ogType = product ? 'product' : 'website';
+  const isDefaultBanner = !product && !seo.ogImageUrl?.trim();
+  const detectImageMime = (url: string, fallbackSource = ''): string => {
+    const check = (fallbackSource || url).toLowerCase();
+    if (check.startsWith('data:image/png') || /\.png(\?|#|$)/.test(check)) return 'image/png';
+    if (check.startsWith('data:image/webp') || /\.webp(\?|#|$)/.test(check)) return 'image/webp';
+    if (check.startsWith('data:image/gif') || /\.gif(\?|#|$)/.test(check)) return 'image/gif';
+    return 'image/jpeg';
+  };
+  const ogImageType = escapeHtmlAttr(
+    detectImageMime(rawOgImage, product ? product.imageUrl : seo.ogImageUrl)
+  );
+
+  const ogType = product ? 'product' : cleanPath === '/blog' ? 'article' : 'website';
   const ogImageAlt = product
     ? escapeHtmlAttr(`${product.title} — ${brand} Pakistan`)
     : escapeHtmlAttr(`${brand} Pakistan Online Storefront`);
 
   const ogUrl = product
     ? escapeHtmlAttr(
-        `${canonicalOrigin}/?product=${encodeURIComponent(product.id)}&pid=${encodeURIComponent(
-          product.sku.trim() || `ZM-${product.id.replace(/[^a-zA-Z0-9]/g, '').slice(-6).toUpperCase()}`
-        )}`
+        `${canonicalOrigin}/?product=${encodeURIComponent(product.id)}&pid=${encodeURIComponent(displayPid)}`
       )
     : escapeHtmlAttr(`${canonicalOrigin}${pagePathSuffix || '/'}`);
+
+  let twitterDomain = 'ais-pre-536g7dsd7jmjr2xefzbrsi-480064575641.asia-southeast1.run.app';
+  try {
+    twitterDomain = new URL(canonicalOrigin).hostname;
+  } catch {
+    // keep default host
+  }
 
   const keywords = escapeHtmlAttr(seo.seoKeywords || DEFAULT_PUBLIC_SEO.seoKeywords);
   const siteName = escapeHtmlAttr(seo.ogSiteName || brand);
   const safeRobots = escapeHtmlAttr(robotsDirective);
+
+  const extraOgTags: string[] = [];
+  if (product) {
+    const priceAmount = String(Math.max(0, Math.round(product.pricePkr)));
+    const availability = product.inStock === false ? 'out of stock' : 'in stock';
+    const priceLabel = `Rs.${Math.round(product.pricePkr).toLocaleString('en-PK')} (COD)`;
+    extraOgTags.push(
+      `    <meta property="product:price:amount" content="${escapeHtmlAttr(priceAmount)}" />`,
+      `    <meta property="product:price:currency" content="PKR" />`,
+      `    <meta property="product:availability" content="${availability}" />`,
+      `    <meta property="product:condition" content="new" />`,
+      `    <meta property="product:retailer_item_id" content="${escapeHtmlAttr(displayPid)}" />`,
+      `    <meta property="product:brand" content="${escapeHtmlAttr(product.brand || brand)}" />`,
+      ...(product.category
+        ? [`    <meta property="product:category" content="${escapeHtmlAttr(product.category)}" />`]
+        : []),
+      `    <meta name="twitter:label1" content="Price" />`,
+      `    <meta name="twitter:data1" content="${escapeHtmlAttr(priceLabel)}" />`,
+      `    <meta name="twitter:label2" content="Availability" />`,
+      `    <meta name="twitter:data2" content="${availability === 'in stock' ? 'In Stock · Nationwide COD' : 'Out of Stock'}" />`
+    );
+  }
+
+  const extraHeadBlock = [
+    ...(extraOgTags.length > 0 ? extraOgTags : []),
+    '    <meta name="zenova-api" content="1" />',
+  ].join('\n');
 
   const updated = html
     .replace(/https:\/\/(?:www\.)?zenovamart\.indevs\.in/gi, canonicalOrigin)
@@ -1176,9 +1240,9 @@ function injectProductOpenGraph(
     .replace(/__OG_DESCRIPTION__/g, ogDesc)
     .replace(/__OG_IMAGE__/g, ogImage)
     .replace(/__OG_URL__/g, ogUrl)
-    .replace(/<\/head>/i, '  <meta name="zenova-api" content="1" />\n  </head>');
+    .replace(/<\/head>/i, `${extraHeadBlock}\n  </head>`);
 
-  return updated
+  let result = updated
     .replace(/<title>.*?<\/title>/is, `<title>${title}</title>`)
     .replace(/<link\s+rel="canonical"\s+href="[^"]*"\s*\/?>/i, `<link rel="canonical" href="${ogUrl}" />`)
     .replace(/<meta\s+name="description"\s+content="[^"]*"\s*\/?>/is, `<meta name="description" content="${desc}" />`)
@@ -1189,14 +1253,25 @@ function injectProductOpenGraph(
     .replace(/<meta\s+property="og:title"\s+content="[^"]*"\s*\/?>/is, `<meta property="og:title" content="${ogTitle}" />`)
     .replace(/<meta\s+property="og:description"\s+content="[^"]*"\s*\/?>/is, `<meta property="og:description" content="${ogDesc}" />`)
     .replace(/<meta\s+property="og:image"\s+content="[^"]*"\s*\/?>/is, `<meta property="og:image" content="${ogImage}" />`)
+    .replace(/<meta\s+property="og:image:url"\s+content="[^"]*"\s*\/?>/is, `<meta property="og:image:url" content="${ogImage}" />`)
     .replace(/<meta\s+property="og:image:secure_url"\s+content="[^"]*"\s*\/?>/is, `<meta property="og:image:secure_url" content="${ogImage}" />`)
+    .replace(/<meta\s+property="og:image:type"\s+content="[^"]*"\s*\/?>/is, `<meta property="og:image:type" content="${ogImageType}" />`)
     .replace(/<meta\s+property="og:image:alt"\s+content="[^"]*"\s*\/?>/is, `<meta property="og:image:alt" content="${ogImageAlt}" />`)
     .replace(/<meta\s+property="og:url"\s+content="[^"]*"\s*\/?>/is, `<meta property="og:url" content="${ogUrl}" />`)
+    .replace(/<meta\s+name="twitter:domain"\s+content="[^"]*"\s*\/?>/is, `<meta name="twitter:domain" content="${escapeHtmlAttr(twitterDomain)}" />`)
     .replace(/<meta\s+name="twitter:url"\s+content="[^"]*"\s*\/?>/is, `<meta name="twitter:url" content="${ogUrl}" />`)
     .replace(/<meta\s+name="twitter:title"\s+content="[^"]*"\s*\/?>/is, `<meta name="twitter:title" content="${ogTitle}" />`)
     .replace(/<meta\s+name="twitter:description"\s+content="[^"]*"\s*\/?>/is, `<meta name="twitter:description" content="${ogDesc}" />`)
     .replace(/<meta\s+name="twitter:image"\s+content="[^"]*"\s*\/?>/is, `<meta name="twitter:image" content="${ogImage}" />`)
     .replace(/<meta\s+name="twitter:image:alt"\s+content="[^"]*"\s*\/?>/is, `<meta name="twitter:image:alt" content="${ogImageAlt}" />`);
+
+  if (!isDefaultBanner) {
+    result = result
+      .replace(/<meta\s+property="og:image:width"\s+content="[^"]*"\s*\/?>\s*/i, '')
+      .replace(/<meta\s+property="og:image:height"\s+content="[^"]*"\s*\/?>\s*/i, '');
+  }
+
+  return result;
 }
 
 interface FirestoreRestFieldValue {
@@ -2149,10 +2224,11 @@ async function startServer() {
     if (seo.ogImageUrl && sendImageFromSource(res, seo.ogImageUrl)) {
       return;
     }
-    const fallback = path.resolve(__dirname, 'src/assets/images/product_shoe_washing_bag_1795872664971.jpg');
+    const fallback = path.resolve(__dirname, 'public/assets/og-banner-1200x630.jpg');
     if (fs.existsSync(fallback)) {
+      res.setHeader('Content-Type', 'image/jpeg');
       res.setHeader('X-Content-Type-Options', 'nosniff');
-      res.setHeader('Cache-Control', 'public, max-age=3600');
+      res.setHeader('Cache-Control', 'public, max-age=86400');
       res.sendFile(fallback);
       return;
     }

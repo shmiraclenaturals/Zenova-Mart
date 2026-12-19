@@ -30,7 +30,9 @@ import {
   buildAeoFaqJsonLd,
   buildDynamicLlmsTxt,
   buildGeoKnowledgeGraphJsonLd,
+  buildOpenGraphMetaTagsSnippet,
   computeOptimizationScores,
+  DEFAULT_OG_IMAGE_PATH,
   isUnresolvedCustomCanonical,
   parseGeoServiceRegions,
   resolveSafeCanonicalOrigin,
@@ -90,7 +92,11 @@ export const AdminSeoAeoGeoStudio: React.FC<AdminSeoAeoGeoStudioProps> = ({
     }
   })();
   const resolvedOgPreviewImg =
-    (cmsDraft.ogImageUrl || '').trim() || '/assets/hero-banner-studio.jpg';
+    (cmsDraft.ogImageUrl || '').trim() || DEFAULT_OG_IMAGE_PATH;
+  const ogMetaSnippet = useMemo(
+    () => buildOpenGraphMetaTagsSnippet(cmsDraft, resolvedCanonicalOrigin),
+    [cmsDraft, resolvedCanonicalOrigin]
+  );
   const titleLen = (cmsDraft.seoTitle || '').trim().length;
   const descLen = (cmsDraft.seoDescription || '').trim().length;
   const keywordList = splitCommaTokens(cmsDraft.seoKeywords);
@@ -531,6 +537,24 @@ export const AdminSeoAeoGeoStudio: React.FC<AdminSeoAeoGeoStudioProps> = ({
                   <p className="text-[11px] text-neutral-600 line-clamp-2">{resolvedOgDesc}</p>
                 </div>
               </div>
+
+              <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+                <span className="text-[10px] font-semibold text-emerald-700">
+                  100% Ready: og:title · og:description · og:image (1200×630) · og:url · og:locale · twitter:card · product:*
+                </span>
+                <button
+                  type="button"
+                  onClick={() => handleCopyText('og-tags', ogMetaSnippet, 'Open Graph meta tags')}
+                  className="inline-flex items-center gap-1 px-2.5 py-1 rounded-md border border-neutral-300 hover:border-[#FB7701] text-[10px] font-bold text-neutral-800 cursor-pointer"
+                >
+                  {copiedKey === 'og-tags' ? (
+                    <Check className="w-3 h-3 text-emerald-600" />
+                  ) : (
+                    <Copy className="w-3 h-3" />
+                  )}
+                  {copiedKey === 'og-tags' ? 'Copied' : 'Copy OG Tags'}
+                </button>
+              </div>
             </div>
           </div>
 
@@ -826,7 +850,7 @@ export const AdminSeoAeoGeoStudio: React.FC<AdminSeoAeoGeoStudioProps> = ({
                       maxLength={400}
                       value={cmsDraft.ogImageUrl || ''}
                       onChange={(e) => setCmsDraft((p) => ({ ...p, ogImageUrl: e.target.value }))}
-                      placeholder="https://... or /assets/hero-banner-studio.jpg"
+                      placeholder="https://... or /assets/og-banner-1200x630.jpg"
                       className="flex-1 px-3 py-2 rounded-lg border border-neutral-300 text-xs"
                     />
                   )}

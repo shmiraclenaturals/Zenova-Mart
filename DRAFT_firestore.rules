@@ -285,7 +285,7 @@ service cloud.firestore {
         'updatedBy', 'updatedAt'
       ])
       && data.brandName is string && data.brandName.size() >= 2 && data.brandName.size() <= 60
-      && (!('logoUrl' in data) || (data.logoUrl is string && data.logoUrl.size() <= 250000 && (data.logoUrl == '' || (data.logoUrl.size() >= 22 && data.logoUrl[0:11] == 'data:image/') || data.logoUrl.matches('^(https?://|/assets/|/src/assets/|\\./assets/|\\./src/assets/).*'))))
+      && (!('logoUrl' in data) || (data.logoUrl is string && data.logoUrl.size() <= 250000 && (data.logoUrl == '' || (data.logoUrl.size() >= 22 && data.logoUrl[0:11] == 'data:image/') || (data.logoUrl.size() >= 8 && data.logoUrl[0:8] == 'https://') || (data.logoUrl.size() >= 7 && data.logoUrl[0:7] == 'http://') || (data.logoUrl.size() >= 8 && data.logoUrl[0:8] == '/assets/') || (data.logoUrl.size() >= 12 && data.logoUrl[0:12] == '/src/assets/') || (data.logoUrl.size() >= 9 && data.logoUrl[0:9] == './assets/') || (data.logoUrl.size() >= 13 && data.logoUrl[0:13] == './src/assets/'))))
       && data.showTopBar is bool
       && data.shippingBarTitle is string && data.shippingBarTitle.size() >= 2 && data.shippingBarTitle.size() <= 80
       && (!('shippingBarSubtitle' in data) || (data.shippingBarSubtitle is string && data.shippingBarSubtitle.size() <= 100))
@@ -323,8 +323,8 @@ service cloud.firestore {
       && (!('ogSiteName' in data) || (data.ogSiteName is string && data.ogSiteName.size() <= 60))
       && (!('ogTitle' in data) || (data.ogTitle is string && data.ogTitle.size() <= 100))
       && (!('ogDescription' in data) || (data.ogDescription is string && data.ogDescription.size() <= 300))
-      && (!('ogImageUrl' in data) || (data.ogImageUrl is string && data.ogImageUrl.size() <= 250000 && (data.ogImageUrl == '' || (data.ogImageUrl.size() >= 22 && data.ogImageUrl[0:11] == 'data:image/') || data.ogImageUrl.matches('^(https?://|/assets/|/src/assets/|\\./assets/|\\./src/assets/).*'))))
-      && (!('seoCanonicalUrl' in data) || (data.seoCanonicalUrl is string && data.seoCanonicalUrl.size() <= 200 && (data.seoCanonicalUrl == '' || data.seoCanonicalUrl.matches('^https?://.*'))))
+      && (!('ogImageUrl' in data) || (data.ogImageUrl is string && data.ogImageUrl.size() <= 250000 && (data.ogImageUrl == '' || (data.ogImageUrl.size() >= 22 && data.ogImageUrl[0:11] == 'data:image/') || (data.ogImageUrl.size() >= 8 && data.ogImageUrl[0:8] == 'https://') || (data.ogImageUrl.size() >= 7 && data.ogImageUrl[0:7] == 'http://') || (data.ogImageUrl.size() >= 8 && data.ogImageUrl[0:8] == '/assets/') || (data.ogImageUrl.size() >= 12 && data.ogImageUrl[0:12] == '/src/assets/') || (data.ogImageUrl.size() >= 9 && data.ogImageUrl[0:9] == './assets/') || (data.ogImageUrl.size() >= 13 && data.ogImageUrl[0:13] == './src/assets/'))))
+      && (!('seoCanonicalUrl' in data) || (data.seoCanonicalUrl is string && data.seoCanonicalUrl.size() <= 200 && (data.seoCanonicalUrl == '' || (data.seoCanonicalUrl.size() >= 8 && data.seoCanonicalUrl[0:8] == 'https://') || (data.seoCanonicalUrl.size() >= 7 && data.seoCanonicalUrl[0:7] == 'http://'))))
       && (!('seoRobots' in data) || data.seoRobots in ['index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1', 'index, follow', 'noindex, follow', 'noindex, nofollow'])
       && (!('gaMeasurementId' in data) || (data.gaMeasurementId is string && data.gaMeasurementId.size() <= 32 && (data.gaMeasurementId == '' || data.gaMeasurementId.matches('^G-[A-Z0-9]{4,20}$'))))
       && (!('aeoEnabled' in data) || data.aeoEnabled is bool)
@@ -335,6 +335,7 @@ service cloud.firestore {
         && data.aeoFaqs.size() <= 8
         && (data.aeoFaqs.size() == 0 || (
           data.aeoFaqs[0] is map
+          && data.aeoFaqs[0].keys().hasAll(['question', 'answer'])
           && data.aeoFaqs[0].keys().hasOnly(['question', 'answer'])
           && data.aeoFaqs[0].question is string && data.aeoFaqs[0].question.size() <= 180
           && data.aeoFaqs[0].answer is string && data.aeoFaqs[0].answer.size() <= 500

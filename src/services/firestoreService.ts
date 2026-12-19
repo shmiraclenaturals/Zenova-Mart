@@ -1446,6 +1446,233 @@ export function subscribeStoreConfig(
   );
 }
 
+const STORE_CONFIG_REQUIRED_KEYS = [
+  'brandName',
+  'showTopBar',
+  'shippingBarTitle',
+  'returnsBarTitle',
+  'priceAdjustLabel',
+  'showHeroBanner',
+  'heroKicker',
+  'heroHeadline',
+  'heroSubheadline',
+  'heroCtaText',
+  'heroTheme',
+  'primaryWhatsapp',
+  'secondaryWhatsapp',
+  'supportHours',
+  'codEnabled',
+  'defaultPageSize',
+  'updatedBy',
+  'updatedAt',
+] as const;
+
+const STORE_CONFIG_ALLOWED_KEYS = new Set<string>([
+  'brandName',
+  'logoUrl',
+  'showTopBar',
+  'shippingBarTitle',
+  'shippingBarSubtitle',
+  'returnsBarTitle',
+  'priceAdjustLabel',
+  'showHeroBanner',
+  'heroKicker',
+  'heroHeadline',
+  'heroSubheadline',
+  'heroCtaText',
+  'heroTheme',
+  'heroBannerImage',
+  'heroProductIds',
+  'flashDealEnabled',
+  'flashDealTitle',
+  'flashDealEndsAt',
+  'flashDealProductIds',
+  'announcementBar',
+  'primaryWhatsapp',
+  'secondaryWhatsapp',
+  'tertiaryWhatsapp',
+  'facebookUrl',
+  'tiktokUrl',
+  'instagramUrl',
+  'supportHours',
+  'codEnabled',
+  'freeShippingEnabled',
+  'deliveryFeePkr',
+  'freeDeliveryThresholdPkr',
+  'defaultPageSize',
+  'quickTabImages',
+  'seoTitle',
+  'seoDescription',
+  'seoKeywords',
+  'ogSiteName',
+  'ogTitle',
+  'ogDescription',
+  'ogImageUrl',
+  'seoCanonicalUrl',
+  'seoRobots',
+  'gaMeasurementId',
+  'aeoEnabled',
+  'aeoDirectAnswerTitle',
+  'aeoSummarySnippet',
+  'aeoFaqs',
+  'geoEnabled',
+  'geoEntitySummary',
+  'geoServiceRegions',
+  'geoTrustSignals',
+  'geoAiCitationPolicy',
+  'showDiscoveryOnStorefront',
+  'updatedBy',
+  'updatedAt',
+]);
+
+function isValidImageOrUrlRef(val: string): boolean {
+  if (val === '') return true;
+  if (val.length >= 22 && val.slice(0, 11) === 'data:image/') return true;
+  return (
+    val.startsWith('https://') ||
+    val.startsWith('http://') ||
+    val.startsWith('/assets/') ||
+    val.startsWith('/src/assets/') ||
+    val.startsWith('./assets/') ||
+    val.startsWith('./src/assets/')
+  );
+}
+
+export function assertValidStoreConfigPayload(
+  payload: Record<string, unknown>,
+  options?: { allowSentinelTimestamp?: boolean }
+): void {
+  for (const key of STORE_CONFIG_REQUIRED_KEYS) {
+    if (!(key in payload) || payload[key] === undefined) {
+      throw new Error(`Store settings validation error: missing required field "${key}".`);
+    }
+  }
+  for (const key of Object.keys(payload)) {
+    if (!STORE_CONFIG_ALLOWED_KEYS.has(key)) {
+      throw new Error(`Store settings validation error: unsupported field "${key}".`);
+    }
+  }
+
+  const checkStr = (key: string, min: number, max: number, required = false) => {
+    if (!(key in payload)) {
+      if (required) throw new Error(`Store settings validation error: "${key}" is required.`);
+      return;
+    }
+    const v = payload[key];
+    if (typeof v !== 'string') {
+      throw new Error(`Store settings validation error: "${key}" must be text.`);
+    }
+    if (v.length < min || v.length > max) {
+      throw new Error(
+        `Store settings validation error: "${key}" must be between ${min} and ${max} characters.`
+      );
+    }
+  };
+
+  checkStr('brandName', 2, 60, true);
+  checkStr('shippingBarTitle', 2, 80, true);
+  checkStr('shippingBarSubtitle', 0, 100);
+  checkStr('returnsBarTitle', 2, 80, true);
+  checkStr('priceAdjustLabel', 2, 80, true);
+  checkStr('heroKicker', 2, 100, true);
+  checkStr('heroHeadline', 5, 160, true);
+  checkStr('heroSubheadline', 5, 300, true);
+  checkStr('heroCtaText', 2, 40, true);
+  checkStr('flashDealTitle', 0, 100);
+  checkStr('flashDealEndsAt', 0, 40);
+  checkStr('announcementBar', 0, 180);
+  checkStr('primaryWhatsapp', 7, 20, true);
+  checkStr('secondaryWhatsapp', 7, 20, true);
+  checkStr('supportHours', 2, 80, true);
+  checkStr('seoTitle', 0, 100);
+  checkStr('seoDescription', 0, 300);
+  checkStr('seoKeywords', 0, 400);
+  checkStr('ogSiteName', 0, 60);
+  checkStr('ogTitle', 0, 100);
+  checkStr('ogDescription', 0, 300);
+  checkStr('seoCanonicalUrl', 0, 200);
+  checkStr('gaMeasurementId', 0, 32);
+  checkStr('aeoDirectAnswerTitle', 0, 120);
+  checkStr('aeoSummarySnippet', 0, 400);
+  checkStr('geoEntitySummary', 0, 500);
+  checkStr('geoServiceRegions', 0, 300);
+  checkStr('geoTrustSignals', 0, 300);
+  checkStr('updatedBy', 1, 128, true);
+
+  if (typeof payload.logoUrl === 'string') {
+    if (payload.logoUrl.length > 250000 || !isValidImageOrUrlRef(payload.logoUrl)) {
+      throw new Error('Website logo must be an uploaded image (<= 245 KB), /assets/ path, or https:// URL.');
+    }
+  }
+  if (typeof payload.heroBannerImage === 'string' && payload.heroBannerImage.length > 250000) {
+    throw new Error('Hero banner image exceeds the 250 KB Firestore field limit.');
+  }
+  if (typeof payload.ogImageUrl === 'string') {
+    if (payload.ogImageUrl.length > 250000 || !isValidImageOrUrlRef(payload.ogImageUrl)) {
+      throw new Error('OpenGraph image must be an uploaded image (<= 245 KB), /assets/ path, or https:// URL.');
+    }
+  }
+  if (typeof payload.tertiaryWhatsapp === 'string') {
+    if (
+      payload.tertiaryWhatsapp.length > 20 ||
+      (payload.tertiaryWhatsapp !== '' && payload.tertiaryWhatsapp.length < 7)
+    ) {
+      throw new Error('Tertiary WhatsApp number must be between 7 and 20 characters.');
+    }
+  }
+  for (const socialKey of ['facebookUrl', 'tiktokUrl', 'instagramUrl'] as const) {
+    const socialVal = payload[socialKey];
+    if (typeof socialVal === 'string' && socialVal !== '' && !/^https?:\/\//.test(socialVal)) {
+      throw new Error(`${socialKey} must start with https:// or http://.`);
+    }
+  }
+  if (
+    typeof payload.seoCanonicalUrl === 'string' &&
+    payload.seoCanonicalUrl !== '' &&
+    !/^https?:\/\//.test(payload.seoCanonicalUrl)
+  ) {
+    throw new Error('Canonical URL must start with https:// or http://.');
+  }
+  if (
+    typeof payload.gaMeasurementId === 'string' &&
+    payload.gaMeasurementId !== '' &&
+    !/^G-[A-Z0-9]{4,20}$/.test(payload.gaMeasurementId)
+  ) {
+    throw new Error('Google Analytics 4 ID must match G-XXXXXXXXXX.');
+  }
+  if (Array.isArray(payload.aeoFaqs)) {
+    if (payload.aeoFaqs.length > 8) {
+      throw new Error('At most 8 AEO FAQ items are allowed.');
+    }
+    for (let i = 0; i < payload.aeoFaqs.length; i += 1) {
+      const faq = payload.aeoFaqs[i] as Record<string, unknown>;
+      if (
+        !faq ||
+        typeof faq !== 'object' ||
+        typeof faq.question !== 'string' ||
+        typeof faq.answer !== 'string' ||
+        faq.question.length > 180 ||
+        faq.answer.length > 500
+      ) {
+        throw new Error(`AEO FAQ #${i + 1} exceeds length limits (question <= 180, answer <= 500 chars).`);
+      }
+    }
+  }
+  if (!options?.allowSentinelTimestamp && payload.updatedAt === undefined) {
+    throw new Error('Store settings validation error: missing updatedAt timestamp.');
+  }
+
+  const approxJsonBytes = JSON.stringify({
+    ...payload,
+    updatedAt: '0000-00-00T00:00:00.000Z',
+  }).length;
+  if (approxJsonBytes > 950000) {
+    throw new Error(
+      'Combined uploaded images (Logo + Hero + OG + Tab icons) exceed Firestore 1 MB document limit. Please use smaller images.'
+    );
+  }
+}
+
 export async function saveStoreConfig(input: StoreConfig): Promise<void> {
   const clampStr = (val: string | undefined, fallback: string, min: number, max: number) => {
     const clean = (val || '').trim().slice(0, max);
@@ -1484,7 +1711,13 @@ export async function saveStoreConfig(input: StoreConfig): Promise<void> {
   );
 
   const cleanLogo = (safeLogoSrc(input.logoUrl) || '').replace(/[\r\n]+/g, '');
+  if (cleanLogo && cleanLogo.length > 245000) {
+    throw new Error('Uploaded website logo is too large (must be under 245 KB). Please upload a smaller logo.');
+  }
   const cleanHeroBanner = (input.heroBannerImage || '').trim().replace(/[\r\n]+/g, '');
+  if (cleanHeroBanner && cleanHeroBanner.length > 245000) {
+    throw new Error('Uploaded hero banner image is too large (must be under 245 KB). Please use a smaller photo.');
+  }
   const facebookUrl = normalizeSocialUrl(input.facebookUrl, 'facebook');
   const tiktokUrl = normalizeSocialUrl(input.tiktokUrl, 'tiktok');
   const instagramUrl = normalizeSocialUrl(input.instagramUrl, 'instagram');
@@ -1497,6 +1730,9 @@ export async function saveStoreConfig(input: StoreConfig): Promise<void> {
     ? new Date(parsedEndsAt).toISOString().slice(0, 40)
     : '';
   const cleanOgImageUrl = sanitizeSeoImageUrl(input.ogImageUrl).replace(/[\r\n]+/g, '');
+  if (cleanOgImageUrl && cleanOgImageUrl.length > 245000) {
+    throw new Error('OpenGraph share image is too large (must be under 245 KB). Please upload a smaller image.');
+  }
   let cleanCanonical = '';
   if (input.seoCanonicalUrl && input.seoCanonicalUrl.trim()) {
     const rawCanonical = input.seoCanonicalUrl.trim();
@@ -1526,7 +1762,7 @@ export async function saveStoreConfig(input: StoreConfig): Promise<void> {
   await withAdminPermissionRetry(OperationType.WRITE, 'store_config/main', async (user) => {
     const payload = {
       brandName: clampStr(input.brandName, DEFAULT_STORE_CONFIG.brandName, 2, 60),
-      ...(cleanLogo && cleanLogo.length <= 245000 ? { logoUrl: cleanLogo } : {}),
+      ...(cleanLogo ? { logoUrl: cleanLogo } : {}),
       showTopBar: Boolean(input.showTopBar),
       shippingBarTitle: clampStr(
         input.shippingBarTitle,
@@ -1559,9 +1795,7 @@ export async function saveStoreConfig(input: StoreConfig): Promise<void> {
       heroCtaText: clampStr(input.heroCtaText, DEFAULT_STORE_CONFIG.heroCtaText, 2, 40),
       heroTheme:
         input.heroTheme === 'dark' || input.heroTheme === 'crimson' ? input.heroTheme : 'orange',
-      ...(cleanHeroBanner.length > 0 && cleanHeroBanner.length <= 245000
-        ? { heroBannerImage: cleanHeroBanner }
-        : {}),
+      ...(cleanHeroBanner.length > 0 ? { heroBannerImage: cleanHeroBanner } : {}),
       heroProductIds,
       flashDealEnabled: input.flashDealEnabled !== false,
       flashDealTitle: clampStr(
@@ -1627,6 +1861,8 @@ export async function saveStoreConfig(input: StoreConfig): Promise<void> {
       updatedBy: user.uid,
       updatedAt: serverTimestamp(),
     };
+
+    assertValidStoreConfigPayload(payload, { allowSentinelTimestamp: true });
 
     await setDoc(doc(db, 'store_config', 'main'), payload);
     writeCachedStoreConfig(normalizeStoreConfig(payload as unknown as Partial<StoreConfig>));

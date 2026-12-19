@@ -899,7 +899,8 @@ function ZenovaMartApp() {
       ? storeConfig.ogImageUrl.trim().startsWith('/')
         ? `${window.location.origin}${storeConfig.ogImageUrl.trim()}`
         : storeConfig.ogImageUrl.trim()
-      : `${window.location.origin}/assets/hero-banner-studio.jpg`;
+      : `${window.location.origin}/assets/og-banner-1200x630.jpg`;
+    let isDefaultOgBanner = !storeConfig.ogImageUrl?.trim();
 
     if (viewMode === 'not-found') {
       pageTitle = `Page Not Found (404) | ${brand} Pakistan`;
@@ -1007,13 +1008,17 @@ function ZenovaMartApp() {
       ogCardTitle = pageTitle;
       ogCardDesc = pageDesc;
       pageUrl = `${canonicalBase}?product=${encodeURIComponent(selectedProduct.id)}&pid=${encodeURIComponent(pid)}`;
-      ogImage = selectedProduct.imageUrl.startsWith('http')
+      const candidateProdImg = selectedProduct.imageUrl.startsWith('http')
         ? selectedProduct.imageUrl
         : selectedProduct.imageUrl.startsWith('./')
         ? `${window.location.origin}/${selectedProduct.imageUrl.slice(2)}`
         : selectedProduct.imageUrl.startsWith('/')
         ? `${window.location.origin}${selectedProduct.imageUrl}`
-        : ogImage;
+        : '';
+      if (candidateProdImg) {
+        ogImage = candidateProdImg;
+        isDefaultOgBanner = false;
+      }
     } else if (activeTab !== 'Recommended') {
       pageTitle = `${activeTab}${selectedSubcategory ? ` — ${selectedSubcategory}` : ''} | ${brand} Pakistan`;
       pageDesc = formatMetaDescription(
@@ -1040,27 +1045,94 @@ function ZenovaMartApp() {
       el.content = content;
     };
 
+    const removeMeta = (attr: 'name' | 'property', key: string) => {
+      document.querySelector<HTMLMetaElement>(`meta[${attr}="${key}"]`)?.remove();
+    };
+
     const isProductPage = Boolean(selectedProduct && viewMode === 'store');
+    const isArticlePage = Boolean(viewMode === 'blog' && activeBlogPostMeta);
+    const ogType = isProductPage ? 'product' : isArticlePage ? 'article' : 'website';
     const ogImageAlt = selectedProduct
       ? `${selectedProduct.title} — ${brand} Pakistan`
       : `${brand} Pakistan Online Storefront`;
 
+    const lowerImg = ogImage.toLowerCase();
+    const ogImageMime =
+      lowerImg.startsWith('data:image/png') || /\.png(\?|#|$)/.test(lowerImg)
+        ? 'image/png'
+        : lowerImg.startsWith('data:image/webp') || /\.webp(\?|#|$)/.test(lowerImg)
+        ? 'image/webp'
+        : lowerImg.startsWith('data:image/gif') || /\.gif(\?|#|$)/.test(lowerImg)
+        ? 'image/gif'
+        : 'image/jpeg';
+
+    const twitterDomain = (() => {
+      try {
+        return new URL(pageUrl).hostname;
+      } catch {
+        return window.location.hostname;
+      }
+    })();
+
     upsertMeta('name', 'description', pageDesc);
     upsertMeta('name', 'keywords', siteKeywords);
     upsertMeta('name', 'robots', robotsDirective);
-    upsertMeta('property', 'og:type', isProductPage ? 'product' : 'website');
+    upsertMeta('property', 'og:type', ogType);
+    upsertMeta('property', 'og:locale', 'en_PK');
+    upsertMeta('property', 'og:locale:alternate', 'ur_PK');
     upsertMeta('property', 'og:site_name', siteName);
     upsertMeta('property', 'og:title', ogCardTitle);
     upsertMeta('property', 'og:description', ogCardDesc);
     upsertMeta('property', 'og:image', ogImage);
+    upsertMeta('property', 'og:image:url', ogImage);
     upsertMeta('property', 'og:image:secure_url', ogImage);
+    upsertMeta('property', 'og:image:type', ogImageMime);
     upsertMeta('property', 'og:image:alt', ogImageAlt);
+    if (isDefaultOgBanner) {
+      upsertMeta('property', 'og:image:width', '1200');
+      upsertMeta('property', 'og:image:height', '630');
+    } else {
+      removeMeta('property', 'og:image:width');
+      removeMeta('property', 'og:image:height');
+    }
     upsertMeta('property', 'og:url', pageUrl);
+    upsertMeta('name', 'twitter:card', 'summary_large_image');
+    upsertMeta('name', 'twitter:domain', twitterDomain);
     upsertMeta('name', 'twitter:url', pageUrl);
     upsertMeta('name', 'twitter:title', ogCardTitle);
     upsertMeta('name', 'twitter:description', ogCardDesc);
     upsertMeta('name', 'twitter:image', ogImage);
     upsertMeta('name', 'twitter:image:alt', ogImageAlt);
+
+    if (isProductPage && selectedProduct) {
+      const pid = getDisplayProductId(selectedProduct);
+      const isInStock =
+        selectedProduct.isAvailable !== false && selectedProduct.stockStatus !== 'out_of_stock';
+      const availability = isInStock ? 'in stock' : 'out of stock';
+      upsertMeta('property', 'product:price:amount', String(Math.max(0, Math.round(selectedProduct.pricePkr))));
+      upsertMeta('property', 'product:price:currency', 'PKR');
+      upsertMeta('property', 'product:availability', availability);
+      upsertMeta('property', 'product:condition', 'new');
+      upsertMeta('property', 'product:retailer_item_id', pid);
+      upsertMeta('property', 'product:brand', selectedProduct.brand || brand);
+      upsertMeta('property', 'product:category', selectedProduct.category || '');
+      upsertMeta('name', 'twitter:label1', 'Price');
+      upsertMeta('name', 'twitter:data1', `Rs.${Math.round(selectedProduct.pricePkr).toLocaleString('en-PK')} (COD)`);
+      upsertMeta('name', 'twitter:label2', 'Availability');
+      upsertMeta('name', 'twitter:data2', isInStock ? 'In Stock · Nationwide COD' : 'Out of Stock');
+    } else {
+      removeMeta('property', 'product:price:amount');
+      removeMeta('property', 'product:price:currency');
+      removeMeta('property', 'product:availability');
+      removeMeta('property', 'product:condition');
+      removeMeta('property', 'product:retailer_item_id');
+      removeMeta('property', 'product:brand');
+      removeMeta('property', 'product:category');
+      removeMeta('name', 'twitter:label1');
+      removeMeta('name', 'twitter:data1');
+      removeMeta('name', 'twitter:label2');
+      removeMeta('name', 'twitter:data2');
+    }
 
     let canonical = document.querySelector<HTMLLinkElement>('link[rel="canonical"]');
     if (!canonical) {

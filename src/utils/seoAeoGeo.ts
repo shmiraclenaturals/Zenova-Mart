@@ -127,12 +127,83 @@ export function formatMetaDescription(raw: string, fallbackSuffix = ''): string 
   return `${trimmed.replace(/[,.;:\s-]+$/, '')}...`;
 }
 
+export const DEFAULT_OG_IMAGE_PATH = '/assets/og-banner-1200x630.jpg';
+
+export function detectOgImageMimeType(url: string): string {
+  const lower = (url || '').trim().toLowerCase();
+  if (lower.startsWith('data:image/png') || /\.png(\?|#|$)/.test(lower)) return 'image/png';
+  if (lower.startsWith('data:image/webp') || /\.webp(\?|#|$)/.test(lower)) return 'image/webp';
+  if (lower.startsWith('data:image/gif') || /\.gif(\?|#|$)/.test(lower)) return 'image/gif';
+  return 'image/jpeg';
+}
+
+export function buildOpenGraphMetaTagsSnippet(
+  config: StoreConfig,
+  canonicalOrigin: string
+): string {
+  const brand = config.brandName || 'Zenova Mart';
+  const siteName = (config.ogSiteName || '').trim() || brand;
+  const title =
+    (config.ogTitle || '').trim() ||
+    (config.seoTitle || '').trim() ||
+    `${brand} — Pakistan Online Shopping & Cash on Delivery`;
+  const desc =
+    (config.ogDescription || '').trim() ||
+    (config.seoDescription || '').trim() ||
+    'Shop Zenova Mart Pakistan for homeware, smart gadgets, fashion & everyday essentials with fast Cash on Delivery & 7-day returns.';
+  const cleanOrigin = canonicalOrigin.replace(/\/+$/, '');
+  const rawImg = (config.ogImageUrl || '').trim();
+  const isDefaultBanner = !rawImg;
+  const ogImg = rawImg
+    ? rawImg.startsWith('data:')
+      ? `${cleanOrigin}/api/seo-og-image`
+      : rawImg.startsWith('/')
+      ? `${cleanOrigin}${rawImg}`
+      : rawImg
+    : `${cleanOrigin}${DEFAULT_OG_IMAGE_PATH}`;
+  const mime = detectOgImageMimeType(rawImg || ogImg);
+  let domain = '';
+  try {
+    domain = new URL(cleanOrigin).hostname;
+  } catch {
+    domain = '';
+  }
+  const lines = [
+    `<meta property="og:site_name" content="${siteName}" />`,
+    `<meta property="og:locale" content="en_PK" />`,
+    `<meta property="og:locale:alternate" content="ur_PK" />`,
+    `<meta property="og:type" content="website" />`,
+    `<meta property="og:title" content="${title}" />`,
+    `<meta property="og:description" content="${desc}" />`,
+    `<meta property="og:url" content="${cleanOrigin}/" />`,
+    `<meta property="og:image" content="${ogImg}" />`,
+    `<meta property="og:image:url" content="${ogImg}" />`,
+    `<meta property="og:image:secure_url" content="${ogImg}" />`,
+    `<meta property="og:image:type" content="${mime}" />`,
+    ...(isDefaultBanner
+      ? [
+          `<meta property="og:image:width" content="1200" />`,
+          `<meta property="og:image:height" content="630" />`,
+        ]
+      : []),
+    `<meta property="og:image:alt" content="${brand} Pakistan Online Storefront" />`,
+    `<meta name="twitter:card" content="summary_large_image" />`,
+    ...(domain ? [`<meta name="twitter:domain" content="${domain}" />`] : []),
+    `<meta name="twitter:url" content="${cleanOrigin}/" />`,
+    `<meta name="twitter:title" content="${title}" />`,
+    `<meta name="twitter:description" content="${desc}" />`,
+    `<meta name="twitter:image" content="${ogImg}" />`,
+    `<meta name="twitter:image:alt" content="${brand} Pakistan Online Storefront" />`,
+  ];
+  return lines.join('\n');
+}
+
 export function computeOptimizationScores(config: StoreConfig): OptimizationAuditScore {
   const titleLen = (config.seoTitle || '').trim().length;
   const descLen = (config.seoDescription || '').trim().length;
   const keywords = splitCommaTokens(config.seoKeywords);
   const robotsOk = !(config.seoRobots || '').startsWith('noindex');
-  const ogImgOk = Boolean((config.ogImageUrl || '').trim() || '/assets/hero-banner-studio.jpg');
+  const ogImgOk = Boolean((config.ogImageUrl || '').trim() || DEFAULT_OG_IMAGE_PATH);
 
   const seoChecks = [
     {
