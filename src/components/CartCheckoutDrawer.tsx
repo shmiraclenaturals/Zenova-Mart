@@ -786,15 +786,22 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
                   <button
                     type="submit"
                     disabled={submitting}
-                    className="w-full py-3.5 rounded-full bg-[#FB7701] hover:bg-[#e56a00] disabled:opacity-60 text-white text-sm font-bold transition-colors cursor-pointer"
+                    className={`w-full py-3.5 px-4 rounded-full bg-[#FB7701] hover:bg-[#e56a00] disabled:opacity-70 text-white text-sm font-extrabold flex items-center justify-center gap-2 cursor-pointer disabled:cursor-wait ${
+                      submitting ? 'zm-3d-btn-orange' : 'zm-3d-btn-orange zm-cta-animate'
+                    }`}
                   >
-                    {submitting
-                      ? 'Confirming COD Order...'
-                      : `Place Cash on Delivery Order · ${formatPkr(grandTotal)}`}
+                    {submitting ? (
+                      <>
+                        <span className="zm-cta-spinner" aria-hidden="true" />
+                        <span>Confirming COD Order...</span>
+                      </>
+                    ) : (
+                      <span>{`Place Cash on Delivery Order · ${formatPkr(grandTotal)}`}</span>
+                    )}
                   </button>
                 )}
 
-                <div className="p-3.5 rounded-xl border border-emerald-200 bg-emerald-50/70 space-y-2">
+                <div className="zm-3d-panel p-3.5 rounded-xl border border-emerald-200 bg-emerald-50/70 space-y-2">
                   <p className="text-xs font-bold text-emerald-950">
                     Or Confirm &amp; Send Order on WhatsApp (Includes Photo, Name &amp; Address)
                   </p>
@@ -805,7 +812,7 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
                       onClick={() =>
                         void submitCartOrder('whatsapp_03367887262', primaryWaIntl)
                       }
-                      className="px-2.5 py-2.5 rounded-xl bg-[#15803D] hover:bg-[#166534] disabled:opacity-60 text-white text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
+                      className="zm-3d-btn-green px-2.5 py-2.5 rounded-xl bg-[#15803D] hover:bg-[#166534] disabled:opacity-60 text-white text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer"
                     >
                       <WhatsAppIcon className="w-3.5 h-3.5 text-white shrink-0" />
                       <span className="font-mono-num">WA 1 · {primaryWaDisplay}</span>
@@ -816,7 +823,7 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
                       onClick={() =>
                         void submitCartOrder('whatsapp_03214883442', secondaryWaIntl)
                       }
-                      className="px-2.5 py-2.5 rounded-xl bg-[#111111] hover:bg-neutral-800 disabled:opacity-60 text-white text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer"
+                      className="zm-3d-btn-dark px-2.5 py-2.5 rounded-xl bg-[#111111] hover:bg-neutral-800 disabled:opacity-60 text-white text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer"
                     >
                       <WhatsAppIcon className="w-3.5 h-3.5 text-[#25D366] shrink-0" />
                       <span className="font-mono-num">WA 2 · {secondaryWaDisplay}</span>
@@ -827,7 +834,7 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
                       onClick={() =>
                         void submitCartOrder('whatsapp_03314425942', tertiaryWaIntl)
                       }
-                      className="px-2.5 py-2.5 rounded-xl bg-[#0F766E] hover:bg-[#115E59] disabled:opacity-60 text-white text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer shadow-xs"
+                      className="zm-3d-btn-green px-2.5 py-2.5 rounded-xl bg-[#0F766E] hover:bg-[#115E59] disabled:opacity-60 text-white text-[11px] font-bold flex items-center justify-center gap-1.5 cursor-pointer"
                     >
                       <WhatsAppIcon className="w-3.5 h-3.5 text-white shrink-0" />
                       <span className="font-mono-num">WA 3 · {tertiaryWaDisplay}</span>

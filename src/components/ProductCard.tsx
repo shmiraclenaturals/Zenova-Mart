@@ -207,7 +207,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
             className={`w-full min-h-[38px] px-3 py-1.5 rounded-full text-xs font-extrabold transition-colors flex items-center justify-center gap-1 ${
               isOutOfStock
                 ? 'bg-neutral-200 text-neutral-500 cursor-not-allowed'
-                : 'zm-3d-btn-orange bg-[#C94500] hover:bg-[#B43C00] text-white cursor-pointer'
+                : 'zm-3d-btn-orange zm-cta-animate-subtle bg-[#C94500] hover:bg-[#B43C00] text-white cursor-pointer'
             }`}
           >
             {isOutOfStock ? 'Out of Stock' : isPreOrder ? 'Pre-Order Now' : 'Order Now'}

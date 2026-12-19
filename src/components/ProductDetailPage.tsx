@@ -756,7 +756,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                         disabled={isOutOfStock}
                         onClick={handleDirectOrderNow}
                         className={`w-full py-3.5 px-5 rounded-full bg-[#C94500] hover:bg-[#B43C00] disabled:bg-neutral-300 disabled:text-neutral-600 text-white font-extrabold text-sm sm:text-base flex items-center justify-center gap-2 cursor-pointer disabled:cursor-not-allowed ${
-                          isOutOfStock ? '' : 'zm-3d-btn-orange'
+                          isOutOfStock ? '' : 'zm-3d-btn-orange zm-cta-animate'
                         }`}
                       >
                         {isOutOfStock
@@ -1059,7 +1059,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
             )
           }
           aria-label="Order via WhatsApp"
-          className="h-11 px-3.5 rounded-full bg-[#15803D] hover:bg-[#166534] active:scale-95 text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shrink-0 shadow-sm transition-all cursor-pointer"
+          className="zm-3d-btn-green h-11 px-3.5 rounded-full bg-[#15803D] hover:bg-[#166534] text-white text-xs font-extrabold inline-flex items-center justify-center gap-1.5 shrink-0 cursor-pointer"
         >
           <WhatsAppIcon className="w-4 h-4 shrink-0 text-white" />
           <span>WhatsApp</span>
@@ -1069,7 +1069,9 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
           type="button"
           disabled={isOutOfStock}
           onClick={handleDirectOrderNow}
-          className="flex-1 h-11 px-3.5 rounded-full bg-[#C94500] hover:bg-[#B43C00] disabled:bg-neutral-300 disabled:text-neutral-600 text-white font-extrabold text-xs sm:text-sm flex items-center justify-center gap-1.5 cursor-pointer shadow-sm"
+          className={`flex-1 h-11 px-3.5 rounded-full bg-[#C94500] hover:bg-[#B43C00] disabled:bg-neutral-300 disabled:text-neutral-600 text-white font-extrabold text-xs sm:text-sm flex items-center justify-center gap-1.5 cursor-pointer disabled:cursor-not-allowed ${
+            isOutOfStock ? '' : 'zm-3d-btn-orange zm-cta-animate'
+          }`}
         >
           {isOutOfStock ? 'Out of Stock' : isPreOrder ? 'Pre-Order!' : 'Order Now'}
         </button>
@@ -1173,7 +1175,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                     href={waConfirmed.url}
                     target="_blank"
                     rel="noopener noreferrer"
-                    className="w-full py-3.5 px-4 rounded-full bg-[#25D366] hover:bg-[#1EBE5D] text-white text-sm font-extrabold flex items-center justify-center gap-2 shadow-md"
+                    className="zm-3d-btn-green zm-cta-green w-full py-3.5 px-4 rounded-full bg-[#25D366] hover:bg-[#1EBE5D] text-white text-sm font-extrabold flex items-center justify-center gap-2"
                   >
                     <WhatsAppIcon className="w-5 h-5 text-white" />
                     Send Order on WhatsApp Now
