@@ -91,7 +91,13 @@ export const BlogPage: React.FC<BlogPageProps> = ({
 
   const handleCopyArticleLink = async (post: BlogPost) => {
     try {
-      const shareUrl = `${window.location.origin}/blog?post=${encodeURIComponent(post.slug)}`;
+      const origin =
+        typeof window !== 'undefined' &&
+        !window.location.hostname.startsWith('ais-dev-') &&
+        !['localhost', '127.0.0.1'].includes(window.location.hostname)
+          ? window.location.origin
+          : 'https://ais-pre-536g7dsd7jmjr2xefzbrsi-480064575641.asia-southeast1.run.app';
+      const shareUrl = `${origin}/blog?post=${encodeURIComponent(post.slug)}`;
       await navigator.clipboard?.writeText(shareUrl);
       setCopiedSlug(true);
       window.setTimeout(() => setCopiedSlug(false), 1800);
@@ -101,10 +107,13 @@ export const BlogPage: React.FC<BlogPageProps> = ({
   };
 
   const buildWhatsAppShareUrl = (post: BlogPost) => {
-    const shareUrl =
-      typeof window !== 'undefined'
-        ? `${window.location.origin}/blog?post=${encodeURIComponent(post.slug)}`
-        : `https://ais-pre-536g7dsd7jmjr2xefzbrsi-480064575641.asia-southeast1.run.app/blog?post=${encodeURIComponent(post.slug)}`;
+    const origin =
+      typeof window !== 'undefined' &&
+      !window.location.hostname.startsWith('ais-dev-') &&
+      !['localhost', '127.0.0.1'].includes(window.location.hostname)
+        ? window.location.origin
+        : 'https://ais-pre-536g7dsd7jmjr2xefzbrsi-480064575641.asia-southeast1.run.app';
+    const shareUrl = `${origin}/blog?post=${encodeURIComponent(post.slug)}`;
     return `https://wa.me/?text=${encodeURIComponent(`${post.title} — ${brand} Blog\n${shareUrl}`)}`;
   };
 

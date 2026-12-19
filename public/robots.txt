@@ -1,5 +1,8 @@
 User-agent: *
 Allow: /
+Allow: /og/
+Allow: /api/product-image/
+Allow: /api/seo-og-image
 Disallow: /api/
 Disallow: /admin
 

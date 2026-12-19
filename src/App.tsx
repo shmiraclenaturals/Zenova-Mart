@@ -186,6 +186,7 @@ import {
   formatPkr,
   formatWhatsAppDisplay,
   getDisplayProductId,
+  getPublicShareOrigin,
   optimizeProductImageUrl,
   safeLogoSrc,
   toIntlWhatsApp,
@@ -895,12 +896,19 @@ function ZenovaMartApp() {
     let ogCardTitle = storeConfig.ogTitle?.trim() || defaultTitle;
     let ogCardDesc = storeConfig.ogDescription?.trim() || defaultDesc;
     let pageUrl = canonicalBase;
-    let ogImage = storeConfig.ogImageUrl?.trim()
-      ? storeConfig.ogImageUrl.trim().startsWith('/')
-        ? `${window.location.origin}${storeConfig.ogImageUrl.trim()}`
-        : storeConfig.ogImageUrl.trim()
-      : `${window.location.origin}/assets/og-banner-1200x630.jpg`;
-    let isDefaultOgBanner = !storeConfig.ogImageUrl?.trim();
+    const hasServerApi = Boolean(document.querySelector('meta[name="zenova-api"][content="1"]'));
+    const publicShareOrigin = getPublicShareOrigin();
+    const rawConfiguredOgImg = storeConfig.ogImageUrl?.trim() || '';
+    let ogImage = rawConfiguredOgImg
+      ? hasServerApi && (rawConfiguredOgImg.startsWith('data:') || rawConfiguredOgImg.startsWith('/'))
+        ? `${publicShareOrigin}/og/store.jpg`
+        : rawConfiguredOgImg.startsWith('/')
+        ? `${publicShareOrigin}${rawConfiguredOgImg}`
+        : rawConfiguredOgImg
+      : `${publicShareOrigin}/assets/og-banner-1200x630.jpg`;
+    let isGuaranteed1200x630Jpeg =
+      !rawConfiguredOgImg ||
+      (hasServerApi && (rawConfiguredOgImg.startsWith('data:') || rawConfiguredOgImg.startsWith('/')));
 
     if (viewMode === 'not-found') {
       pageTitle = `Page Not Found (404) | ${brand} Pakistan`;
@@ -1008,16 +1016,21 @@ function ZenovaMartApp() {
       ogCardTitle = pageTitle;
       ogCardDesc = pageDesc;
       pageUrl = `${canonicalBase}?product=${encodeURIComponent(selectedProduct.id)}&pid=${encodeURIComponent(pid)}`;
-      const candidateProdImg = selectedProduct.imageUrl.startsWith('http')
-        ? selectedProduct.imageUrl
-        : selectedProduct.imageUrl.startsWith('./')
-        ? `${window.location.origin}/${selectedProduct.imageUrl.slice(2)}`
-        : selectedProduct.imageUrl.startsWith('/')
-        ? `${window.location.origin}${selectedProduct.imageUrl}`
-        : '';
-      if (candidateProdImg) {
-        ogImage = candidateProdImg;
-        isDefaultOgBanner = false;
+      if (hasServerApi) {
+        ogImage = `${publicShareOrigin}/og/product/${encodeURIComponent(selectedProduct.id)}.jpg`;
+        isGuaranteed1200x630Jpeg = true;
+      } else {
+        const candidateProdImg = selectedProduct.imageUrl.startsWith('http')
+          ? selectedProduct.imageUrl
+          : selectedProduct.imageUrl.startsWith('./')
+          ? `${publicShareOrigin}/${selectedProduct.imageUrl.slice(2)}`
+          : selectedProduct.imageUrl.startsWith('/')
+          ? `${publicShareOrigin}${selectedProduct.imageUrl}`
+          : '';
+        if (candidateProdImg) {
+          ogImage = candidateProdImg;
+          isGuaranteed1200x630Jpeg = false;
+        }
       }
     } else if (activeTab !== 'Recommended') {
       pageTitle = `${activeTab}${selectedSubcategory ? ` — ${selectedSubcategory}` : ''} | ${brand} Pakistan`;
@@ -1057,14 +1070,15 @@ function ZenovaMartApp() {
       : `${brand} Pakistan Online Storefront`;
 
     const lowerImg = ogImage.toLowerCase();
-    const ogImageMime =
-      lowerImg.startsWith('data:image/png') || /\.png(\?|#|$)/.test(lowerImg)
-        ? 'image/png'
-        : lowerImg.startsWith('data:image/webp') || /\.webp(\?|#|$)/.test(lowerImg)
-        ? 'image/webp'
-        : lowerImg.startsWith('data:image/gif') || /\.gif(\?|#|$)/.test(lowerImg)
-        ? 'image/gif'
-        : 'image/jpeg';
+    const ogImageMime = isGuaranteed1200x630Jpeg
+      ? 'image/jpeg'
+      : lowerImg.startsWith('data:image/png') || /\.png(\?|#|$)/.test(lowerImg)
+      ? 'image/png'
+      : lowerImg.startsWith('data:image/webp') || /\.webp(\?|#|$)/.test(lowerImg)
+      ? 'image/webp'
+      : lowerImg.startsWith('data:image/gif') || /\.gif(\?|#|$)/.test(lowerImg)
+      ? 'image/gif'
+      : 'image/jpeg';
 
     const twitterDomain = (() => {
       try {
@@ -1088,7 +1102,7 @@ function ZenovaMartApp() {
     upsertMeta('property', 'og:image:secure_url', ogImage);
     upsertMeta('property', 'og:image:type', ogImageMime);
     upsertMeta('property', 'og:image:alt', ogImageAlt);
-    if (isDefaultOgBanner) {
+    if (isGuaranteed1200x630Jpeg) {
       upsertMeta('property', 'og:image:width', '1200');
       upsertMeta('property', 'og:image:height', '630');
     } else {

@@ -155,13 +155,12 @@ export function buildOpenGraphMetaTagsSnippet(
   const rawImg = (config.ogImageUrl || '').trim();
   const isDefaultBanner = !rawImg;
   const ogImg = rawImg
-    ? rawImg.startsWith('data:')
-      ? `${cleanOrigin}/api/seo-og-image`
-      : rawImg.startsWith('/')
-      ? `${cleanOrigin}${rawImg}`
+    ? rawImg.startsWith('data:') || rawImg.startsWith('/')
+      ? `${cleanOrigin}/og/store.jpg`
       : rawImg
     : `${cleanOrigin}${DEFAULT_OG_IMAGE_PATH}`;
-  const mime = detectOgImageMimeType(rawImg || ogImg);
+  const isGuaranteedJpeg = !rawImg || ogImg === `${cleanOrigin}/og/store.jpg`;
+  const mime = isGuaranteedJpeg ? 'image/jpeg' : detectOgImageMimeType(rawImg || ogImg);
   let domain = '';
   try {
     domain = new URL(cleanOrigin).hostname;
@@ -180,7 +179,7 @@ export function buildOpenGraphMetaTagsSnippet(
     `<meta property="og:image:url" content="${ogImg}" />`,
     `<meta property="og:image:secure_url" content="${ogImg}" />`,
     `<meta property="og:image:type" content="${mime}" />`,
-    ...(isDefaultBanner
+    ...(isGuaranteedJpeg || isDefaultBanner
       ? [
           `<meta property="og:image:width" content="1200" />`,
           `<meta property="og:image:height" content="630" />`,

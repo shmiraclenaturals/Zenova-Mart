@@ -63,9 +63,28 @@ export function getDisplayProductId(product: Pick<Product, 'id' | 'sku'>): strin
   return `ZM-${compact || 'ITEM'}`;
 }
 
+const PUBLIC_LIVE_ORIGIN =
+  'https://ais-pre-536g7dsd7jmjr2xefzbrsi-480064575641.asia-southeast1.run.app';
+
+export function getPublicShareOrigin(): string {
+  if (typeof window === 'undefined') return PUBLIC_LIVE_ORIGIN;
+  const host = (window.location.hostname || '').toLowerCase();
+  if (
+    !host ||
+    host === 'localhost' ||
+    host === '127.0.0.1' ||
+    host === '0.0.0.0' ||
+    host.startsWith('ais-dev-')
+  ) {
+    return PUBLIC_LIVE_ORIGIN;
+  }
+  return window.location.origin;
+}
+
 export function getProductShareUrl(productId: string, displayPid?: string): string {
-  if (typeof window === 'undefined') return '';
-  const url = new URL(window.location.origin + window.location.pathname);
+  const origin = getPublicShareOrigin();
+  const pathname = typeof window !== 'undefined' ? window.location.pathname : '/';
+  const url = new URL(`${origin}${pathname || '/'}`);
   url.searchParams.set('product', productId);
   if (displayPid) {
     url.searchParams.set('pid', displayPid);
@@ -74,8 +93,7 @@ export function getProductShareUrl(productId: string, displayPid?: string): stri
 }
 
 export function getProductImageApiUrl(productId: string): string {
-  if (typeof window === 'undefined') return '';
-  return `${window.location.origin}/api/product-image/${encodeURIComponent(productId)}`;
+  return `${getPublicShareOrigin()}/og/product/${encodeURIComponent(productId)}.jpg`;
 }
 
 export function getProductAbsoluteImageUrl(

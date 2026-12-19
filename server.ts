@@ -1131,11 +1131,11 @@ function injectProductOpenGraph(
 
   const configuredOgImg = seo.ogImageUrl?.trim()
     ? seo.ogImageUrl.trim().startsWith('data:')
-      ? `${origin}/api/seo-og-image`
+      ? `${canonicalOrigin}/og/store.jpg`
       : seo.ogImageUrl.trim().startsWith('/')
-      ? `${origin}${seo.ogImageUrl.trim()}`
+      ? `${canonicalOrigin}/og/store.jpg`
       : seo.ogImageUrl.trim()
-    : `${origin}/assets/og-banner-1200x630.jpg`;
+    : `${canonicalOrigin}/assets/og-banner-1200x630.jpg`;
 
   const displayPid = product
     ? product.sku.trim() || `ZM-${product.id.replace(/[^a-zA-Z0-9]/g, '').slice(-6).toUpperCase()}`
@@ -1168,12 +1168,16 @@ function injectProductOpenGraph(
     : desc;
 
   const rawOgImage = product
-    ? `${origin}/api/product-image/${encodeURIComponent(product.id)}`
+    ? `${canonicalOrigin}/og/product/${encodeURIComponent(product.id)}.jpg`
     : configuredOgImg;
   const ogImage = escapeHtmlAttr(rawOgImage);
 
-  const isDefaultBanner = !product && !seo.ogImageUrl?.trim();
+  const isGuaranteed1200x630Jpeg =
+    Boolean(product) ||
+    !seo.ogImageUrl?.trim() ||
+    rawOgImage === `${canonicalOrigin}/og/store.jpg`;
   const detectImageMime = (url: string, fallbackSource = ''): string => {
+    if (isGuaranteed1200x630Jpeg) return 'image/jpeg';
     const check = (fallbackSource || url).toLowerCase();
     if (check.startsWith('data:image/png') || /\.png(\?|#|$)/.test(check)) return 'image/png';
     if (check.startsWith('data:image/webp') || /\.webp(\?|#|$)/.test(check)) return 'image/webp';
@@ -1181,7 +1185,7 @@ function injectProductOpenGraph(
     return 'image/jpeg';
   };
   const ogImageType = escapeHtmlAttr(
-    detectImageMime(rawOgImage, product ? product.imageUrl : seo.ogImageUrl)
+    detectImageMime(rawOgImage, product ? '' : seo.ogImageUrl)
   );
 
   const ogType = product ? 'product' : cleanPath === '/blog' ? 'article' : 'website';
@@ -1265,7 +1269,7 @@ function injectProductOpenGraph(
     .replace(/<meta\s+name="twitter:image"\s+content="[^"]*"\s*\/?>/is, `<meta name="twitter:image" content="${ogImage}" />`)
     .replace(/<meta\s+name="twitter:image:alt"\s+content="[^"]*"\s*\/?>/is, `<meta name="twitter:image:alt" content="${ogImageAlt}" />`);
 
-  if (!isDefaultBanner) {
+  if (!isGuaranteed1200x630Jpeg) {
     result = result
       .replace(/<meta\s+property="og:image:width"\s+content="[^"]*"\s*\/?>\s*/i, '')
       .replace(/<meta\s+property="og:image:height"\s+content="[^"]*"\s*\/?>\s*/i, '');
@@ -2219,57 +2223,195 @@ async function startServer() {
     }
   );
 
-  app.get('/api/seo-og-image', async (_req, res) => {
-    const seo = await fetchPublicStoreSeoConfig();
-    if (seo.ogImageUrl && sendImageFromSource(res, seo.ogImageUrl)) {
-      return;
-    }
-    const fallback = path.resolve(__dirname, 'public/assets/og-banner-1200x630.jpg');
-    if (fs.existsSync(fallback)) {
-      res.setHeader('Content-Type', 'image/jpeg');
-      res.setHeader('X-Content-Type-Options', 'nosniff');
-      res.setHeader('Cache-Control', 'public, max-age=86400');
-      res.sendFile(fallback);
-      return;
-    }
-    res.status(404).send('OG image not found');
-  });
+  const ogJpegCache = new Map<string, { buffer: Buffer; bytes: number }>();
+  let ogJpegCacheTotalBytes = 0;
+  const MAX_OG_JPEG_ENTRIES = 80;
+  const MAX_OG_JPEG_CACHE_BYTES = 16 * 1024 * 1024;
 
-  app.get('/api/product-image/:id', async (req, res) => {
-    const product = await resolveProductById(req.params.id);
-    const ua = String(req.headers['user-agent'] || '').toLowerCase();
-    const isSocialBot = /whatsapp|facebookexternalhit|facebot|twitterbot|telegrambot|linkedinbot|slackbot|discordbot/.test(ua);
+  const setOgJpegCache = (key: string, buffer: Buffer) => {
+    const bytes = buffer.length;
+    if (bytes > 512 * 1024) return;
+    if (ogJpegCache.has(key)) {
+      ogJpegCacheTotalBytes -= ogJpegCache.get(key)!.bytes;
+      ogJpegCache.delete(key);
+    }
+    while (
+      (ogJpegCache.size >= MAX_OG_JPEG_ENTRIES ||
+        ogJpegCacheTotalBytes + bytes > MAX_OG_JPEG_CACHE_BYTES) &&
+      ogJpegCache.size > 0
+    ) {
+      const oldestKey = ogJpegCache.keys().next().value;
+      if (!oldestKey) break;
+      const evicted = ogJpegCache.get(oldestKey);
+      if (evicted) ogJpegCacheTotalBytes -= evicted.bytes;
+      ogJpegCache.delete(oldestKey);
+    }
+    ogJpegCache.set(key, { buffer, bytes });
+    ogJpegCacheTotalBytes += bytes;
+  };
 
-    if (product) {
-      if (isSocialBot && product.imageUrl.startsWith('data:image/svg+xml')) {
-        const rel = pickCrawlerRasterFallback(product.id);
-        const safeBases = [
-          path.resolve(__dirname, 'src', 'assets', 'images'),
-          path.resolve(__dirname, 'dist', 'src', 'assets', 'images'),
-        ];
-        const fileName = path.basename(rel);
-        for (const baseDir of safeBases) {
-          const p = path.resolve(baseDir, fileName);
-          if (p.startsWith(baseDir + path.sep) && fs.existsSync(p)) {
-            res.setHeader('X-Content-Type-Options', 'nosniff');
-            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
-            res.sendFile(p);
-            return;
+  const resolveOgSourceBuffer = async (imageUrl: string): Promise<Buffer | null> => {
+    const trimmed = (imageUrl || '').trim();
+    if (!trimmed || trimmed.startsWith('data:image/svg+xml')) return null;
+
+    const base64Match = /^data:image\/(?:png|jpeg|jpg|webp|gif);base64,(.+)$/.exec(trimmed);
+    if (base64Match) {
+      try {
+        return Buffer.from(base64Match[1], 'base64');
+      } catch {
+        return null;
+      }
+    }
+
+    if (trimmed.startsWith('/assets/') || trimmed.startsWith('assets/')) {
+      const relPath = trimmed.replace(/^\/+/, '');
+      for (const baseDir of [path.resolve(__dirname, 'public'), path.resolve(__dirname, 'dist')]) {
+        const filePath = path.resolve(baseDir, relPath);
+        if (filePath.startsWith(baseDir + path.sep) && fs.existsSync(filePath)) {
+          return fs.readFileSync(filePath);
+        }
+      }
+      return null;
+    }
+
+    if (trimmed.startsWith('/src/assets/') || trimmed.startsWith('./src/assets/')) {
+      const subPath = trimmed.replace(/^\.?\//, '').replace(/^src\/assets\//, '');
+      for (const baseDir of [
+        path.resolve(__dirname, 'src', 'assets'),
+        path.resolve(__dirname, 'dist', 'src', 'assets'),
+      ]) {
+        const filePath = path.resolve(baseDir, subPath);
+        if (filePath.startsWith(baseDir + path.sep) && fs.existsSync(filePath)) {
+          return fs.readFileSync(filePath);
+        }
+      }
+      return null;
+    }
+
+    if (/^https:\/\//i.test(trimmed)) {
+      try {
+        const parsed = new URL(trimmed);
+        if (
+          parsed.protocol === 'https:' &&
+          ALLOWED_OPT_IMAGE_HOSTS.has(parsed.hostname.toLowerCase())
+        ) {
+          const upstream = await fetch(parsed.toString(), {
+            redirect: 'manual',
+            signal: AbortSignal.timeout(6500),
+          });
+          if (!upstream.ok) return null;
+          const ct = (upstream.headers.get('content-type') || '').toLowerCase();
+          if (!ct.startsWith('image/') || ct.includes('svg')) return null;
+          const rawBuf = Buffer.from(await upstream.arrayBuffer());
+          if (rawBuf.length > 0 && rawBuf.length <= 10 * 1024 * 1024) {
+            return rawBuf;
           }
         }
+      } catch {
+        return null;
+      }
+    }
+
+    return null;
+  };
+
+  const renderOgJpeg1200x630 = async (cacheKey: string, sourceUrl: string): Promise<Buffer | null> => {
+    const cached = ogJpegCache.get(cacheKey);
+    if (cached) return cached.buffer;
+    const rawBuf = await resolveOgSourceBuffer(sourceUrl);
+    if (!rawBuf) return null;
+    try {
+      const jpegBuf = await sharp(rawBuf)
+        .rotate()
+        .flatten({ background: '#ffffff' })
+        .resize(1200, 630, {
+          fit: 'contain',
+          background: { r: 255, g: 255, b: 255, alpha: 1 },
+        })
+        .jpeg({ quality: 84, progressive: true, mozjpeg: true })
+        .toBuffer();
+      setOgJpegCache(cacheKey, jpegBuf);
+      return jpegBuf;
+    } catch {
+      return null;
+    }
+  };
+
+  const sendOgJpegResponse = (res: express.Response, buffer: Buffer, maxAgeSeconds = 86400) => {
+    res.setHeader('Content-Type', 'image/jpeg');
+    res.setHeader('Content-Length', String(buffer.length));
+    res.setHeader('Accept-Ranges', 'bytes');
+    res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin');
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Cache-Control', `public, max-age=${maxAgeSeconds}, s-maxage=${maxAgeSeconds}`);
+    res.status(200).send(buffer);
+  };
+
+  const serveStoreOgImage = async (_req: express.Request, res: express.Response) => {
+    const seo = await fetchPublicStoreSeoConfig();
+    if (seo.ogImageUrl) {
+      const rendered = await renderOgJpeg1200x630(`store:${seo.ogImageUrl.slice(0, 180)}:${seo.ogImageUrl.length}`, seo.ogImageUrl);
+      if (rendered) {
+        sendOgJpegResponse(res, rendered, 3600);
+        return;
+      }
+      if (sendImageFromSource(res, seo.ogImageUrl)) {
+        return;
+      }
+    }
+    const fallbackCandidates = [
+      path.resolve(__dirname, 'public/assets/og-banner-1200x630.jpg'),
+      path.resolve(__dirname, 'dist/assets/og-banner-1200x630.jpg'),
+    ];
+    for (const fallback of fallbackCandidates) {
+      if (fs.existsSync(fallback)) {
+        const buf = fs.readFileSync(fallback);
+        sendOgJpegResponse(res, buf, 86400);
+        return;
+      }
+    }
+    res.status(404).send('OG image not found');
+  };
+
+  const serveProductOgImage = async (req: express.Request, res: express.Response) => {
+    const rawId = String(req.params.id || '').replace(/\.jpe?g$/i, '');
+    const product = await resolveProductById(rawId);
+
+    if (product?.imageUrl) {
+      const rendered = await renderOgJpeg1200x630(
+        `prod:${product.id}:${product.imageUrl.slice(0, 120)}`,
+        product.imageUrl
+      );
+      if (rendered) {
+        sendOgJpegResponse(res, rendered, 86400);
+        return;
       }
       if (sendImageFromSource(res, product.imageUrl)) {
         return;
       }
     }
-    const fallback = path.resolve(__dirname, 'src/assets/images/product_shoe_washing_bag_1795872664971.jpg');
-    if (fs.existsSync(fallback)) {
-      res.setHeader('X-Content-Type-Options', 'nosniff');
-      res.sendFile(fallback);
-      return;
+
+    const fallbackCandidates = [
+      path.resolve(__dirname, 'public/assets/og-banner-1200x630.jpg'),
+      path.resolve(__dirname, 'dist/assets/og-banner-1200x630.jpg'),
+    ];
+    for (const fallback of fallbackCandidates) {
+      if (fs.existsSync(fallback)) {
+        const buf = fs.readFileSync(fallback);
+        sendOgJpegResponse(res, buf, 3600);
+        return;
+      }
     }
     res.status(404).send('Image not found');
-  });
+  };
+
+  // Dedicated non-/api/ .jpg Open Graph routes (never blocked by robots.txt or API rate limits)
+  app.get('/og/store.jpg', serveStoreOgImage);
+  app.get('/og/product/:id', serveProductOgImage);
+
+  // Backwards-compatible /api/* image aliases using the exact same JPEG-converting pipeline
+  app.get('/api/seo-og-image', serveStoreOgImage);
+  app.get('/api/product-image/:id', serveProductOgImage);
 
   // Fast server-cached public catalog (products + categories + storeConfig) for instant first render
   app.get('/api/public-catalog', async (_req, res) => {
@@ -2374,7 +2516,9 @@ async function startServer() {
         'Content-Type': 'text/plain; charset=utf-8',
         'Cache-Control': 'public, max-age=3600',
       })
-      .send(`User-agent: *\nAllow: /\nDisallow: /api/\nDisallow: /admin\n\nSitemap: ${baseOrigin}/sitemap.xml\n`);
+      .send(
+        `User-agent: *\nAllow: /\nAllow: /og/\nAllow: /api/product-image/\nAllow: /api/seo-og-image\nDisallow: /api/\nDisallow: /admin\n\nSitemap: ${baseOrigin}/sitemap.xml\n`
+      );
   });
 
   // Serve llms.txt dynamically anchored to the live reachable origin
@@ -2561,6 +2705,22 @@ export class ErrorOverlay {
 
     app.use(vite.middlewares);
 
+    const getSafeRequestOrigin = (req: express.Request): string => {
+      const rawHost = String(req.headers['x-forwarded-host'] || req.headers.host || `localhost:${PORT}`)
+        .split(',')[0]
+        .trim();
+      const isLocal =
+        rawHost.startsWith('localhost') ||
+        rawHost.startsWith('127.0.0.1') ||
+        rawHost.startsWith('0.0.0.0');
+      const rawProto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https')
+        .split(',')[0]
+        .trim()
+        .toLowerCase();
+      const proto = isLocal ? rawProto || 'http' : 'https';
+      return `${proto}://${rawHost}`;
+    };
+
     app.use('*', async (req, res, next) => {
       try {
         const url = req.originalUrl;
@@ -2568,9 +2728,7 @@ export class ErrorOverlay {
         let template = fs.readFileSync(templatePath, 'utf8');
         template = await vite.transformIndexHtml(url, template);
 
-        const proto = (req.headers['x-forwarded-proto'] as string) || req.protocol || 'https';
-        const host = req.headers.host || `localhost:${PORT}`;
-        const origin = `${proto}://${host}`;
+        const origin = getSafeRequestOrigin(req);
         const parsed = new URL(url, origin);
         const productId = parsed.searchParams.get('product') || '';
         const [product, seo] = await Promise.all([
@@ -2609,11 +2767,25 @@ export class ErrorOverlay {
       })
     );
 
+    const getSafeRequestOrigin = (req: express.Request): string => {
+      const rawHost = String(req.headers['x-forwarded-host'] || req.headers.host || `localhost:${PORT}`)
+        .split(',')[0]
+        .trim();
+      const isLocal =
+        rawHost.startsWith('localhost') ||
+        rawHost.startsWith('127.0.0.1') ||
+        rawHost.startsWith('0.0.0.0');
+      const rawProto = String(req.headers['x-forwarded-proto'] || req.protocol || 'https')
+        .split(',')[0]
+        .trim()
+        .toLowerCase();
+      const proto = isLocal ? rawProto || 'http' : 'https';
+      return `${proto}://${rawHost}`;
+    };
+
     app.use('*', async (req, res) => {
       const template = distHtmlTemplate || fs.readFileSync(distHtmlPath, 'utf8');
-      const proto = (req.headers['x-forwarded-proto'] as string) || req.protocol || 'https';
-      const host = req.headers.host || `localhost:${PORT}`;
-      const origin = `${proto}://${host}`;
+      const origin = getSafeRequestOrigin(req);
       const parsed = new URL(req.originalUrl, origin);
       const productId = parsed.searchParams.get('product') || '';
       const [product, seo] = await Promise.all([
