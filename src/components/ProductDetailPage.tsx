@@ -8,6 +8,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Copy,
+  Heart,
   HelpCircle,
   MapPin,
   Share2,
@@ -53,6 +54,7 @@ import {
   isValidPhoneInput,
   recordClientSubmission,
 } from '../utils/antiSpam';
+import { saveLocalOrderReceipt } from '../utils/shopperStorage';
 
 interface ProductDetailPageProps {
   product: Product;
@@ -64,6 +66,8 @@ interface ProductDetailPageProps {
   onAddToCart: (product: Product, quantity: number, color: string) => void;
   onOrderNow?: (product: Product, quantity: number, color: string) => void;
   onOpenShare: (product: Product) => void;
+  isWishlisted?: boolean;
+  onToggleWishlist?: (productId: string) => void;
   onSelectRelated: (product: Product) => void;
   onWhatsAppClick: (product: Product, phoneRaw: string) => void;
 }
@@ -80,6 +84,8 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
   onAddToCart,
   onOrderNow,
   onOpenShare,
+  isWishlisted = false,
+  onToggleWishlist,
   onSelectRelated,
   onWhatsAppClick,
 }) => {
@@ -301,7 +307,7 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
       const total = subtotal + deliveryFee;
 
       const { createCodOrder } = await import('../services/firestoreService');
-      const { orderCode } = await createCodOrder({
+      const { orderId, orderCode } = await createCodOrder({
         customerName: cleanName,
         phone: cleanPhone,
         city: waCity,
@@ -321,6 +327,28 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
         subtotalPkr: subtotal,
         deliveryFeePkr: deliveryFee,
         totalPkr: total,
+      });
+
+      saveLocalOrderReceipt({
+        orderId,
+        orderCode,
+        phone: cleanPhone,
+        customerName: cleanName,
+        city: waCity,
+        address: cleanAddress,
+        totalPkr: total,
+        status: 'Pending',
+        itemCount: quantity,
+        itemsSummary: [
+          {
+            title: product.title.slice(0, 120),
+            quantity,
+            pricePkr: product.pricePkr,
+            color: selectedColor,
+          },
+        ],
+        notes: cleanNotes || undefined,
+        createdAtMs: Date.now(),
       });
 
       recordClientSubmission('cod_order');
@@ -530,6 +558,23 @@ export const ProductDetailPage: React.FC<ProductDetailPageProps> = ({
                     </span>
                   </div>
                 </div>
+
+                {onToggleWishlist && (
+                  <button
+                    type="button"
+                    onClick={() => onToggleWishlist(product.id)}
+                    title={isWishlisted ? 'Remove from saved items' : 'Save to wishlist'}
+                    aria-label={isWishlisted ? 'Remove from wishlist' : 'Save to wishlist'}
+                    aria-pressed={isWishlisted}
+                    className={`p-2 rounded-full border shrink-0 cursor-pointer transition-colors ${
+                      isWishlisted
+                        ? 'border-[#C94500] bg-orange-50 text-[#C94500]'
+                        : 'border-neutral-200 hover:border-[#FB7701] hover:text-[#FB7701] text-neutral-700'
+                    }`}
+                  >
+                    <Heart className={`w-4 h-4 ${isWishlisted ? 'fill-[#C94500]' : ''}`} />
+                  </button>
+                )}
 
                 <button
                   type="button"

@@ -2269,6 +2269,59 @@ async function startServer() {
     });
   });
 
+  app.post('/api/admin/email-test', async (req, res) => {
+    const status = getEmailNotifierStatus();
+    if (!status.configured) {
+      res.status(400).json({
+        ok: false,
+        delivered: false,
+        reason: `Email service not configured (missing: ${status.missingVars.join(', ')})`,
+      });
+      return;
+    }
+    const baseOrigin = (
+      process.env.APP_URL ||
+      `https://${String(req.headers['x-forwarded-host'] || req.headers.host || 'zenovamart.indevs.in').split(',')[0].trim()}`
+    )
+      .trim()
+      .replace(/\/+$/, '');
+    const testId = `ord-test-${Date.now().toString(36)}`;
+    const result = await dispatchNewOrderEmail(
+      {
+        orderId: testId,
+        orderCode: 'ZM-TEST',
+        customerName: 'Test Notification',
+        phone: '0300-0000000',
+        city: 'Lahore',
+        address: 'Admin Panel Test Send — No actual order created',
+        notes: 'This is a verification email triggered from the Zenova Mart Admin Panel.',
+        paymentMethod: 'COD',
+        channel: 'checkout_cod',
+        status: 'Pending',
+        items: [
+          {
+            productId: 'test-item',
+            title: 'Sample Test Item (Ignore)',
+            pricePkr: 1500,
+            quantity: 1,
+            color: 'Default',
+          },
+        ],
+        subtotalPkr: 1500,
+        deliveryFeePkr: 250,
+        totalPkr: 1750,
+        createdAtIso: new Date().toISOString(),
+      },
+      `${/^https?:\/\//i.test(baseOrigin) ? baseOrigin : 'https://zenovamart.indevs.in'}/admin`
+    );
+    res.status(result.delivered ? 200 : 502).json({
+      ok: result.delivered,
+      delivered: result.delivered,
+      ...(result.provider ? { provider: result.provider } : {}),
+      ...(result.reason ? { reason: result.reason } : {}),
+    });
+  });
+
   app.post(
     '/api/orders/notify',
     express.json({ limit: '24kb' }),

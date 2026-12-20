@@ -28,6 +28,7 @@ import {
   Package,
   Phone,
   Plus,
+  Printer,
   RotateCcw,
   Search,
   Shield,
@@ -141,10 +142,18 @@ import {
   SAMPLE_MARKAZ_CSV,
 } from '../utils/markazImport';
 import { formatPkr, getDisplayProductId, safeLogoSrc } from '../utils/whatsapp';
+import {
+  buildWhatsAppTrackingMessage,
+  COURIER_OPTIONS,
+  mergeOrderTrackingIntoNotes,
+  parseOrderTrackingFromNotes,
+} from '../utils/orderTrackingMeta';
 import { AdminAnalyticsDashboard } from './AdminAnalyticsDashboard';
+import { AdminEmailStatusCard } from './AdminEmailStatusCard';
 import { AdminMarkazImportTab } from './AdminMarkazImportTab';
 import { AdminSeoAeoGeoStudio } from './AdminSeoAeoGeoStudio';
 import { FirebaseAuthErrorBanner } from './FirebaseAuthErrorBanner';
+import { OrderSlipModal } from './OrderSlipModal';
 import { FacebookSvg, InstagramSvg, TikTokSvg } from './SocialLinksRow';
 import { WhatsAppIcon } from './WhatsAppIcon';
 
@@ -412,6 +421,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [showAddModal, setShowAddModal] = useState(false);
   const [editingProduct, setEditingProduct] = useState<Product | null>(null);
   const [updatingStockId, setUpdatingStockId] = useState<string | null>(null);
+  const [slipOrder, setSlipOrder] = useState<Order | null>(null);
+  const [trackingDrafts, setTrackingDrafts] = useState<
+    Record<string, { courier: string; trackingId: string }>
+  >({});
+  const [savingTrackingId, setSavingTrackingId] = useState<string | null>(null);
   const [confirmDeleteAllStep, setConfirmDeleteAllStep] = useState(false);
   const [deletingAllProducts, setDeletingAllProducts] = useState(false);
   const [deleteAllProgress, setDeleteAllProgress] = useState('');
@@ -1140,6 +1154,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
           ? true
           : invStatusFilter === 'hidden'
           ? !p.isActive
+          : invStatusFilter === 'low_stock'
+          ? p.isAvailable !== false &&
+            p.stockStatus !== 'out_of_stock' &&
+            p.stock > 0 &&
+            (p.stock <= 5 || rowStatus === 'low_stock')
+          : invStatusFilter === 'out_of_stock'
+          ? p.isAvailable === false || p.stockStatus === 'out_of_stock' || p.stock <= 0
           : rowStatus === invStatusFilter;
       const displayPid = getDisplayProductId(p).toLowerCase();
       const rawSku = (p.sku || '').trim().toLowerCase();
@@ -1181,6 +1202,19 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
     invSkuSearch,
     invSearch,
   ]);
+
+  const lowStockSummary = useMemo(() => {
+    let criticalLowCount = 0;
+    let outOfStockCount = 0;
+    for (const p of firestoreProducts) {
+      if (p.isAvailable === false || p.stockStatus === 'out_of_stock' || p.stock <= 0) {
+        outOfStockCount += 1;
+      } else if (p.stock <= 5 || p.stockStatus === 'low_stock') {
+        criticalLowCount += 1;
+      }
+    }
+    return { criticalLowCount, outOfStockCount };
+  }, [firestoreProducts]);
 
   const filteredCategories = useMemo(() => {
     const q = catSearch.trim().toLowerCase();
@@ -1999,6 +2033,50 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       showToast(err instanceof Error ? err.message : 'Could not update stock status.');
     } finally {
       setUpdatingStockId(null);
+    }
+  };
+
+  const handleQuickStockQtyChange = async (p: Product, rawQty: number) => {
+    const nextQty = Math.max(0, Math.min(99999, Math.round(rawQty)));
+    const nextStatus: StockStatus =
+      nextQty <= 0 ? 'out_of_stock' : nextQty <= 5 ? 'low_stock' : 'in_stock';
+    const nextAvailable = nextQty > 0;
+    setUpdatingStockId(p.id);
+    try {
+      await updateProductStockStatus(p, nextStatus, nextAvailable, nextQty);
+      showToast(`"${p.title.slice(0, 28)}..." stock set to ${nextQty}`);
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Could not update stock quantity.');
+    } finally {
+      setUpdatingStockId(null);
+    }
+  };
+
+  const getOrderTrackingDraft = (ord: Order) => {
+    if (trackingDrafts[ord.id]) return trackingDrafts[ord.id];
+    const parsed = parseOrderTrackingFromNotes(ord.notes);
+    return { courier: parsed.courier || 'PostEx', trackingId: parsed.trackingId || '' };
+  };
+
+  const handleSaveOrderTracking = async (ord: Order) => {
+    const draft = getOrderTrackingDraft(ord);
+    setSavingTrackingId(ord.id);
+    try {
+      const mergedNotes = mergeOrderTrackingIntoNotes(
+        ord.notes,
+        draft.courier,
+        draft.trackingId
+      );
+      await updateOrderStatus(ord.id, ord.status, mergedNotes);
+      showToast(
+        draft.trackingId.trim()
+          ? `Tracking saved for ${ord.orderCode} (${draft.courier}: ${draft.trackingId.trim()})`
+          : `Tracking cleared for ${ord.orderCode}`
+      );
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : 'Failed to save tracking ID.');
+    } finally {
+      setSavingTrackingId(null);
     }
   };
 
@@ -3665,6 +3743,52 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                     </div>
                   </div>
 
+                  {/* Low-Stock Alert Banner */}
+                  {(lowStockSummary.criticalLowCount > 0 ||
+                    lowStockSummary.outOfStockCount > 0) && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 px-3 py-2 rounded-lg bg-amber-50 border border-amber-200 text-xs">
+                      <div className="flex items-center gap-2 text-amber-900">
+                        <AlertTriangle className="w-4 h-4 text-[#C94500] shrink-0" />
+                        <span>
+                          <strong>Stock Alert:</strong>{' '}
+                          <span className="font-mono-num font-bold">
+                            {lowStockSummary.criticalLowCount}
+                          </span>{' '}
+                          low stock (≤5 left)
+                          {lowStockSummary.outOfStockCount > 0 && (
+                            <>
+                              {' · '}
+                              <span className="font-mono-num font-bold text-red-700">
+                                {lowStockSummary.outOfStockCount}
+                              </span>{' '}
+                              out of stock
+                            </>
+                          )}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        {lowStockSummary.criticalLowCount > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setInvStatusFilter('low_stock')}
+                            className="px-2.5 py-1 rounded-md bg-[#C94500] hover:bg-[#B43C00] text-white text-[11px] font-bold cursor-pointer"
+                          >
+                            View Low Stock
+                          </button>
+                        )}
+                        {lowStockSummary.outOfStockCount > 0 && (
+                          <button
+                            type="button"
+                            onClick={() => setInvStatusFilter('out_of_stock')}
+                            className="px-2.5 py-1 rounded-md bg-white border border-red-200 text-red-700 hover:bg-red-50 text-[11px] font-bold cursor-pointer"
+                          >
+                            Out of Stock
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )}
+
                   {/* Quick Status Filter Pills */}
                   <div className="flex flex-wrap items-center gap-1.5">
                     {(
@@ -3843,15 +3967,51 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                                 {formatPkr(p.pricePkr)}
                               </td>
                               <td className="py-3 px-4 text-right font-mono-num">
-                                <span
-                                  className={
-                                    rowStockStatus === 'out_of_stock' || p.stock <= 10
-                                      ? 'text-red-600 font-bold'
-                                      : 'text-neutral-800'
-                                  }
-                                >
-                                  {p.stock}
-                                </span>
+                                <div className="inline-flex items-center border border-neutral-300 rounded-md overflow-hidden bg-white">
+                                  <button
+                                    type="button"
+                                    disabled={updatingStockId === p.id || p.stock <= 0}
+                                    onClick={() => void handleQuickStockQtyChange(p, p.stock - 1)}
+                                    aria-label={`Decrease stock for ${p.title}`}
+                                    className="px-1.5 py-1 text-neutral-700 hover:bg-neutral-100 disabled:opacity-40 font-bold cursor-pointer"
+                                  >
+                                    −
+                                  </button>
+                                  <input
+                                    type="number"
+                                    min={0}
+                                    max={99999}
+                                    key={`${p.id}-${p.stock}`}
+                                    defaultValue={p.stock}
+                                    disabled={updatingStockId === p.id}
+                                    aria-label={`Stock quantity for ${p.title}`}
+                                    onBlur={(e) => {
+                                      const parsed = Number.parseInt(e.target.value, 10);
+                                      if (Number.isFinite(parsed) && parsed !== p.stock) {
+                                        void handleQuickStockQtyChange(p, parsed);
+                                      }
+                                    }}
+                                    onKeyDown={(e) => {
+                                      if (e.key === 'Enter') {
+                                        (e.target as HTMLInputElement).blur();
+                                      }
+                                    }}
+                                    className={`w-11 text-center py-1 text-[11px] font-mono-num focus:outline-none ${
+                                      rowStockStatus === 'out_of_stock' || p.stock <= 5
+                                        ? 'text-red-600 font-bold'
+                                        : 'text-neutral-900'
+                                    }`}
+                                  />
+                                  <button
+                                    type="button"
+                                    disabled={updatingStockId === p.id}
+                                    onClick={() => void handleQuickStockQtyChange(p, p.stock + 1)}
+                                    aria-label={`Increase stock for ${p.title}`}
+                                    className="px-1.5 py-1 text-neutral-700 hover:bg-neutral-100 disabled:opacity-40 font-bold cursor-pointer"
+                                  >
+                                    +
+                                  </button>
+                                </div>
                               </td>
                               <td className="py-3 px-4">
                                 <div className="flex items-center gap-1.5 flex-wrap">
@@ -4488,8 +4648,10 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             </div>
           )}
           {activeTab === 'orders' && isOwnerAdmin && (
-            <div className="bg-white border border-neutral-200 rounded-xl overflow-hidden">
-              <div className="p-4 border-b border-neutral-200 space-y-3">
+            <div className="space-y-3">
+              <AdminEmailStatusCard />
+              <div className="bg-white border border-neutral-200 rounded-xl overflow-hidden">
+                <div className="p-4 border-b border-neutral-200 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-2.5">
                   <div className="flex flex-wrap items-center gap-2.5">
                     <div className="flex items-center gap-2">
@@ -4707,11 +4869,67 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                                 {ord.address}
                               </span>
                             </p>
-                            {ord.notes && (
-                              <p className="text-[11px] text-amber-800 bg-amber-50 px-2 py-1 rounded border border-amber-200">
-                                Note: {ord.notes}
-                              </p>
-                            )}
+                            {(() => {
+                              const parsed = parseOrderTrackingFromNotes(ord.notes);
+                              const draft = getOrderTrackingDraft(ord);
+                              return (
+                                <div className="space-y-1.5">
+                                  {(parsed.courier || parsed.trackingId) && (
+                                    <p className="inline-flex items-center gap-1.5 text-[11px] text-emerald-800 bg-emerald-50 px-2 py-0.5 rounded border border-emerald-200 font-semibold">
+                                      <Truck className="w-3 h-3 shrink-0" />
+                                      <span>
+                                        {parsed.courier || 'Courier'}
+                                        {parsed.trackingId ? `: ${parsed.trackingId}` : ''}
+                                      </span>
+                                    </p>
+                                  )}
+                                  {parsed.cleanNotes && (
+                                    <p className="text-[11px] text-amber-800 bg-amber-50 px-2 py-1 rounded border border-amber-200">
+                                      Note: {parsed.cleanNotes}
+                                    </p>
+                                  )}
+                                  <div className="flex items-center gap-1 pt-0.5">
+                                    <select
+                                      aria-label={`Courier for ${ord.orderCode}`}
+                                      value={draft.courier}
+                                      onChange={(e) =>
+                                        setTrackingDrafts((prev) => ({
+                                          ...prev,
+                                          [ord.id]: { ...draft, courier: e.target.value },
+                                        }))
+                                      }
+                                      className="px-2 py-1.5 rounded-lg border border-neutral-300 bg-white text-[11px] font-semibold"
+                                    >
+                                      {COURIER_OPTIONS.map((c) => (
+                                        <option key={c} value={c}>
+                                          {c}
+                                        </option>
+                                      ))}
+                                    </select>
+                                    <input
+                                      type="text"
+                                      value={draft.trackingId}
+                                      onChange={(e) =>
+                                        setTrackingDrafts((prev) => ({
+                                          ...prev,
+                                          [ord.id]: { ...draft, trackingId: e.target.value },
+                                        }))
+                                      }
+                                      placeholder="Tracking ID"
+                                      className="flex-1 min-w-0 px-2 py-1.5 rounded-lg border border-neutral-300 bg-white font-mono-num text-[11px]"
+                                    />
+                                    <button
+                                      type="button"
+                                      disabled={savingTrackingId === ord.id}
+                                      onClick={() => void handleSaveOrderTracking(ord)}
+                                      className="px-2.5 py-1.5 rounded-lg bg-[#111111] hover:bg-neutral-800 text-white text-[11px] font-bold shrink-0 cursor-pointer disabled:opacity-60"
+                                    >
+                                      {savingTrackingId === ord.id ? '...' : 'Save'}
+                                    </button>
+                                  </div>
+                                </div>
+                              );
+                            })()}
                           </div>
 
                           {/* Ordered Products with Photos */}
@@ -4760,13 +4978,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                             })}
                           </div>
 
-                          {/* Status, WhatsApp, Cancel & Delete Actions */}
+                          {/* Status, Slip, WhatsApp, Cancel & Delete Actions */}
                           <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
                             <select
                               value={ord.status}
                               onChange={(e) => {
                                 const nextStatus = e.target.value as OrderStatus;
-                                void updateOrderStatus(ord.id, nextStatus)
+                                void updateOrderStatus(ord.id, nextStatus, ord.notes)
                                   .then(() =>
                                     showToast(`Order ${ord.orderCode} updated to ${nextStatus}`)
                                   )
@@ -4789,19 +5007,36 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                               )}
                             </select>
 
-                            <a
-                              href={`https://wa.me/${waTarget}?text=${encodeURIComponent(
-                                `Assalam-o-Alaikum ${ord.customerName}, your Zenova Mart COD Order #${ord.orderCode} (${formatPkr(
-                                  ord.totalPkr
-                                )}) is currently: ${ord.status}.`
-                              )}`}
-                              target="_blank"
-                              rel="noopener noreferrer"
-                              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#25D366] hover:bg-[#1EBE5D] text-white text-xs font-bold"
-                            >
-                              <WhatsAppIcon className="w-4 h-4 text-white" />
-                              WhatsApp Customer
-                            </a>
+                            <div className="flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setSlipOrder(ord)}
+                                className="inline-flex items-center gap-1 px-3 py-2 rounded-lg border border-neutral-300 bg-white hover:bg-neutral-50 text-neutral-900 text-xs font-bold cursor-pointer"
+                              >
+                                <Printer className="w-3.5 h-3.5" />
+                                Slip
+                              </button>
+                              <a
+                                href={`https://wa.me/${waTarget}?text=${encodeURIComponent(
+                                  buildWhatsAppTrackingMessage({
+                                    customerName: ord.customerName,
+                                    orderCode: ord.orderCode,
+                                    status: ord.status,
+                                    totalPkr: ord.totalPkr,
+                                    courier: parseOrderTrackingFromNotes(ord.notes).courier,
+                                    trackingId: parseOrderTrackingFromNotes(ord.notes).trackingId,
+                                  })
+                                )}`}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#25D366] hover:bg-[#1EBE5D] text-white text-xs font-bold"
+                              >
+                                <WhatsAppIcon className="w-4 h-4 text-white" />
+                                {parseOrderTrackingFromNotes(ord.notes).trackingId
+                                  ? 'Send Tracking'
+                                  : 'WhatsApp'}
+                              </a>
+                            </div>
                           </div>
 
                           <div className="flex items-center gap-2 pt-2 border-t border-neutral-100">
@@ -4947,11 +5182,67 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                                   <span className="font-bold text-neutral-900">{ord.city}:</span>{' '}
                                   {ord.address}
                                 </p>
-                                {ord.notes && (
-                                  <p className="text-[11px] text-amber-800">
-                                    Note: {ord.notes}
-                                  </p>
-                                )}
+                                {(() => {
+                                  const parsed = parseOrderTrackingFromNotes(ord.notes);
+                                  const draft = getOrderTrackingDraft(ord);
+                                  return (
+                                    <div className="space-y-1">
+                                      {(parsed.courier || parsed.trackingId) && (
+                                        <p className="inline-flex items-center gap-1 text-[10.5px] text-emerald-800 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-200 font-semibold">
+                                          <Truck className="w-3 h-3 shrink-0" />
+                                          <span>
+                                            {parsed.courier || 'Courier'}
+                                            {parsed.trackingId ? `: ${parsed.trackingId}` : ''}
+                                          </span>
+                                        </p>
+                                      )}
+                                      {parsed.cleanNotes && (
+                                        <p className="text-[11px] text-amber-800">
+                                          Note: {parsed.cleanNotes}
+                                        </p>
+                                      )}
+                                      <div className="flex items-center gap-1 pt-0.5">
+                                        <select
+                                          aria-label={`Courier for ${ord.orderCode}`}
+                                          value={draft.courier}
+                                          onChange={(e) =>
+                                            setTrackingDrafts((prev) => ({
+                                              ...prev,
+                                              [ord.id]: { ...draft, courier: e.target.value },
+                                            }))
+                                          }
+                                          className="px-1.5 py-1 rounded border border-neutral-300 bg-white text-[10.5px] font-semibold"
+                                        >
+                                          {COURIER_OPTIONS.map((c) => (
+                                            <option key={c} value={c}>
+                                              {c}
+                                            </option>
+                                          ))}
+                                        </select>
+                                        <input
+                                          type="text"
+                                          value={draft.trackingId}
+                                          onChange={(e) =>
+                                            setTrackingDrafts((prev) => ({
+                                              ...prev,
+                                              [ord.id]: { ...draft, trackingId: e.target.value },
+                                            }))
+                                          }
+                                          placeholder="Tracking ID"
+                                          className="w-28 px-1.5 py-1 rounded border border-neutral-300 bg-white font-mono-num text-[10.5px]"
+                                        />
+                                        <button
+                                          type="button"
+                                          disabled={savingTrackingId === ord.id}
+                                          onClick={() => void handleSaveOrderTracking(ord)}
+                                          className="px-2 py-1 rounded bg-[#111111] hover:bg-neutral-800 text-white text-[10px] font-bold cursor-pointer disabled:opacity-60"
+                                        >
+                                          {savingTrackingId === ord.id ? '...' : 'Save'}
+                                        </button>
+                                      </div>
+                                    </div>
+                                  );
+                                })()}
                               </td>
 
                               <td className="py-3.5 px-4 text-right font-mono-num whitespace-nowrap">
@@ -4978,7 +5269,7 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                                   value={ord.status}
                                   onChange={(e) => {
                                     const nextStatus = e.target.value as OrderStatus;
-                                    void updateOrderStatus(ord.id, nextStatus)
+                                    void updateOrderStatus(ord.id, nextStatus, ord.notes)
                                       .then(() =>
                                         showToast(`Order ${ord.orderCode} updated to ${nextStatus}`)
                                       )
@@ -5009,8 +5300,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                                     <button
                                       type="button"
                                       onClick={() =>
-                                        void updateOrderStatus(ord.id, 'Confirmed').then(() =>
-                                          showToast(`Order ${ord.orderCode} Confirmed`)
+                                        void updateOrderStatus(ord.id, 'Confirmed', ord.notes).then(
+                                          () => showToast(`Order ${ord.orderCode} Confirmed`)
                                         )
                                       }
                                       className="px-2 py-0.5 rounded bg-blue-50 text-blue-700 border border-blue-200 text-[10px] font-bold hover:bg-blue-100 cursor-pointer"
@@ -5022,9 +5313,11 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                                     <button
                                       type="button"
                                       onClick={() =>
-                                        void updateOrderStatus(ord.id, 'Dispatched').then(() =>
-                                          showToast(`Order ${ord.orderCode} Dispatched`)
-                                        )
+                                        void updateOrderStatus(
+                                          ord.id,
+                                          'Dispatched',
+                                          ord.notes
+                                        ).then(() => showToast(`Order ${ord.orderCode} Dispatched`))
                                       }
                                       className="px-2 py-0.5 rounded bg-orange-50 text-[#FB7701] border border-orange-200 text-[10px] font-bold hover:bg-orange-100 cursor-pointer"
                                     >
@@ -5035,8 +5328,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                                     <button
                                       type="button"
                                       onClick={() =>
-                                        void updateOrderStatus(ord.id, 'Delivered').then(() =>
-                                          showToast(`Order ${ord.orderCode} Delivered`)
+                                        void updateOrderStatus(ord.id, 'Delivered', ord.notes).then(
+                                          () => showToast(`Order ${ord.orderCode} Delivered`)
                                         )
                                       }
                                       className="px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-200 text-[10px] font-bold hover:bg-emerald-100 cursor-pointer"
@@ -5049,18 +5342,34 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
 
                               <td className="py-3.5 px-4 text-right whitespace-nowrap">
                                 <div className="flex flex-col items-end gap-1.5">
+                                  <button
+                                    type="button"
+                                    onClick={() => setSlipOrder(ord)}
+                                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-neutral-300 bg-white hover:bg-neutral-50 text-neutral-900 text-[11px] font-bold cursor-pointer"
+                                  >
+                                    <Printer className="w-3.5 h-3.5" />
+                                    Print Slip
+                                  </button>
                                   <a
                                     href={`https://wa.me/${waTarget}?text=${encodeURIComponent(
-                                      `Assalam-o-Alaikum ${ord.customerName}, your Zenova Mart COD Order #${ord.orderCode} (${formatPkr(
-                                        ord.totalPkr
-                                      )}) is currently: ${ord.status}.`
+                                      buildWhatsAppTrackingMessage({
+                                        customerName: ord.customerName,
+                                        orderCode: ord.orderCode,
+                                        status: ord.status,
+                                        totalPkr: ord.totalPkr,
+                                        courier: parseOrderTrackingFromNotes(ord.notes).courier,
+                                        trackingId: parseOrderTrackingFromNotes(ord.notes)
+                                          .trackingId,
+                                      })
                                     )}`}
                                     target="_blank"
                                     rel="noopener noreferrer"
                                     className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-[#25D366] hover:bg-[#1EBE5D] text-white font-semibold"
                                   >
                                     <WhatsAppIcon className="w-3.5 h-3.5 text-white" />
-                                    Message
+                                    {parseOrderTrackingFromNotes(ord.notes).trackingId
+                                      ? 'Send Tracking'
+                                      : 'Message'}
                                   </a>
                                   <div className="flex items-center justify-end gap-1">
                                     {ord.status !== 'Cancelled' && ord.status !== 'Delivered' && (
@@ -5146,12 +5455,18 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   ? cleanDigits
                   : WHATSAPP_NUMBERS.primary.intl;
                 const cleanReason = cancelOrderReason.trim() || 'Out of stock (Item unavailable)';
-                const existingNote = (targetOrd.notes || '').trim();
-                const mergedCancelNote = existingNote
-                  ? existingNote.includes(cleanReason)
-                    ? existingNote.slice(0, 300)
-                    : `${existingNote} | Cancelled: ${cleanReason}`.slice(0, 300)
-                  : `Cancelled: ${cleanReason}`.slice(0, 300);
+                const parsedCancel = parseOrderTrackingFromNotes(targetOrd.notes);
+                const existingCleanNote = parsedCancel.cleanNotes;
+                const combinedClean = existingCleanNote
+                  ? existingCleanNote.includes(cleanReason)
+                    ? existingCleanNote
+                    : `${existingCleanNote} | Cancelled: ${cleanReason}`
+                  : `Cancelled: ${cleanReason}`;
+                const mergedCancelNote = mergeOrderTrackingIntoNotes(
+                  combinedClean,
+                  parsedCancel.courier,
+                  parsedCancel.trackingId
+                );
                 const cancelWaUrl = `https://wa.me/${waTarget}?text=${encodeURIComponent(
                   `Assalam-o-Alaikum ${targetOrd.customerName}, we are sorry to inform you that your Zenova Mart COD Order #${targetOrd.orderCode} (${formatPkr(
                     targetOrd.totalPkr
@@ -5345,6 +5660,13 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                   </div>
                 );
               })()}
+              </div>
+              <OrderSlipModal
+                order={slipOrder}
+                storeName={storeConfig.brandName}
+                supportPhone={storeConfig.primaryWhatsapp}
+                onClose={() => setSlipOrder(null)}
+              />
             </div>
           )}
 

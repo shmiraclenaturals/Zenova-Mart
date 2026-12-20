@@ -7,6 +7,7 @@ import {
   Flame,
   GraduationCap,
   Headphones,
+  Heart,
   Info,
   LayoutGrid,
   Menu,
@@ -44,7 +45,10 @@ interface HeaderProps {
   onGoHome?: () => void;
   cartCount: number;
   cartBounceTick?: number;
+  wishlistCount?: number;
   onOpenCart: () => void;
+  onOpenWishlist?: () => void;
+  onOpenTrackOrder?: () => void;
   onOpenAccount: () => void;
   onOpenSupport: () => void;
   onOpenBlog: () => void;
@@ -69,7 +73,10 @@ export const Header: React.FC<HeaderProps> = ({
   onGoHome,
   cartCount,
   cartBounceTick = 0,
+  wishlistCount = 0,
   onOpenCart,
+  onOpenWishlist,
+  onOpenTrackOrder,
   onOpenAccount,
   onOpenSupport,
   onOpenBlog,
@@ -695,6 +702,41 @@ export const Header: React.FC<HeaderProps> = ({
               </div>
             )}
           </div>
+
+          {/* Track Order Icon (Desktop/Tablet) */}
+          {onOpenTrackOrder && (
+            <button
+              type="button"
+              onClick={onOpenTrackOrder}
+              aria-label="Track my order"
+              title="Track my order"
+              className="hidden sm:inline-flex items-center justify-center min-w-[40px] min-h-[40px] px-2 rounded-full hover:bg-neutral-100 text-neutral-800 transition-colors cursor-pointer"
+            >
+              <Package className="w-5 h-5" />
+            </button>
+          )}
+
+          {/* Wishlist Heart Icon */}
+          {onOpenWishlist && (
+            <button
+              type="button"
+              onClick={onOpenWishlist}
+              aria-label="Open saved wishlist items"
+              title="Saved items"
+              className="relative inline-flex items-center justify-center min-w-[40px] min-h-[40px] px-1.5 rounded-full hover:bg-neutral-100 text-neutral-900 transition-colors cursor-pointer"
+            >
+              <Heart
+                className={`w-5 h-5 ${
+                  wishlistCount > 0 ? 'text-[#C94500] fill-[#C94500]' : ''
+                }`}
+              />
+              {wishlistCount > 0 && (
+                <span className="absolute top-1 right-0.5 min-w-[16px] h-[16px] px-1 rounded-full bg-[#111111] text-white text-[9.5px] font-bold font-mono-num flex items-center justify-center">
+                  {wishlistCount}
+                </span>
+              )}
+            </button>
+          )}
 
           {/* Cart Icon */}
           <button

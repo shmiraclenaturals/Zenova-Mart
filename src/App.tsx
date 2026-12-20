@@ -73,6 +73,23 @@ const StoreDiscoveryHub = lazy(() =>
 const SupportModal = lazy(() =>
   import('./components/SupportModal').then((m) => ({ default: m.SupportModal }))
 );
+const WishlistDrawer = lazy(() =>
+  import('./components/WishlistDrawer').then((m) => ({ default: m.WishlistDrawer }))
+);
+const OrderTrackerModal = lazy(() =>
+  import('./components/OrderTrackerModal').then((m) => ({ default: m.OrderTrackerModal }))
+);
+const RecentlyViewedBar = lazy(() =>
+  import('./components/RecentlyViewedBar').then((m) => ({ default: m.RecentlyViewedBar }))
+);
+import {
+  clearRecentlyViewedIds,
+  pushRecentlyViewedId,
+  readRecentlyViewedIds,
+  readWishlistIds,
+  removeWishlistId,
+  toggleWishlistId,
+} from './utils/shopperStorage';
 
 function getCountdownParts(endsAt: string, nowMs: number) {
   const rawEnd = (endsAt || '').trim();
@@ -349,6 +366,12 @@ function ZenovaMartApp() {
   const [cartOpen, setCartOpen] = useState(false);
   const [supportOpen, setSupportOpen] = useState(false);
   const [accountOpen, setAccountOpen] = useState(false);
+  const [wishlistOpen, setWishlistOpen] = useState(false);
+  const [trackOrderOpen, setTrackOrderOpen] = useState(false);
+  const [wishlistIds, setWishlistIds] = useState<string[]>(() => readWishlistIds());
+  const [recentlyViewedIds, setRecentlyViewedIds] = useState<string[]>(() =>
+    readRecentlyViewedIds()
+  );
   const [mobileCategoriesOpen, setMobileCategoriesOpen] = useState(false);
   const [toastMsg, setToastMsg] = useState('');
 
@@ -417,6 +440,30 @@ function ZenovaMartApp() {
       // ignore storage quota errors
     }
   }, [cart]);
+
+  useEffect(() => {
+    if (selectedProduct?.id) {
+      setRecentlyViewedIds(pushRecentlyViewedId(selectedProduct.id));
+    }
+  }, [selectedProduct?.id]);
+
+  const handleToggleWishlist = (productId: string) => {
+    setWishlistIds((prev) => {
+      const existed = prev.includes(productId);
+      const next = toggleWishlistId(productId);
+      showToast(existed ? 'Removed from saved items' : 'Saved to wishlist');
+      return next;
+    });
+  };
+
+  const handleRemoveWishlist = (productId: string) => {
+    setWishlistIds(removeWishlistId(productId));
+  };
+
+  const handleClearRecentlyViewed = () => {
+    clearRecentlyViewedIds();
+    setRecentlyViewedIds([]);
+  };
 
   useEffect(() => {
     const prevScrollRestoration =
@@ -2164,7 +2211,10 @@ function ZenovaMartApp() {
         onGoHome={handleGoHome}
         cartCount={totalCartCount}
         cartBounceTick={cartBounceTick}
+        wishlistCount={wishlistIds.length}
         onOpenCart={() => openOverlay('cart')}
+        onOpenWishlist={() => setWishlistOpen(true)}
+        onOpenTrackOrder={() => setTrackOrderOpen(true)}
         onOpenAccount={() => openOverlay('account')}
         onOpenSupport={() => openOverlay('support')}
         onOpenBlog={() => openBlogView()}
@@ -2335,6 +2385,8 @@ function ZenovaMartApp() {
               onAddToCart={handleAddToCart}
               onOrderNow={handleOrderNow}
               onOpenShare={(p) => openOverlay('share', p)}
+              isWishlisted={wishlistIds.includes(activeSelectedProduct.id)}
+              onToggleWishlist={handleToggleWishlist}
               onSelectRelated={(p) => handleSelectProduct(p)}
               onWhatsAppClick={(p, phoneRaw) => {
                 trackLead('whatsapp_product', p.title);
@@ -3197,6 +3249,8 @@ function ZenovaMartApp() {
                       onSelect={handleSelectProduct}
                       onAddToCart={(p) => handleAddToCart(p, 1)}
                       onOrderNow={(p) => handleOrderNow(p, 1)}
+                      isWishlisted={wishlistIds.includes(product.id)}
+                      onToggleWishlist={handleToggleWishlist}
                     />
                   ))}
                 </div>
@@ -3614,6 +3668,54 @@ function ZenovaMartApp() {
           />
         </Suspense>
       )}
+
+      {wishlistOpen && (
+        <Suspense fallback={null}>
+          <WishlistDrawer
+            isOpen={wishlistOpen}
+            products={wishlistIds
+              .map((id) => allProducts.find((p) => p.id === id))
+              .filter((p): p is Product => Boolean(p))}
+            onClose={() => setWishlistOpen(false)}
+            onSelectProduct={(p) => {
+              setWishlistOpen(false);
+              handleSelectProduct(p);
+            }}
+            onAddToCart={(p) => handleAddToCart(p, 1)}
+            onRemove={handleRemoveWishlist}
+          />
+        </Suspense>
+      )}
+
+      {trackOrderOpen && (
+        <Suspense fallback={null}>
+          <OrderTrackerModal
+            isOpen={trackOrderOpen}
+            user={user}
+            storeConfig={storeConfig}
+            onClose={() => setTrackOrderOpen(false)}
+          />
+        </Suspense>
+      )}
+
+      {!cartOpen &&
+        !wishlistOpen &&
+        !trackOrderOpen &&
+        !accountOpen &&
+        !supportOpen &&
+        !shareProduct &&
+        recentlyViewedIds.length > 0 && (
+          <Suspense fallback={null}>
+            <RecentlyViewedBar
+              products={recentlyViewedIds
+                .filter((id) => id !== selectedProduct?.id)
+                .map((id) => allProducts.find((p) => p.id === id))
+                .filter((p): p is Product => Boolean(p))}
+              onSelectProduct={(p) => handleSelectProduct(p)}
+              onClear={handleClearRecentlyViewed}
+            />
+          </Suspense>
+        )}
 
       {cookieConsent === null && (
         <Suspense fallback={null}>

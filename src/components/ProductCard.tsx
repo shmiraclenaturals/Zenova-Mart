@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Package, ShoppingCart } from 'lucide-react';
+import { Heart, Package, ShoppingCart } from 'lucide-react';
 import { Product, resolveHealthyReviewCount } from '../types';
 import { formatPkr, optimizeProductImageUrl } from '../utils/whatsapp';
 
@@ -9,6 +9,8 @@ interface ProductCardProps {
   onAddToCart: (product: Product) => void;
   onOrderNow?: (product: Product) => void;
   onPreload?: () => void;
+  isWishlisted?: boolean;
+  onToggleWishlist?: (productId: string) => void;
   priority?: boolean;
 }
 
@@ -18,6 +20,8 @@ export const ProductCard: React.FC<ProductCardProps> = ({
   onAddToCart,
   onOrderNow,
   onPreload,
+  isWishlisted = false,
+  onToggleWishlist,
   priority = false,
 }) => {
   const [imgStage, setImgStage] = useState<'opt' | 'raw' | 'failed'>('opt');
@@ -108,6 +112,23 @@ export const ProductCard: React.FC<ProductCardProps> = ({
           <span className="absolute bottom-2 left-2 px-2 py-0.5 rounded bg-amber-600/90 text-white text-[10px] font-bold">
             Only {product.stock} left
           </span>
+        )}
+        {onToggleWishlist && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onToggleWishlist(product.id);
+            }}
+            aria-label={isWishlisted ? `Remove ${product.title} from saved items` : `Save ${product.title} to wishlist`}
+            className="absolute top-2 right-2 w-8 h-8 rounded-full bg-white/90 hover:bg-white shadow-sm border border-neutral-200/80 flex items-center justify-center cursor-pointer transition-transform active:scale-90"
+          >
+            <Heart
+              className={`w-4 h-4 transition-colors ${
+                isWishlisted ? 'text-[#C94500] fill-[#C94500]' : 'text-neutral-700'
+              }`}
+            />
+          </button>
         )}
       </div>
 

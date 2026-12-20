@@ -6,12 +6,19 @@ import {
   Minus,
   Plus,
   ShoppingBag,
+  Tag,
   Trash2,
   Truck,
   X,
 } from 'lucide-react';
 import { PAKISTAN_CITIES } from '../data/catalog';
 import { createCodOrder, logAnalyticsEvent } from '../services/firestoreService';
+import {
+  ACTIVE_PROMO_CODES,
+  calculateCheckoutDiscounts,
+  validatePromoCode,
+} from '../utils/promoPricing';
+import { saveLocalOrderReceipt } from '../utils/shopperStorage';
 import {
   CartItem,
   DEFAULT_STORE_CONFIG,
@@ -73,6 +80,9 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
   const [city, setCity] = useState('Lahore');
   const [address, setAddress] = useState('');
   const [notes, setNotes] = useState('');
+  const [promoInput, setPromoInput] = useState('');
+  const [appliedPromoCode, setAppliedPromoCode] = useState<string | null>(null);
+  const [promoMsg, setPromoMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [honeypot, setHoneypot] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
@@ -139,13 +149,33 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
 
   if (!isOpen) return null;
 
-  const subtotal = items.reduce(
+  const rawSubtotal = items.reduce(
     (sum, item) => sum + item.product.pricePkr * item.quantity,
     0
   );
+  const pricing = calculateCheckoutDiscounts(rawSubtotal, totalUnits, appliedPromoCode);
+  const subtotal = pricing.discountedSubtotalPkr;
   const deliveryFee = calculateDeliveryFee(subtotal, storeConfig);
   const freeShipActive = isFreeShippingActive(storeConfig, deliveryFee);
   const grandTotal = subtotal + deliveryFee;
+
+  const handleApplyPromo = (codeOverride?: string) => {
+    const candidate = (codeOverride ?? promoInput).trim().toUpperCase();
+    const res = validatePromoCode(candidate, rawSubtotal);
+    if (!res.ok) {
+      setPromoMsg({ ok: false, text: res.error });
+      return;
+    }
+    setPromoInput(res.rule.code);
+    setAppliedPromoCode(res.rule.code);
+    setPromoMsg({ ok: true, text: `${res.rule.code} applied! (${res.rule.label})` });
+  };
+
+  const handleRemovePromo = () => {
+    setAppliedPromoCode(null);
+    setPromoInput('');
+    setPromoMsg(null);
+  };
 
   const handleCloseDrawer = () => {
     setConfirmedOrder(null);
@@ -219,17 +249,41 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
     trackBeginCheckout(items, grandTotal);
     try {
       const orderItems = await buildOrderItemsWithImages();
-      const { orderCode } = await createCodOrder({
+      const mergedNotes = [notes.trim(), pricing.notesTag]
+        .filter(Boolean)
+        .join(' ')
+        .slice(0, 300);
+      const { orderId, orderCode } = await createCodOrder({
         customerName,
         phone,
         city,
         address,
-        notes,
+        notes: mergedNotes,
         channel,
         items: orderItems,
         subtotalPkr: subtotal,
         deliveryFeePkr: deliveryFee,
         totalPkr: grandTotal,
+      });
+
+      saveLocalOrderReceipt({
+        orderId,
+        orderCode,
+        phone: phone.trim(),
+        customerName: customerName.trim(),
+        city,
+        address: address.trim(),
+        totalPkr: grandTotal,
+        status: 'Pending',
+        itemCount: totalUnits,
+        itemsSummary: items.map((it) => ({
+          title: it.product.title.slice(0, 100),
+          quantity: it.quantity,
+          pricePkr: it.product.pricePkr,
+          color: it.selectedColor,
+        })),
+        notes: mergedNotes,
+        createdAtMs: Date.now(),
       });
 
       for (const item of items) {
@@ -748,13 +802,100 @@ export const CartCheckoutDrawer: React.FC<CartCheckoutDrawerProps> = ({
                   />
                 </div>
 
+                {/* Promo Code & Bundle Savings */}
+                <div className="p-3 rounded-xl border border-orange-200 bg-orange-50/50 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-[11px] font-extrabold text-[#111111]">
+                      <Tag className="w-3.5 h-3.5 text-[#C94500]" />
+                      Promo Code &amp; Bundle Deals
+                    </span>
+                    {pricing.bundlePercent > 0 && (
+                      <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">
+                        {pricing.bundlePercent}% Bundle Off
+                      </span>
+                    )}
+                  </div>
+                  {pricing.nextBundleHint && (
+                    <p className="text-[10.5px] font-semibold text-[#C94500]">
+                      {pricing.nextBundleHint}
+                    </p>
+                  )}
+                  <div className="flex gap-1.5">
+                    <input
+                      type="text"
+                      value={promoInput}
+                      onChange={(e) => setPromoInput(e.target.value.toUpperCase())}
+                      placeholder="Enter code (e.g. ZENOVA10)"
+                      className="flex-1 min-w-0 px-2.5 py-1.5 rounded-lg border border-neutral-300 bg-white text-xs font-mono-num uppercase focus:outline-none focus:border-[#FB7701]"
+                    />
+                    {appliedPromoCode ? (
+                      <button
+                        type="button"
+                        onClick={handleRemovePromo}
+                        className="px-3 py-1.5 rounded-lg border border-red-200 bg-red-50 text-red-700 text-[11px] font-bold cursor-pointer"
+                      >
+                        Remove
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => handleApplyPromo()}
+                        className="px-3 py-1.5 rounded-lg bg-[#111111] hover:bg-[#C94500] text-white text-[11px] font-bold cursor-pointer"
+                      >
+                        Apply
+                      </button>
+                    )}
+                  </div>
+                  <div className="flex flex-wrap gap-1.5">
+                    {ACTIVE_PROMO_CODES.map((rule) => (
+                      <button
+                        key={rule.code}
+                        type="button"
+                        onClick={() => handleApplyPromo(rule.code)}
+                        className={`px-2 py-0.5 rounded border text-[10px] font-bold font-mono-num cursor-pointer transition-colors ${
+                          appliedPromoCode === rule.code
+                            ? 'border-emerald-400 bg-emerald-100 text-emerald-900'
+                            : 'border-orange-200 bg-white hover:bg-orange-100 text-neutral-800'
+                        }`}
+                      >
+                        {rule.code}
+                      </button>
+                    ))}
+                  </div>
+                  {promoMsg && (
+                    <p
+                      className={`text-[10.5px] font-semibold ${
+                        promoMsg.ok ? 'text-emerald-700' : 'text-red-700'
+                      }`}
+                    >
+                      {promoMsg.text}
+                    </p>
+                  )}
+                </div>
+
                 <div className="pt-2 border-t border-neutral-200 space-y-2">
                   <div className="flex items-center justify-between text-xs text-neutral-600">
                     <span>Items Subtotal</span>
                     <span className="font-mono-num font-semibold text-neutral-900">
-                      {formatPkr(subtotal)}
+                      {formatPkr(rawSubtotal)}
                     </span>
                   </div>
+                  {pricing.bundleDiscountPkr > 0 && (
+                    <div className="flex items-center justify-between text-xs text-emerald-700 font-semibold">
+                      <span>Bundle Discount ({pricing.bundlePercent}% off)</span>
+                      <span className="font-mono-num">
+                        -{formatPkr(pricing.bundleDiscountPkr)}
+                      </span>
+                    </div>
+                  )}
+                  {pricing.promoDiscountPkr > 0 && pricing.promoCode && (
+                    <div className="flex items-center justify-between text-xs text-emerald-700 font-semibold">
+                      <span>Promo Code ({pricing.promoCode})</span>
+                      <span className="font-mono-num">
+                        -{formatPkr(pricing.promoDiscountPkr)}
+                      </span>
+                    </div>
+                  )}
                   <div className="flex items-center justify-between text-xs text-neutral-600">
                     <span>{deliveryFee > 0 ? 'Delivery Charges (COD)' : 'Payment Mode'}</span>
                     <span
