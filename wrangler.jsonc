@@ -16,7 +16,9 @@
       "/p/*",
       "/og/*",
       "/api/product-image/*",
-      "/api/seo-og-image"
+      "/api/seo-og-image",
+      "/api/orders/notify",
+      "/api/webhooks/order-sync"
     ]
   },
   "observability": {

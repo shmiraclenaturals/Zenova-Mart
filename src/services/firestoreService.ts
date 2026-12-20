@@ -1007,6 +1007,42 @@ export async function createCodOrder(input: {
 
   try {
     await setDoc(doc(db, 'orders', orderId), payload);
+
+    // Non-blocking backend email notification (never delays or fails customer checkout)
+    if (typeof fetch === 'function') {
+      const notifyBody = {
+        orderId,
+        orderCode,
+        customerName: payload.customerName,
+        phone: payload.phone,
+        city: payload.city,
+        address: payload.address,
+        notes: payload.notes,
+        paymentMethod: payload.paymentMethod,
+        channel: payload.channel,
+        status: payload.status,
+        items: payload.items.map((it) => ({
+          productId: it.productId,
+          title: it.title,
+          pricePkr: it.pricePkr,
+          quantity: it.quantity,
+          color: it.color,
+        })),
+        subtotalPkr: payload.subtotalPkr,
+        deliveryFeePkr: payload.deliveryFeePkr,
+        totalPkr: payload.totalPkr,
+        createdAtIso: new Date().toISOString(),
+      };
+      void fetch('/api/orders/notify', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(notifyBody),
+        keepalive: true,
+      }).catch(() => {
+        // Ignore network/email misconfiguration errors so checkout remains uninterrupted
+      });
+    }
+
     return { orderId, orderCode };
   } catch (error) {
     handleFirestoreError(error, OperationType.CREATE, `orders/${orderId}`);

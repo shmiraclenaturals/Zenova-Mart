@@ -5,6 +5,12 @@ import fs from 'fs';
 import path from 'path';
 import sharp from 'sharp';
 import { fileURLToPath } from 'url';
+import {
+  checkOrderNotifyRateLimit,
+  dispatchNewOrderEmail,
+  getEmailNotifierStatus,
+  validateOrderEmailPayload,
+} from './server/orderEmailNotifier.ts';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -2253,10 +2259,60 @@ async function startServer() {
     res.status(200).json({ ok: true });
   });
 
+  app.get('/api/admin/email-status', (_req, res) => {
+    const status = getEmailNotifierStatus();
+    res.status(200).json({
+      configured: status.configured,
+      provider: status.provider,
+      missingVars: status.missingVars,
+      webhookConfigured: Boolean((process.env.WEBHOOK_SECRET || '').trim()),
+    });
+  });
+
+  app.post(
+    '/api/orders/notify',
+    express.json({ limit: '24kb' }),
+    async (req, res) => {
+      const forwardedFor = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+      const clientIp = forwardedFor || req.socket.remoteAddress || 'unknown';
+      const limitState = checkOrderNotifyRateLimit(clientIp);
+      if (!limitState.allowed) {
+        res.setHeader('Retry-After', String(limitState.retryAfterSec));
+        res.status(429).json({ error: 'Too many notification requests. Please wait shortly.' });
+        return;
+      }
+
+      const validation = validateOrderEmailPayload(req.body);
+      if (!validation.valid || !validation.payload) {
+        res.status(400).json({ error: validation.error || 'Invalid order payload.' });
+        return;
+      }
+
+      const baseOrigin = (
+        process.env.APP_URL ||
+        `https://${String(req.headers['x-forwarded-host'] || req.headers.host || 'zenovamart.indevs.in').split(',')[0].trim()}`
+      )
+        .trim()
+        .replace(/\/+$/, '');
+      const adminUrl = `${/^https?:\/\//i.test(baseOrigin) ? baseOrigin : 'https://zenovamart.indevs.in'}/admin`;
+
+      const result = await dispatchNewOrderEmail(validation.payload, adminUrl);
+      res.status(200).json({
+        ok: true,
+        orderId: validation.payload.orderId,
+        orderCode: validation.payload.orderCode,
+        delivered: result.delivered,
+        ...(result.duplicate ? { duplicate: true } : {}),
+        ...(result.provider ? { provider: result.provider } : {}),
+        ...(result.reason ? { reason: result.reason } : {}),
+      });
+    }
+  );
+
   app.post(
     '/api/webhooks/order-sync',
-    express.raw({ type: 'application/json', limit: '16kb' }),
-    (req, res) => {
+    express.raw({ type: 'application/json', limit: '32kb' }),
+    async (req, res) => {
       const secret = (process.env.WEBHOOK_SECRET || '').trim();
       if (!secret) {
         res.status(503).json({ error: 'Webhook verification secret is not configured.' });
@@ -2270,12 +2326,32 @@ async function startServer() {
         return;
       }
       try {
-        const payload = JSON.parse(rawBody || '{}') as unknown;
-        if (hasUnsafeNoSqlKeys(payload)) {
+        const parsed = JSON.parse(rawBody || '{}') as unknown;
+        if (hasUnsafeNoSqlKeys(parsed)) {
           res.status(400).json({ error: 'Invalid webhook payload.' });
           return;
         }
-        res.status(200).json({ received: true });
+        const validation = validateOrderEmailPayload(parsed);
+        if (!validation.valid || !validation.payload) {
+          res.status(400).json({ error: validation.error || 'Invalid order webhook payload.' });
+          return;
+        }
+
+        const baseOrigin = (process.env.APP_URL || 'https://zenovamart.indevs.in')
+          .trim()
+          .replace(/\/+$/, '');
+        const adminUrl = `${/^https?:\/\//i.test(baseOrigin) ? baseOrigin : 'https://zenovamart.indevs.in'}/admin`;
+
+        const result = await dispatchNewOrderEmail(validation.payload, adminUrl);
+        res.status(200).json({
+          received: true,
+          orderId: validation.payload.orderId,
+          orderCode: validation.payload.orderCode,
+          emailDelivered: result.delivered,
+          ...(result.duplicate ? { duplicate: true } : {}),
+          ...(result.provider ? { provider: result.provider } : {}),
+          ...(result.reason ? { reason: result.reason } : {}),
+        });
       } catch {
         res.status(400).json({ error: 'Invalid JSON webhook body.' });
       }
