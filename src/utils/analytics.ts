@@ -81,7 +81,10 @@ export function initGa4(configId?: string): string {
   });
 
   const scriptId = 'zenova-ga4-gtag';
-  if (!document.getElementById(scriptId)) {
+  const existingTagForId = document.querySelector(
+    `script[src*="googletagmanager.com/"][src*="id=${CSS.escape(id)}"]`
+  );
+  if (!document.getElementById(scriptId) && !existingTagForId) {
     const script = document.createElement('script');
     script.id = scriptId;
     script.async = true;
