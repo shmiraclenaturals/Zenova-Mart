@@ -77,7 +77,27 @@ const OPT_HOST_ALLOWLIST = new Set([
   'firebasestorage.googleapis.com',
 ]);
 
-async function generateStaticCatalogSnapshot(rootDir: string, distDir: string): Promise<void> {
+function escapeBuildHtmlAttr(raw: string): string {
+  return String(raw || '')
+    .replace(/&/g, '&amp;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;');
+}
+
+function getBuildDisplayPid(id: string, sku: unknown): string {
+  const cleanSku = typeof sku === 'string' ? sku.trim() : '';
+  if (cleanSku) return cleanSku;
+  const compact = id.replace(/[^a-zA-Z0-9]/g, '').slice(-6).toUpperCase();
+  return `ZM-${compact || 'ITEM'}`;
+}
+
+async function generateStaticCatalogSnapshot(
+  rootDir: string,
+  distDir: string,
+  baseIndexHtml = ''
+): Promise<void> {
   try {
     const cfgPath = path.resolve(rootDir, 'firebase-applet-config.json');
     if (!fs.existsSync(cfgPath)) return;
@@ -202,6 +222,8 @@ async function generateStaticCatalogSnapshot(rootDir: string, distDir: string): 
 
     const optImages: Record<string, string> = {};
     const optDir = path.resolve(distDir, 'assets', 'opt');
+    const productOgBuffers = new Map<string, Buffer>();
+    const generatedProductOgIds = new Set<string>();
 
     try {
       const sharpMod = await import('sharp');
@@ -319,6 +341,7 @@ async function generateStaticCatalogSnapshot(rootDir: string, distDir: string): 
               fs.writeFileSync(path.resolve(optDir, out400), webp400);
               fs.writeFileSync(path.resolve(optDir, out600), webp600);
               optImages[url] = `/assets/opt/${out400}`;
+              productOgBuffers.set(url, srcBuf);
             } catch {
               // fallback to raw image URL cleanly
             }
@@ -350,8 +373,179 @@ async function generateStaticCatalogSnapshot(rootDir: string, distDir: string): 
           }
         }
       }
+
+      // Generate crisp 1200x630 JPEG Open Graph images for every active product (dist/og/product/<id>.jpg)
+      const ogProdDir = path.resolve(distDir, 'og', 'product');
+      fs.mkdirSync(ogProdDir, {recursive: true});
+      const renderProductOg = async (prod: Record<string, unknown>): Promise<void> => {
+        const prodId = String(prod.id || '').trim();
+        if (!prodId || !/^[a-zA-Z0-9_-]{1,128}$/.test(prodId)) return;
+        const imgUrl = String(prod.imageUrl || '').trim();
+        if (!imgUrl) return;
+        const outPath = path.resolve(ogProdDir, `${prodId}.jpg`);
+        try {
+          let rawBuf: Buffer | null = productOgBuffers.get(imgUrl) || null;
+          if (!rawBuf) {
+            const dataMatch = /^data:image\/(?:png|jpeg|jpg|webp|gif);base64,([A-Za-z0-9+/=]+)$/i.exec(imgUrl);
+            if (dataMatch) {
+              rawBuf = Buffer.from(dataMatch[1], 'base64');
+            } else if (imgUrl.startsWith('/src/assets/') || imgUrl.startsWith('/assets/')) {
+              const localCandidate = path.resolve(rootDir, imgUrl.slice(1));
+              const pubCandidate = path.resolve(rootDir, 'public', imgUrl.slice(1));
+              if (fs.existsSync(localCandidate)) rawBuf = fs.readFileSync(localCandidate);
+              else if (fs.existsSync(pubCandidate)) rawBuf = fs.readFileSync(pubCandidate);
+            } else if (imgUrl.startsWith('https://')) {
+              const parsed = new URL(imgUrl);
+              if (OPT_HOST_ALLOWLIST.has(parsed.hostname.toLowerCase())) {
+                const imgRes = await fetch(imgUrl, {
+                  headers: {
+                    Accept: 'image/avif,image/webp,image/*,*/*;q=0.8',
+                    'User-Agent': 'ZenovaMartBuilder/1.0',
+                  },
+                  signal: AbortSignal.timeout(4500),
+                });
+                if (imgRes.ok) {
+                  const arrBuf = await imgRes.arrayBuffer();
+                  if (arrBuf.byteLength > 0 && arrBuf.byteLength <= 10 * 1024 * 1024) {
+                    rawBuf = Buffer.from(arrBuf);
+                    productOgBuffers.set(imgUrl, rawBuf);
+                  }
+                }
+              }
+            }
+          }
+          if (!rawBuf) return;
+          const innerBuf = await sharpFn(rawBuf)
+            .rotate()
+            .flatten({background: '#ffffff'})
+            .resize(1140, 590, {
+              fit: 'contain',
+              background: {r: 255, g: 255, b: 255, alpha: 1},
+            })
+            .toBuffer();
+          const jpegBuf = await sharpFn(innerBuf)
+            .extend({
+              top: 20,
+              bottom: 20,
+              left: 30,
+              right: 30,
+              background: {r: 255, g: 255, b: 255, alpha: 1},
+            })
+            .jpeg({quality: 82, progressive: true, mozjpeg: true})
+            .toBuffer();
+          fs.writeFileSync(outPath, jpegBuf);
+          generatedProductOgIds.add(prodId);
+        } catch {
+          // skip individual product OG render failure without failing build
+        }
+      };
+
+      const ogConcurrency = 8;
+      let ogCursor = 0;
+      const ogWorker = async () => {
+        while (ogCursor < compactProducts.length) {
+          const prod = compactProducts[ogCursor++];
+          await renderProductOg(prod);
+        }
+      };
+      await Promise.all(
+        Array.from({length: Math.min(ogConcurrency, compactProducts.length)}, () => ogWorker())
+      );
     } catch {
       // sharp optional fallback
+    }
+
+    // Emit static per-product HTML pages (/product/<id>/index.html) with the product's actual og:image
+    // so even pure static hosts without edge workers serve dynamic product social previews.
+    if (baseIndexHtml) {
+      const origin = 'https://zenovamart.indevs.in';
+      const nestedBaseHtml = baseIndexHtml.replace(/(href|src)="\.\/([^"]+)"/g, '$1="/$2"');
+      for (const prod of compactProducts) {
+        const prodId = String(prod.id || '').trim();
+        if (!prodId || !/^[a-zA-Z0-9_-]{1,128}$/.test(prodId)) continue;
+        const titleText = String(prod.title || '').trim();
+        if (!titleText) continue;
+        const displayPid = getBuildDisplayPid(prodId, prod.sku);
+        const priceNum = Math.max(0, Math.round(Number(prod.pricePkr) || 0));
+        const priceText = `Rs.${priceNum.toLocaleString('en-PK')}`;
+        const discountNum = Number(prod.discountPercent) || 0;
+        const descText = `Product ID: ${displayPid} · ${
+          discountNum > 0 ? `${discountNum}% OFF · ` : ''
+        }${priceText} (Cash on Delivery Pakistan) — ${String(prod.description || '').slice(0, 125)}`;
+
+        const hasStaticJpeg = generatedProductOgIds.has(prodId);
+        const rawProdImg = String(prod.imageUrl || '').trim();
+        const ogImage = hasStaticJpeg
+          ? `${origin}/og/product/${encodeURIComponent(prodId)}.jpg`
+          : /^https?:\/\//i.test(rawProdImg)
+          ? rawProdImg
+          : rawProdImg.startsWith('/')
+          ? `${origin}${rawProdImg}`
+          : `${origin}/assets/zenova-mart-og-1200x630.jpg`;
+        const ogMime = hasStaticJpeg
+          ? 'image/jpeg'
+          : /\.png(\?|#|$)/i.test(ogImage)
+          ? 'image/png'
+          : /\.webp(\?|#|$)/i.test(ogImage)
+          ? 'image/webp'
+          : 'image/jpeg';
+        const isInStock = prod.isAvailable !== false && prod.stockStatus !== 'out_of_stock';
+        const availability = isInStock ? 'in stock' : 'out of stock';
+        const pageUrl = `${origin}/?product=${encodeURIComponent(prodId)}&pid=${encodeURIComponent(displayPid)}`;
+
+        const safeTitle = escapeBuildHtmlAttr(`${titleText} [ID: ${displayPid}] — ${priceText} | Zenova Mart`);
+        const safeDesc = escapeBuildHtmlAttr(descText);
+        const safeImg = escapeBuildHtmlAttr(ogImage);
+        const safeAlt = escapeBuildHtmlAttr(`${titleText} — Zenova Mart Pakistan`);
+        const safeUrl = escapeBuildHtmlAttr(pageUrl);
+        const brandStr = escapeBuildHtmlAttr(String(prod.brand || 'Zenova Mart'));
+        const catStr = escapeBuildHtmlAttr(String(prod.category || ''));
+
+        const extraTags = [
+          `    <meta property="product:price:amount" content="${priceNum}" />`,
+          `    <meta property="product:price:currency" content="PKR" />`,
+          `    <meta property="product:availability" content="${availability}" />`,
+          `    <meta property="product:condition" content="new" />`,
+          `    <meta property="product:retailer_item_id" content="${escapeBuildHtmlAttr(displayPid)}" />`,
+          `    <meta property="product:brand" content="${brandStr}" />`,
+          ...(catStr ? [`    <meta property="product:category" content="${catStr}" />`] : []),
+          `    <meta name="twitter:label1" content="Price" />`,
+          `    <meta name="twitter:data1" content="${escapeBuildHtmlAttr(`${priceText} (COD)`)}" />`,
+          `    <meta name="twitter:label2" content="Availability" />`,
+          `    <meta name="twitter:data2" content="${isInStock ? 'In Stock · Nationwide COD' : 'Out of Stock'}" />`,
+          `    <meta name="zenova-api" content="1" />`,
+        ].join('\n');
+
+        let prodHtml = nestedBaseHtml
+          .replace(/<title>.*?<\/title>/is, `<title>${safeTitle}</title>`)
+          .replace(/<link\s+rel="canonical"\s+href="[^"]*"\s*\/?>/i, `<link rel="canonical" href="${safeUrl}" />`)
+          .replace(/<meta\s+name="description"\s+content="[^"]*"\s*\/?>/is, `<meta name="description" content="${safeDesc}" />`)
+          .replace(/<meta\s+property="og:type"\s+content="[^"]*"\s*\/?>/is, `<meta property="og:type" content="product" />`)
+          .replace(/<meta\s+property="og:title"\s+content="[^"]*"\s*\/?>/is, `<meta property="og:title" content="${safeTitle}" />`)
+          .replace(/<meta\s+property="og:description"\s+content="[^"]*"\s*\/?>/is, `<meta property="og:description" content="${safeDesc}" />`)
+          .replace(/<meta\s+property="og:url"\s+content="[^"]*"\s*\/?>/is, `<meta property="og:url" content="${safeUrl}" />`)
+          .replace(/<meta\s+property="og:image"\s+content="[^"]*"\s*\/?>/is, `<meta property="og:image" content="${safeImg}" />`)
+          .replace(/<meta\s+property="og:image:url"\s+content="[^"]*"\s*\/?>/is, `<meta property="og:image:url" content="${safeImg}" />`)
+          .replace(/<meta\s+property="og:image:secure_url"\s+content="[^"]*"\s*\/?>/is, `<meta property="og:image:secure_url" content="${safeImg}" />`)
+          .replace(/<meta\s+property="og:image:type"\s+content="[^"]*"\s*\/?>/is, `<meta property="og:image:type" content="${ogMime}" />`)
+          .replace(/<meta\s+property="og:image:alt"\s+content="[^"]*"\s*\/?>/is, `<meta property="og:image:alt" content="${safeAlt}" />`)
+          .replace(/<meta\s+name="twitter:url"\s+content="[^"]*"\s*\/?>/is, `<meta name="twitter:url" content="${safeUrl}" />`)
+          .replace(/<meta\s+name="twitter:title"\s+content="[^"]*"\s*\/?>/is, `<meta name="twitter:title" content="${safeTitle}" />`)
+          .replace(/<meta\s+name="twitter:description"\s+content="[^"]*"\s*\/?>/is, `<meta name="twitter:description" content="${safeDesc}" />`)
+          .replace(/<meta\s+name="twitter:image"\s+content="[^"]*"\s*\/?>/is, `<meta name="twitter:image" content="${safeImg}" />`)
+          .replace(/<meta\s+name="twitter:image:alt"\s+content="[^"]*"\s*\/?>/is, `<meta name="twitter:image:alt" content="${safeAlt}" />`);
+
+        if (!hasStaticJpeg) {
+          prodHtml = prodHtml
+            .replace(/<meta\s+property="og:image:width"\s+content="[^"]*"\s*\/?>\s*/i, '')
+            .replace(/<meta\s+property="og:image:height"\s+content="[^"]*"\s*\/?>\s*/i, '');
+        }
+
+        prodHtml = prodHtml.replace(/<\/head>/i, `${extraTags}\n  </head>`);
+        const prodDir = path.resolve(distDir, 'product', prodId);
+        fs.mkdirSync(prodDir, {recursive: true});
+        fs.writeFileSync(path.resolve(prodDir, 'index.html'), prodHtml, 'utf8');
+      }
     }
 
     const snapshotPayload = {
@@ -575,7 +769,10 @@ export default defineConfig(() => {
           }
 
           if (fs.existsSync(distDir)) {
-            await generateStaticCatalogSnapshot(rootDir, distDir);
+            const builtIndexHtml = fs.existsSync(indexHtmlPath)
+              ? fs.readFileSync(indexHtmlPath, 'utf8')
+              : '';
+            await generateStaticCatalogSnapshot(rootDir, distDir, builtIndexHtml);
           }
         },
       },

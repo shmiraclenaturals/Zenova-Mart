@@ -1122,8 +1122,21 @@ function normalizePathname(rawPathname: string): string {
   return clean || '/';
 }
 
+function extractProductIdFromPathname(rawPathname: string): string {
+  const match = rawPathname.match(/^\/(?:product|p)\/([^/?#]+)\/?$/i);
+  if (!match) return '';
+  try {
+    return decodeURIComponent(match[1]).replace(/\.html$/i, '').trim();
+  } catch {
+    return '';
+  }
+}
+
 function isKnownSpaRoute(rawPathname: string): boolean {
-  return KNOWN_SPA_PATHS.has(normalizePathname(rawPathname));
+  return (
+    KNOWN_SPA_PATHS.has(normalizePathname(rawPathname)) ||
+    Boolean(extractProductIdFromPathname(rawPathname))
+  );
 }
 
 function injectProductOpenGraph(
@@ -2800,7 +2813,8 @@ export class ErrorOverlay {
 
         const origin = getSafeRequestOrigin(req);
         const parsed = new URL(url, origin);
-        const productId = parsed.searchParams.get('product') || '';
+        const pathProductId = extractProductIdFromPathname(parsed.pathname);
+        const productId = pathProductId || parsed.searchParams.get('product') || '';
         const pidHint = parsed.searchParams.get('pid') || '';
         const [product, seo] = await Promise.all([
           productId || pidHint ? resolveProductById(productId, pidHint) : Promise.resolve(null),
@@ -2858,7 +2872,8 @@ export class ErrorOverlay {
       const template = distHtmlTemplate || fs.readFileSync(distHtmlPath, 'utf8');
       const origin = getSafeRequestOrigin(req);
       const parsed = new URL(req.originalUrl, origin);
-      const productId = parsed.searchParams.get('product') || '';
+      const pathProductId = extractProductIdFromPathname(parsed.pathname);
+      const productId = pathProductId || parsed.searchParams.get('product') || '';
       const pidHint = parsed.searchParams.get('pid') || '';
       const [product, seo] = await Promise.all([
         productId || pidHint ? resolveProductById(productId, pidHint) : Promise.resolve(null),

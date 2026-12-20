@@ -213,6 +213,16 @@ type AppViewMode =
   | 'not-found';
 type ContactSectionType = 'contact' | 'shipping' | 'returns' | 'about';
 
+function extractProductIdFromPathname(pathname: string): string {
+  const match = (pathname || '').match(/^\/(?:product|p)\/([^/?#]+)\/?$/i);
+  if (!match) return '';
+  try {
+    return decodeURIComponent(match[1]).replace(/\.html$/i, '').trim();
+  } catch {
+    return '';
+  }
+}
+
 function resolveRouteFromLocation(): {
   viewMode: AppViewMode;
   contactSection: ContactSectionType;
@@ -253,7 +263,7 @@ function resolveRouteFromLocation(): {
   if (cleanPath === '/contact' || viewParam === 'contact') {
     return { viewMode: 'contact', contactSection: 'contact', blogPostSlug: '' };
   }
-  if (cleanPath === '/' || cleanPath === '/index.html') {
+  if (cleanPath === '/' || cleanPath === '/index.html' || extractProductIdFromPathname(window.location.pathname)) {
     return { viewMode: 'store', contactSection: 'contact', blogPostSlug: '' };
   }
   return { viewMode: 'not-found', contactSection: 'contact', blogPostSlug: '' };
@@ -308,7 +318,9 @@ function ZenovaMartApp() {
   const [hasProductDeepLink, setHasProductDeepLink] = useState<boolean>(() => {
     try {
       const sp = new URLSearchParams(window.location.search);
-      return Boolean(sp.get('product') || sp.get('pid'));
+      return Boolean(
+        sp.get('product') || sp.get('pid') || extractProductIdFromPathname(window.location.pathname)
+      );
     } catch {
       return false;
     }
@@ -316,7 +328,7 @@ function ZenovaMartApp() {
   const [selectedProduct, setSelectedProduct] = useState<Product | null>(() => {
     try {
       const sp = new URLSearchParams(window.location.search);
-      const sharedId = sp.get('product');
+      const sharedId = sp.get('product') || extractProductIdFromPathname(window.location.pathname);
       const sharedPid = sp.get('pid')?.trim().toLowerCase();
       if (!sharedId && !sharedPid) return null;
       const cached = initialCatalogCache?.products || [];
@@ -426,7 +438,11 @@ function ZenovaMartApp() {
         activeTab: initialStoreFilters.activeTab,
         selectedSubcategory: initialStoreFilters.selectedSubcategory,
         searchQuery: initialStoreFilters.searchQuery,
-        productId: sp.get('product') || selectedProduct?.id || null,
+        productId:
+          sp.get('product') ||
+          extractProductIdFromPathname(window.location.pathname) ||
+          selectedProduct?.id ||
+          null,
         productPid:
           sp.get('pid') || (selectedProduct ? getDisplayProductId(selectedProduct) : null),
         overlay: null,
@@ -527,7 +543,10 @@ function ZenovaMartApp() {
       setSelectedSubcategory(nextFilters.selectedSubcategory);
       setSearchQuery(nextFilters.searchQuery);
       restoreOverlayFromHistory(null);
-      restoreProductFromHistory(sp.get('product'), sp.get('pid'));
+      restoreProductFromHistory(
+        sp.get('product') || extractProductIdFromPathname(window.location.pathname) || null,
+        sp.get('pid')
+      );
     };
 
     window.addEventListener('popstate', onPopState);
@@ -1010,7 +1029,7 @@ function ZenovaMartApp() {
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    const sharedId = params.get('product');
+    const sharedId = params.get('product') || extractProductIdFromPathname(window.location.pathname);
     const sharedPid = params.get('pid')?.trim().toLowerCase();
     if (!sharedId && !sharedPid) {
       setHasProductDeepLink(false);
