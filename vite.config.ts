@@ -285,7 +285,11 @@ async function generateStaticCatalogSnapshot(
         }
       };
 
-      for (const prod of compactProducts.slice(0, 60)) {
+      const primaryProductUrls = new Set<string>();
+      for (const prod of compactProducts) {
+        if (typeof prod.imageUrl === 'string' && prod.imageUrl.trim()) {
+          primaryProductUrls.add(prod.imageUrl.trim());
+        }
         queueExternalUrl(prod.imageUrl);
       }
       for (const extraUrl of galleryExtraUrls.slice(0, 240)) {
@@ -324,22 +328,37 @@ async function generateStaticCatalogSnapshot(
               if (arrBuf.byteLength === 0 || arrBuf.byteLength > 10 * 1024 * 1024) continue;
               const srcBuf = Buffer.from(arrBuf);
               const hash = crypto.createHash('sha1').update(url).digest('hex').slice(0, 12);
+              const out240 = `${hash}-240.webp`;
               const out400 = `${hash}-400.webp`;
               const out600 = `${hash}-600.webp`;
-              const [webp400, webp600] = await Promise.all([
+              const isPrimaryProduct = primaryProductUrls.has(url);
+              const tasks: Array<Promise<Buffer>> = [
                 sharpFn(srcBuf)
                   .rotate()
                   .resize({width: 400, withoutEnlargement: true})
-                  .webp({quality: 74})
+                  .webp({quality: 70})
                   .toBuffer(),
                 sharpFn(srcBuf)
                   .rotate()
                   .resize({width: 600, withoutEnlargement: true})
-                  .webp({quality: 76})
+                  .webp({quality: 74})
                   .toBuffer(),
-              ]);
-              fs.writeFileSync(path.resolve(optDir, out400), webp400);
-              fs.writeFileSync(path.resolve(optDir, out600), webp600);
+              ];
+              if (isPrimaryProduct) {
+                tasks.push(
+                  sharpFn(srcBuf)
+                    .rotate()
+                    .resize({width: 240, withoutEnlargement: true})
+                    .webp({quality: 70})
+                    .toBuffer()
+                );
+              }
+              const results = await Promise.all(tasks);
+              fs.writeFileSync(path.resolve(optDir, out400), results[0]);
+              fs.writeFileSync(path.resolve(optDir, out600), results[1]);
+              if (isPrimaryProduct && results[2]) {
+                fs.writeFileSync(path.resolve(optDir, out240), results[2]);
+              }
               optImages[url] = `/assets/opt/${out400}`;
               productOgBuffers.set(url, srcBuf);
             } catch {
@@ -643,12 +662,15 @@ export default defineConfig(() => {
                 .replace(/src="\.?\/boot\.js"/g, `src="${bootScriptHref}"`);
             }
 
+            const heroPreloadTag =
+              '    <link rel="preload" as="image" href="./assets/hero-banner-studio.webp" type="image/webp" fetchpriority="high" />';
             finalHtml = finalHtml.replace(
               `<link rel="preload" as="script" href="${bootScriptHref}" />`,
               `<link rel="preload" as="script" href="${bootScriptHref}" />\n    <link rel="preload" as="fetch" href="./catalog-snapshot.json" crossorigin="anonymous" />`
             );
 
-            fs.writeFileSync(indexHtmlPath, finalHtml, 'utf8');
+            const homeIndexHtml = finalHtml.replace('</head>', `${heroPreloadTag}\n  </head>`);
+            fs.writeFileSync(indexHtmlPath, homeIndexHtml, 'utf8');
             fs.copyFileSync(indexHtmlPath, path.resolve(distDir, '404.html'));
 
             // Emit route-specific static HTML files with tailored Open Graph & Twitter tags
@@ -770,7 +792,12 @@ export default defineConfig(() => {
 
           if (fs.existsSync(distDir)) {
             const builtIndexHtml = fs.existsSync(indexHtmlPath)
-              ? fs.readFileSync(indexHtmlPath, 'utf8')
+              ? fs
+                  .readFileSync(indexHtmlPath, 'utf8')
+                  .replace(
+                    /\s*<link rel="preload" as="image" href="\.\/assets\/hero-banner-studio\.webp"[^>]*\/>/i,
+                    ''
+                  )
               : '';
             await generateStaticCatalogSnapshot(rootDir, distDir, builtIndexHtml);
           }

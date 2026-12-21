@@ -389,21 +389,24 @@ export function optimizeProductImageUrl(rawUrl: string | undefined, width = 400)
   if (!trimmed || typeof document === 'undefined') return trimmed;
   const hasApi = Boolean(document.querySelector('meta[name="zenova-api"][content="1"]'));
   if (!hasApi) {
-    if (trimmed.startsWith('/assets/opt/')) {
-      if (width > 500 && trimmed.endsWith('-400.webp')) {
-        return trimmed.replace(/-400\.webp$/, '-600.webp');
+    const resolveStaticWidth = (optPath: string): string => {
+      if (width > 500 && optPath.endsWith('-400.webp')) {
+        return optPath.replace(/-400\.webp$/, '-600.webp');
       }
-      return trimmed;
+      if (width <= 260 && optPath.endsWith('-400.webp')) {
+        return optPath.replace(/-400\.webp$/, '-240.webp');
+      }
+      return optPath;
+    };
+    if (trimmed.startsWith('/assets/opt/')) {
+      return resolveStaticWidth(trimmed);
     }
     if (typeof window !== 'undefined') {
       const optMap = (window as Window & { __zenovaOptImageMap?: Record<string, string> })
         .__zenovaOptImageMap;
       const mapped = optMap?.[trimmed];
       if (mapped && mapped.startsWith('/assets/opt/')) {
-        if (width > 500 && mapped.endsWith('-400.webp')) {
-          return mapped.replace(/-400\.webp$/, '-600.webp');
-        }
-        return mapped;
+        return resolveStaticWidth(mapped);
       }
     }
     return trimmed;
@@ -421,6 +424,42 @@ export function optimizeProductImageUrl(rawUrl: string | undefined, width = 400)
     // non-HTTP or relative path
   }
   return trimmed;
+}
+
+export function buildProductImageSrcSet(rawUrl: string | undefined): string | undefined {
+  const trimmed = (rawUrl || '').trim();
+  if (!trimmed || typeof document === 'undefined') return undefined;
+  const hasApi = Boolean(document.querySelector('meta[name="zenova-api"][content="1"]'));
+  if (!hasApi) {
+    let baseOpt = '';
+    if (trimmed.startsWith('/assets/opt/') && /-400\.webp$/.test(trimmed)) {
+      baseOpt = trimmed;
+    } else if (typeof window !== 'undefined') {
+      const optMap = (window as Window & { __zenovaOptImageMap?: Record<string, string> })
+        .__zenovaOptImageMap;
+      const mapped = optMap?.[trimmed];
+      if (mapped && mapped.startsWith('/assets/opt/') && /-400\.webp$/.test(mapped)) {
+        baseOpt = mapped;
+      }
+    }
+    if (!baseOpt) return undefined;
+    const w240 = baseOpt.replace(/-400\.webp$/, '-240.webp');
+    const w600 = baseOpt.replace(/-400\.webp$/, '-600.webp');
+    return `${w240} 240w, ${baseOpt} 400w, ${w600} 600w`;
+  }
+  try {
+    const parsed = new URL(trimmed);
+    if (
+      parsed.protocol === 'https:' &&
+      OPTIMIZABLE_IMAGE_HOSTS.has(parsed.hostname.toLowerCase())
+    ) {
+      const encoded = encodeURIComponent(parsed.toString());
+      return `/api/opt-image?url=${encoded}&w=240 240w, /api/opt-image?url=${encoded}&w=400 400w, /api/opt-image?url=${encoded}&w=600 600w`;
+    }
+  } catch {
+    // non-HTTP or relative path
+  }
+  return undefined;
 }
 
 export function isNonReturnableElectronics(

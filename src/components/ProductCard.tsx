@@ -1,7 +1,7 @@
 import React, { useState } from 'react';
 import { Heart, Package, ShoppingCart } from 'lucide-react';
 import { Product, resolveHealthyReviewCount } from '../types';
-import { formatPkr, optimizeProductImageUrl } from '../utils/whatsapp';
+import { formatPkr, optimizeProductImageUrl, buildProductImageSrcSet } from '../utils/whatsapp';
 
 interface ProductCardProps {
   product: Product;
@@ -12,6 +12,7 @@ interface ProductCardProps {
   isWishlisted?: boolean;
   onToggleWishlist?: (productId: string) => void;
   priority?: boolean;
+  eagerLoad?: boolean;
 }
 
 export const ProductCard: React.FC<ProductCardProps> = ({
@@ -23,11 +24,17 @@ export const ProductCard: React.FC<ProductCardProps> = ({
   isWishlisted = false,
   onToggleWishlist,
   priority = false,
+  eagerLoad = false,
 }) => {
-  const [imgStage, setImgStage] = useState<'opt' | 'raw' | 'failed'>('opt');
+  const [imgStage, setImgStage] = useState<'opt' | 'opt400' | 'raw' | 'failed'>('opt');
   const optimizedSrc = optimizeProductImageUrl(product.imageUrl, 400);
+  const srcSet = imgStage === 'opt' ? buildProductImageSrcSet(product.imageUrl) : undefined;
   const activeImgSrc =
-    imgStage === 'opt' ? optimizedSrc : imgStage === 'raw' ? product.imageUrl : '';
+    imgStage === 'opt' || imgStage === 'opt400'
+      ? optimizedSrc
+      : imgStage === 'raw'
+      ? product.imageUrl
+      : '';
 
   const isOutOfStock =
     product.isAvailable === false ||
@@ -58,17 +65,29 @@ export const ProductCard: React.FC<ProductCardProps> = ({
             const imgEl = (
               <img
                 src={activeImgSrc}
+                srcSet={srcSet}
+                sizes={
+                  srcSet
+                    ? '(max-width: 639px) 46vw, (max-width: 767px) 31vw, (max-width: 1279px) 23vw, 260px'
+                    : undefined
+                }
                 alt={`${product.title} — ${product.brand || 'Zenova Mart'}`}
                 width={360}
                 height={360}
-                loading={priority ? 'eager' : 'lazy'}
+                loading={priority || eagerLoad ? 'eager' : 'lazy'}
                 decoding="async"
-                fetchPriority={priority ? 'high' : 'low'}
+                fetchPriority={priority ? 'high' : 'auto'}
                 referrerPolicy="no-referrer"
                 draggable={false}
                 onContextMenu={(e) => e.preventDefault()}
                 onError={() => {
-                  if (imgStage === 'opt' && optimizedSrc !== product.imageUrl && product.imageUrl) {
+                  if (imgStage === 'opt' && srcSet) {
+                    setImgStage('opt400');
+                  } else if (
+                    (imgStage === 'opt' || imgStage === 'opt400') &&
+                    optimizedSrc !== product.imageUrl &&
+                    product.imageUrl
+                  ) {
                     setImgStage('raw');
                   } else {
                     setImgStage('failed');

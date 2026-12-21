@@ -284,8 +284,8 @@ export const Header: React.FC<HeaderProps> = ({
               width={40}
               height={40}
               loading="eager"
-              decoding="sync"
-              fetchPriority="high"
+              decoding="async"
+              fetchPriority="auto"
               draggable={false}
               className="w-9 h-9 sm:w-10 sm:h-10 object-contain rounded-lg zm-3d-medallion"
             />
@@ -296,13 +296,13 @@ export const Header: React.FC<HeaderProps> = ({
             />
           ) : (
             <img
-              src="/favicon-192x192.png"
+              src="/assets/zenova-official-logo.webp"
               alt=""
               width={40}
               height={40}
               loading="eager"
-              decoding="sync"
-              fetchPriority="high"
+              decoding="async"
+              fetchPriority="auto"
               draggable={false}
               className="w-9 h-9 sm:w-10 sm:h-10 object-contain rounded-lg zm-3d-medallion"
             />
@@ -310,7 +310,7 @@ export const Header: React.FC<HeaderProps> = ({
         </button>
 
         {/* Primary Nav Links */}
-        <nav className="hidden xl:flex items-center gap-2.5 2xl:gap-3.5 text-[12.5px] 2xl:text-[13px] font-semibold text-neutral-800 shrink-0">
+        <nav aria-label="Primary navigation" className="hidden xl:flex items-center gap-2.5 2xl:gap-3.5 text-[12.5px] 2xl:text-[13px] font-semibold text-neutral-800 shrink-0">
           <button
             type="button"
             onClick={() => onSelectNavFilter('Best-Selling')}

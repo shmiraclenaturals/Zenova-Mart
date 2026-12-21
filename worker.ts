@@ -329,7 +329,10 @@ function buildProductHtml(
     `    <meta name="zenova-api" content="1" />`,
   ].join('\n');
 
-  let html = templateHtml;
+  let html = templateHtml.replace(
+    /\s*<link\s+rel="preload"\s+as="image"\s+href="\.\/assets\/hero-banner-studio\.webp"[^>]*\/>/i,
+    ''
+  );
   if (isNestedPath) {
     html = html.replace(/(href|src)="\.\/([^"]+)"/g, '$1="/$2"');
   }

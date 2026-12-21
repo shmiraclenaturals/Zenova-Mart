@@ -208,6 +208,7 @@ import {
   resolveStoreFiltersFromSearch,
 } from './utils/navigationHistory';
 import {
+  buildProductImageSrcSet,
   buildWhatsAppSupportUrl,
   formatPkr,
   formatWhatsAppDisplay,
@@ -670,7 +671,7 @@ function ZenovaMartApp() {
             setLiveCategories(snap.categories);
           }
           const isProductDeepLink = /[?&](product|pid)=/.test(window.location.search);
-          refreshTimer = window.setTimeout(runFastRestRefresh, isProductDeepLink ? 7500 : 1200);
+          refreshTimer = window.setTimeout(runFastRestRefresh, isProductDeepLink ? 14000 : 12000);
         } else {
           runFastRestRefresh();
         }
@@ -798,7 +799,7 @@ function ZenovaMartApp() {
       window.addEventListener('scroll', handleSignificantScroll, { passive: true });
       const scheduleAfterPaint = () => {
         if (cancelled || backendStarted) return;
-        bootTimer = window.setTimeout(loadLiveBackend, 6500);
+        bootTimer = window.setTimeout(loadLiveBackend, 12000);
       };
       if (document.readyState === 'complete') {
         scheduleAfterPaint();
@@ -2415,7 +2416,7 @@ function ZenovaMartApp() {
           </div>
         </main>
       ) : (
-        <>
+        <main className="flex-1">
           {/* Mobile-Only Non-Sticky Value Strip & Quick Orders/WhatsApp Row */}
           {storeConfig.showTopBar && (
             <div className="sm:hidden bg-[#111111] text-white px-3 py-1.5 flex items-center justify-between gap-2 text-[10px] font-semibold">
@@ -2571,10 +2572,11 @@ function ZenovaMartApp() {
                             const isLocalFlashJpg =
                               item.imageUrl.startsWith('/src/assets/images/') &&
                               item.imageUrl.endsWith('.jpg');
-                            const optimizedFlashUrl = optimizeProductImageUrl(item.imageUrl, 360);
-                            const isFlashPriority = idx < 5;
+                            const optimizedFlashUrl = optimizeProductImageUrl(item.imageUrl, 240);
+                            const flashSrcSet = buildProductImageSrcSet(item.imageUrl);
+                            const isFlashEager = idx < 2;
                             return (
-                              <div
+                              <article
                                 key={`flash-${item.id}`}
                                 onMouseEnter={() => { void preloadProductDetailPage(); }}
                                 onTouchStart={() => { void preloadProductDetailPage(); }}
@@ -2594,9 +2596,9 @@ function ZenovaMartApp() {
                                           alt={`Photo of ${item.title}`}
                                           width={180}
                                           height={180}
-                                          loading={isFlashPriority ? 'eager' : 'lazy'}
+                                          loading={isFlashEager ? 'eager' : 'lazy'}
                                           decoding="async"
-                                          fetchPriority={isFlashPriority ? 'high' : 'low'}
+                                          fetchPriority="auto"
                                           referrerPolicy="no-referrer"
                                           draggable={false}
                                           className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
@@ -2605,18 +2607,21 @@ function ZenovaMartApp() {
                                     ) : (
                                       <img
                                         src={optimizedFlashUrl}
+                                        srcSet={flashSrcSet}
+                                        sizes={flashSrcSet ? '(max-width: 639px) 148px, 180px' : undefined}
                                         alt={`Photo of ${item.title}`}
                                         width={180}
                                         height={180}
-                                        loading={isFlashPriority ? 'eager' : 'lazy'}
+                                        loading={isFlashEager ? 'eager' : 'lazy'}
                                         decoding="async"
-                                        fetchPriority={isFlashPriority ? 'high' : 'low'}
+                                        fetchPriority="auto"
                                         referrerPolicy="no-referrer"
                                         draggable={false}
                                         onError={(e) => {
                                           const img = e.currentTarget;
                                           if (!img.dataset.rawFallback && img.src !== item.imageUrl) {
                                             img.dataset.rawFallback = '1';
+                                            img.removeAttribute('srcset');
                                             img.src = item.imageUrl;
                                           }
                                         }}
@@ -2629,9 +2634,16 @@ function ZenovaMartApp() {
                                       </span>
                                     )}
                                   </div>
-                                  <p className="mt-1.5 text-[11px] sm:text-xs font-semibold text-neutral-900 line-clamp-1 h-4 leading-4">
+                                  <button
+                                    type="button"
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      handleSelectProduct(item);
+                                    }}
+                                    className="mt-1.5 w-full text-left text-[11px] sm:text-xs font-semibold text-neutral-900 line-clamp-1 h-4 leading-4 hover:text-[#C94500] cursor-pointer"
+                                  >
                                     {item.title}
-                                  </p>
+                                  </button>
                                 </div>
 
                               <div className="space-y-1.5 min-h-[58px]">
@@ -2667,7 +2679,7 @@ function ZenovaMartApp() {
                                   </span>
                                 </div>
                               </div>
-                            </div>
+                            </article>
                           );
                         })}
                         </div>
@@ -2831,7 +2843,7 @@ function ZenovaMartApp() {
           </div>
 
           {/* Immediate Categories/Subcategories Showcase + 5-Column Product Grid matching Temu & Markaz Videos */}
-          <main className="flex-1 max-w-[1440px] w-full mx-auto px-3 sm:px-4 py-3.5 sm:py-5 space-y-5 sm:space-y-6">
+          <div className="max-w-[1440px] w-full mx-auto px-3 sm:px-4 py-3.5 sm:py-5 space-y-5 sm:space-y-6">
             {/* CASE A: Clicking "Categories" shows ALL 31 Categories above + Products below */}
             {activeTab === 'All Categories' && (
               <section className="space-y-4">
@@ -3244,7 +3256,8 @@ function ZenovaMartApp() {
                     <ProductCard
                       key={product.id}
                       product={product}
-                      priority={idx < 5}
+                      priority={idx === 0 && !showHomeHero}
+                      eagerLoad={idx < 4}
                       onPreload={preloadProductDetailPage}
                       onSelect={handleSelectProduct}
                       onAddToCart={(p) => handleAddToCart(p, 1)}
@@ -3270,7 +3283,7 @@ function ZenovaMartApp() {
                 </button>
               </div>
             )}
-          </main>
+          </div>
 
           <Suspense fallback={null}>
             <StoreDiscoveryHub
@@ -3286,7 +3299,7 @@ function ZenovaMartApp() {
               onOpenContact={openContactView}
             />
           </Suspense>
-        </>
+        </main>
       )}
 
       {/* Floating Right Quick Utility Dock positioned clear of bottom-right host badges */}

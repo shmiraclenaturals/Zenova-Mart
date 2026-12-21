@@ -2969,13 +2969,13 @@ export class ErrorOverlay {
         immutable: true,
         setHeaders(res, filePath) {
           if (/[/\\]boot\.js$/.test(filePath)) {
-            res.setHeader('Cache-Control', 'public, max-age=31536000');
+            res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
           } else if (filePath.endsWith('catalog-snapshot.json')) {
-            res.setHeader('Cache-Control', 'public, max-age=60, must-revalidate');
+            res.setHeader('Cache-Control', 'public, max-age=86400, stale-while-revalidate=604800');
           } else if (filePath.endsWith('.webmanifest')) {
             res.setHeader('Cache-Control', 'public, max-age=2592000');
           } else if (filePath.endsWith('.xml') || filePath.endsWith('.txt')) {
-            res.setHeader('Cache-Control', 'public, max-age=3600');
+            res.setHeader('Cache-Control', 'public, max-age=86400');
           }
         },
       })
