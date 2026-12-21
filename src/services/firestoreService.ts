@@ -2027,11 +2027,49 @@ export async function createProductReview(input: {
 
 export async function removeProductReview(reviewId: string): Promise<void> {
   const path = `product_reviews/${reviewId}`;
-  try {
+  return withAdminPermissionRetry(OperationType.DELETE, path, async () => {
     await deleteDoc(doc(db, 'product_reviews', reviewId));
-  } catch (error) {
-    handleFirestoreError(error, OperationType.DELETE, path);
+  });
+}
+
+export function subscribeAllReviewsAdmin(
+  onData: (reviews: ProductReview[]) => void,
+  onError?: (err: Error) => void
+): () => void {
+  const q = query(collection(db, 'product_reviews'), limit(250));
+  return onSnapshot(
+    q,
+    (snap) => {
+      const items = snap.docs
+        .map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<ProductReview, 'id'>),
+        }))
+        .sort((a, b) => getTimestampMillis(b.createdAt) - getTimestampMillis(a.createdAt));
+      onData(items);
+    },
+    (error) => {
+      console.error('Firestore subscribeAllReviewsAdmin error:', error);
+      onError?.(error instanceof Error ? error : new Error(String(error)));
+    }
+  );
+}
+
+export async function updateProductReviewStatus(
+  reviewId: string,
+  status: 'Approved' | 'Pending' | 'Hidden' | 'Flagged'
+): Promise<void> {
+  const cleanId = reviewId.trim().replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 128);
+  if (!cleanId) {
+    throw new Error('Invalid review ID.');
   }
+  const path = `product_reviews/${cleanId}`;
+  return withAdminPermissionRetry(OperationType.UPDATE, path, async () => {
+    await updateDoc(doc(db, 'product_reviews', cleanId), {
+      status,
+      updatedAt: serverTimestamp(),
+    });
+  });
 }
 
 // ============================================================================

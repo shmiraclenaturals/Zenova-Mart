@@ -272,8 +272,16 @@ export const ReviewSection: React.FC<ReviewSectionProps> = ({
     }));
   }, [product]);
 
+  const visibleLiveReviews = useMemo(
+    () =>
+      liveReviews.filter(
+        (r) => !r.status || r.status === 'Approved' || r.status === 'Pending'
+      ),
+    [liveReviews]
+  );
+
   const combinedReviews = useMemo<DisplayReviewItem[]>(() => {
-    const mappedLive: DisplayReviewItem[] = liveReviews.map((r) => ({
+    const mappedLive: DisplayReviewItem[] = visibleLiveReviews.map((r) => ({
       id: r.id,
       author: r.authorName,
       city: r.city || 'Pakistan',
@@ -291,7 +299,7 @@ export const ReviewSection: React.FC<ReviewSectionProps> = ({
       isVerifiedBuyer: Boolean(r.isVerifiedBuyer),
     }));
     return [...mappedLive, ...sampleReviews];
-  }, [liveReviews, sampleReviews]);
+  }, [visibleLiveReviews, sampleReviews]);
 
   const baseReviewCount = resolveHealthyReviewCount(
     product.id || product.title,

@@ -25,6 +25,7 @@ import {
   Lock,
   LogOut,
   MapPin,
+  MessageSquareText,
   Package,
   Phone,
   Plus,
@@ -69,6 +70,7 @@ import {
   seedDefaultCategories,
   seedStarterCatalog,
   subscribeAllOrdersAdmin,
+  subscribeAllReviewsAdmin,
   subscribeAnalyticsEventsAdmin,
   subscribeSupportTicketsAdmin,
   subscribeTeamInvitesAdmin,
@@ -94,6 +96,7 @@ import {
   Order,
   OrderStatus,
   Product,
+  ProductReview,
   resolveHealthyReviewCount,
   StockStatus,
   StoreConfig,
@@ -154,6 +157,8 @@ import { AdminMarkazImportTab } from './AdminMarkazImportTab';
 import { AdminSeoAeoGeoStudio } from './AdminSeoAeoGeoStudio';
 import { FirebaseAuthErrorBanner } from './FirebaseAuthErrorBanner';
 import { OrderSlipModal } from './OrderSlipModal';
+import { EnterpriseAddProductModal } from './admin/add-product/EnterpriseAddProductModal';
+import { ReviewModerationTab } from './admin/ReviewModerationTab';
 import { FacebookSvg, InstagramSvg, TikTokSvg } from './SocialLinksRow';
 import { WhatsAppIcon } from './WhatsAppIcon';
 
@@ -175,6 +180,7 @@ type AdminTab =
   | 'storefront'
   | 'seo'
   | 'orders'
+  | 'reviews'
   | 'complaints'
   | 'team'
   | 'backup';
@@ -329,6 +335,8 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
   const [activeTab, setActiveTab] = useState<AdminTab>('analytics');
   const [orders, setOrders] = useState<Order[]>([]);
   const [ordersLoadError, setOrdersLoadError] = useState('');
+  const [reviews, setReviews] = useState<ProductReview[]>([]);
+  const [reviewsLoadError, setReviewsLoadError] = useState('');
   const [events, setEvents] = useState<AnalyticsEvent[]>([]);
   const [tickets, setTickets] = useState<SupportTicket[]>([]);
   const [teamInvites, setTeamInvites] = useState<TeamMemberInvite[]>([]);
@@ -1058,11 +1066,21 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
       }
     );
     const unsubEvents = subscribeAnalyticsEventsAdmin(setEvents);
+    const unsubReviews = subscribeAllReviewsAdmin(
+      (list) => {
+        setReviews(list);
+        setReviewsLoadError('');
+      },
+      (err) => {
+        setReviewsLoadError(err.message || 'Unable to load customer reviews.');
+      }
+    );
     const unsubTickets = subscribeSupportTicketsAdmin(setTickets);
     const unsubTeam = subscribeTeamInvitesAdmin(setTeamInvites);
     return () => {
       unsubOrders();
       unsubEvents();
+      unsubReviews();
       unsubTickets();
       unsubTeam();
     };
@@ -3127,6 +3145,30 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
                 Orders (COD)
               </span>
               <span className="font-mono-num text-[11px] opacity-85">{orders.length}</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveTab('reviews')}
+              className={`px-3.5 py-2.5 rounded-lg text-xs font-semibold flex items-center justify-between gap-2.5 whitespace-nowrap transition-colors cursor-pointer ${
+                activeTab === 'reviews'
+                  ? 'bg-[#FB7701] text-white'
+                  : 'text-neutral-300 hover:bg-neutral-800 hover:text-white'
+              }`}
+            >
+              <span className="flex items-center gap-2.5">
+                <MessageSquareText className="w-4 h-4" />
+                Reviews
+              </span>
+              <span
+                className={`font-mono-num text-[10.5px] px-1.5 py-0.5 rounded font-bold ${
+                  reviews.some((r) => r.status === 'Flagged')
+                    ? 'bg-red-500/90 text-white'
+                    : 'opacity-85'
+                }`}
+              >
+                {reviews.length}
+              </span>
             </button>
 
             <button
@@ -6618,6 +6660,16 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
             />
           )}
 
+          {/* TAB: REVIEW MODERATION */}
+          {activeTab === 'reviews' && (
+            <ReviewModerationTab
+              reviews={reviews}
+              products={products}
+              loadError={reviewsLoadError}
+              onNotify={showToast}
+            />
+          )}
+
           {/* TAB 5: COMPLAINTS & SUPPORT */}
           {activeTab === 'complaints' && !isOwnerAdmin && (
             <div className="bg-white border border-neutral-200 rounded-xl p-8 text-center space-y-2 text-xs">
@@ -7868,626 +7920,17 @@ export const AdminPanel: React.FC<AdminPanelProps> = ({
         </div>
       )}
 
-      {/* ADD PRODUCT MODAL (With Image Upload + Immutability Guarantee) */}
-      {showAddModal && (
-        <div
-          className="fixed inset-0 z-50 bg-black/55 flex items-center justify-center p-4 overflow-y-auto"
-          onClick={() => setShowAddModal(false)}
-        >
-          <div
-            className="w-full max-w-2xl bg-white rounded-2xl shadow-2xl border border-neutral-200 overflow-hidden my-4"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="px-5 py-4 border-b border-neutral-200 flex items-center justify-between">
-              <h3 className="text-base font-bold text-neutral-900">
-                Add New Product to Zenova Mart
-              </h3>
-              <button
-                type="button"
-                onClick={() => setShowAddModal(false)}
-                className="w-8 h-8 rounded-full hover:bg-neutral-100 flex items-center justify-center cursor-pointer"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            </div>
-
-            <form onSubmit={handleCreateProduct} className="p-5 space-y-4 max-h-[80vh] overflow-y-auto">
-              {formError && (
-                <p className="text-xs text-red-700 bg-red-50 border border-red-200 rounded-lg p-2.5">
-                  {formError}
-                </p>
-              )}
-
-              {/* Temu-Style 5-Slot Multi-Image Gallery Uploader */}
-              <div className="p-4 rounded-xl border border-dashed border-neutral-300 bg-neutral-50 space-y-3.5">
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <span className="text-xs font-bold text-neutral-900 flex items-center gap-1.5">
-                      <Layers className="w-4 h-4 text-[#FB7701]" />
-                      Product Multi-Image Catalog (Up to 5 Photos) *
-                    </span>
-                    <p className="text-[11px] text-neutral-500 mt-0.5">
-                      Upload 3–5 angles at once or fill individual slots below ({newGallerySlots.length}/5 ready).
-                    </p>
-                  </div>
-                  <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-800 bg-emerald-50 border border-emerald-200 px-2.5 py-1 rounded-md">
-                    <ImagePlus className="w-3 h-3" />
-                    Editable anytime
-                  </span>
-                </div>
-
-                {/* One-Click Multi-Photo Selector */}
-                <div className="flex flex-wrap items-center gap-2.5">
-                  <label className="inline-flex items-center gap-2 px-4 py-2.5 rounded-lg bg-[#FB7701] hover:bg-[#e56a00] text-white text-xs font-bold cursor-pointer transition-colors shadow-xs">
-                    <Upload className="w-4 h-4" />
-                    {uploadingImg
-                      ? 'Compressing Photos...'
-                      : 'Select 3–5 Product Images Together'}
-                    <input
-                      type="file"
-                      accept="image/*"
-                      multiple
-                      disabled={uploadingImg}
-                      onChange={handleBulkMultiImageUpload}
-                      className="hidden"
-                    />
-                  </label>
-                  {newGallerySlots.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setNewGallerySlots([])}
-                      className="px-3 py-2 rounded-lg border border-neutral-300 hover:border-red-500 hover:text-red-600 bg-white text-xs font-semibold cursor-pointer"
-                    >
-                      Clear All Photos
-                    </button>
-                  )}
-                </div>
-
-                {/* 5 Visual Numbered Photo Slots */}
-                <div className="grid grid-cols-2 sm:grid-cols-5 gap-2.5">
-                  {[0, 1, 2, 3, 4].map((slotIdx) => {
-                    const slotUrl = newGallerySlots[slotIdx];
-                    const isCover = slotIdx === 0;
-                    return (
-                      <div
-                        key={slotIdx}
-                        className={`rounded-xl border p-2 bg-white flex flex-col justify-between gap-2 ${
-                          isCover
-                            ? 'border-[#FB7701] ring-1 ring-[#FB7701]/20'
-                            : 'border-neutral-200'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between text-[10px] font-bold">
-                          <span className={isCover ? 'text-[#FB7701]' : 'text-neutral-600'}>
-                            {isCover ? '1 · Main Cover' : `Angle ${slotIdx + 1}`}
-                          </span>
-                          {slotUrl && (
-                            <button
-                              type="button"
-                              onClick={() => handleRemoveGallerySlot(slotIdx)}
-                              aria-label={`Remove photo ${slotIdx + 1}`}
-                              className="text-neutral-400 hover:text-red-600 cursor-pointer"
-                            >
-                              <X className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                        </div>
-
-                        {slotUrl ? (
-                          <img
-                            src={slotUrl}
-                            alt={`Product slot ${slotIdx + 1}`}
-                            className="w-full aspect-square rounded-lg object-cover border border-neutral-200 bg-neutral-50"
-                          />
-                        ) : (
-                          <label className="w-full aspect-square rounded-lg border border-dashed border-neutral-300 hover:border-[#FB7701] bg-neutral-50 flex flex-col items-center justify-center gap-1 text-[10px] text-neutral-500 cursor-pointer transition-colors">
-                            <ImagePlus className="w-4 h-4 text-neutral-400" />
-                            <span>+ Upload</span>
-                            <input
-                              type="file"
-                              accept="image/*"
-                              disabled={uploadingImg}
-                              onChange={(e) => void handleSingleSlotUpload(slotIdx, e)}
-                              className="hidden"
-                            />
-                          </label>
-                        )}
-
-                        {slotUrl && (
-                          <div className="space-y-1.5">
-                            <div className="flex items-center justify-between gap-1">
-                              <label className="text-[10px] font-semibold text-neutral-700 hover:text-[#FB7701] cursor-pointer underline">
-                                Replace
-                                <input
-                                  type="file"
-                                  accept="image/*"
-                                  disabled={uploadingImg}
-                                  onChange={(e) => void handleSingleSlotUpload(slotIdx, e)}
-                                  className="hidden"
-                                />
-                              </label>
-                              {!isCover && (
-                                <button
-                                  type="button"
-                                  onClick={() => handlePromoteSlotToCover(slotIdx)}
-                                  title="Set as Main Cover"
-                                  className="inline-flex items-center gap-0.5 text-[10px] font-bold text-[#FB7701] hover:underline cursor-pointer"
-                                >
-                                  <Star className="w-2.5 h-2.5 fill-[#FB7701]" />
-                                  Cover
-                                </button>
-                              )}
-                            </div>
-                            <select
-                              value={(() => {
-                                const rawKey =
-                                  Object.entries(newColorImageIndexes).find(
-                                    ([, idx]) => idx === slotIdx
-                                  )?.[0] || '';
-                                const opts = Array.from(
-                                  new Set([
-                                    ...parseColorsCsv(newColors),
-                                    ...COMMON_COLOR_PRESETS,
-                                  ])
-                                );
-                                return (
-                                  opts.find((c) => c.toLowerCase() === rawKey.toLowerCase()) ||
-                                  rawKey
-                                );
-                              })()}
-                              onChange={(e) => assignSlotColorInNew(slotIdx, e.target.value)}
-                              aria-label={`Connect color to photo ${slotIdx + 1}`}
-                              className="w-full px-1.5 py-1 rounded border border-neutral-300 bg-neutral-50 text-[10px] font-medium text-neutral-800"
-                            >
-                              <option value="">Link Color...</option>
-                              {Array.from(
-                                new Set([
-                                  ...parseColorsCsv(newColors),
-                                  ...COMMON_COLOR_PRESETS,
-                                ])
-                              ).map((c) => (
-                                <option key={c} value={c}>
-                                  {c}
-                                </option>
-                              ))}
-                            </select>
-                          </div>
-                        )}
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                <div className="sm:col-span-2">
-                  <label className="block text-xs font-semibold text-neutral-700 mb-1">
-                    Product Title *
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={newTitle}
-                    onChange={(e) => setNewTitle(e.target.value)}
-                    placeholder="e.g. Foldable Portable Washing Machine..."
-                    className="w-full px-3 py-2 rounded-lg border border-neutral-300 text-xs"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-neutral-700 mb-1">Brand *</label>
-                  <input
-                    type="text"
-                    required
-                    value={newBrand}
-                    onChange={(e) => setNewBrand(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg border border-neutral-300 text-xs"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-neutral-700 mb-1">
-                    Category *
-                  </label>
-                  <select
-                    value={newCategory}
-                    onChange={(e) => {
-                      const cat = e.target.value;
-                      setNewCategory(cat);
-                      const grp = categories.find((c) => c.name === cat);
-                      setNewSubcategory(grp?.subcategories[0]?.name || cat);
-                    }}
-                    className="w-full px-3 py-2 rounded-lg border border-neutral-300 text-xs bg-white"
-                  >
-                    {categories.map((c) => (
-                      <option key={c.name} value={c.name}>
-                        {c.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div className="sm:col-span-2">
-                  <label className="block text-xs font-semibold text-neutral-700 mb-1">
-                    Subcategory
-                  </label>
-                  <select
-                    value={newSubcategory}
-                    onChange={(e) => setNewSubcategory(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg border border-neutral-300 text-xs bg-white"
-                  >
-                    {(
-                      categories.find((c) => c.name === newCategory)?.subcategories || []
-                    ).map((sub) => (
-                      <option key={sub.name} value={sub.name}>
-                        {sub.name}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-neutral-700 mb-1">
-                    Sale Price (PKR Rs.) *
-                  </label>
-                  <input
-                    type="number"
-                    min="1"
-                    required
-                    value={newPrice}
-                    onChange={(e) => setNewPrice(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg border border-neutral-300 text-xs font-mono-num"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-neutral-700 mb-1">
-                    Original Price (PKR Rs.) *
-                  </label>
-                  <input
-                    type="number"
-                    min="1"
-                    required
-                    value={newOrigPrice}
-                    onChange={(e) => setNewOrigPrice(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg border border-neutral-300 text-xs font-mono-num"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-neutral-700 mb-1">
-                    Stock Status *
-                  </label>
-                  <select
-                    value={newStockStatus}
-                    onChange={(e) => {
-                      const st = e.target.value as StockStatus;
-                      setNewStockStatus(st);
-                      if (st === 'out_of_stock') {
-                        setNewIsAvailable(false);
-                        setNewStock('0');
-                      } else {
-                        setNewIsAvailable(true);
-                        if (Number(newStock) <= 0) setNewStock('25');
-                      }
-                    }}
-                    className="w-full px-3 py-2 rounded-lg border border-neutral-300 text-xs bg-white font-semibold"
-                  >
-                    {STOCK_STATUS_OPTIONS.map((opt) => (
-                      <option key={opt.value} value={opt.value}>
-                        {opt.label}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-neutral-700 mb-1">
-                    Availability Status *
-                  </label>
-                  <select
-                    value={newIsAvailable ? 'available' : 'unavailable'}
-                    onChange={(e) => {
-                      const avail = e.target.value === 'available';
-                      setNewIsAvailable(avail);
-                      if (!avail) {
-                        setNewStockStatus('out_of_stock');
-                        setNewStock('0');
-                      } else if (newStockStatus === 'out_of_stock') {
-                        setNewStockStatus('in_stock');
-                        if (Number(newStock) <= 0) setNewStock('25');
-                      }
-                    }}
-                    className="w-full px-3 py-2 rounded-lg border border-neutral-300 text-xs bg-white font-semibold"
-                  >
-                    <option value="available">Available for Purchase</option>
-                    <option value="unavailable">Not Available / Out of Stock</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-neutral-700 mb-1">
-                    Initial Stock Quantity *
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    required
-                    value={newStock}
-                    onChange={(e) => setNewStock(e.target.value)}
-                    className="w-full px-3 py-2 rounded-lg border border-neutral-300 text-xs font-mono-num"
-                  />
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-neutral-700 mb-1">
-                    Product ID (Temu Item ID / SKU)
-                  </label>
-                  <div className="flex items-center gap-1.5">
-                    <input
-                      type="text"
-                      value={newSku}
-                      onChange={(e) => setNewSku(e.target.value)}
-                      placeholder="e.g. ZM-1042 or TM-98231"
-                      className="flex-1 px-3 py-2 rounded-lg border border-neutral-300 text-xs font-mono-num"
-                    />
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setNewSku(`ZM-${Math.random().toString(36).slice(2, 8).toUpperCase()}`)
-                      }
-                      className="px-2.5 py-2 rounded-lg border border-neutral-300 hover:border-[#FB7701] text-[11px] font-bold text-neutral-700 shrink-0 cursor-pointer"
-                    >
-                      Auto-ID
-                    </button>
-                  </div>
-                </div>
-
-                <div className="sm:col-span-2 space-y-3 p-3.5 rounded-xl bg-neutral-50 border border-neutral-200">
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <label className="text-xs font-bold text-neutral-900">
-                      Product Colors &amp; Custom Variants ({parseColorsCsv(newColors).length}/12)
-                    </label>
-                    <span className="text-[11px] text-neutral-500">
-                      Add Black, White, or type any custom color below
-                    </span>
-                  </div>
-
-                  {/* Active Color Chips (Removable) */}
-                  {parseColorsCsv(newColors).length > 0 && (
-                    <div className="flex flex-wrap gap-1.5">
-                      {parseColorsCsv(newColors).map((color, idx) => {
-                        const mappedIdx = findExplicitColorGalleryIndex(
-                          newColorImageIndexes,
-                          color,
-                          Math.max(1, newGallerySlots.length)
-                        );
-                        const activeSlot =
-                          mappedIdx !== undefined
-                            ? mappedIdx
-                            : newGallerySlots.length > 0
-                            ? idx % newGallerySlots.length
-                            : undefined;
-                        return (
-                          <span
-                            key={color}
-                            className="inline-flex items-center gap-1.5 pl-2 pr-1.5 py-1 rounded-full border border-neutral-900 bg-white text-[11px] font-semibold text-neutral-900"
-                          >
-                            <span
-                              className="w-2.5 h-2.5 rounded-full border border-neutral-300 shrink-0"
-                              style={{ backgroundColor: getColorHex(color) }}
-                            />
-                            <span>{color}</span>
-                            {activeSlot !== undefined && (
-                              <span className="text-[10px] font-bold text-[#FB7701]">
-                                #{activeSlot + 1}
-                              </span>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() =>
-                                toggleColorToken(
-                                  newColors,
-                                  setNewColors,
-                                  color,
-                                  setNewColorImageIndexes
-                                )
-                              }
-                              aria-label={`Remove color ${color}`}
-                              className="ml-0.5 text-neutral-400 hover:text-red-600 cursor-pointer"
-                            >
-                              <X className="w-3 h-3" />
-                            </button>
-                          </span>
-                        );
-                      })}
-                    </div>
-                  )}
-
-                  {/* Add Custom Color Input */}
-                  <div className="flex flex-wrap sm:flex-nowrap items-center gap-2">
-                    <input
-                      type="text"
-                      value={newCustomColor}
-                      onChange={(e) => setNewCustomColor(e.target.value)}
-                      onKeyDown={(e) => {
-                        if (e.key === 'Enter') {
-                          e.preventDefault();
-                          addCustomColorsToCsv(
-                            newCustomColor,
-                            setNewCustomColor,
-                            newColors,
-                            setNewColors
-                          );
-                        }
-                      }}
-                      placeholder="Add custom color (e.g. Pearl White, Olive Green, Rose Gold)"
-                      className="flex-1 min-w-[200px] px-3 py-2 rounded-lg border border-neutral-300 bg-white text-xs"
-                    />
-                    <button
-                      type="button"
-                      onClick={() =>
-                        addCustomColorsToCsv(
-                          newCustomColor,
-                          setNewCustomColor,
-                          newColors,
-                          setNewColors
-                        )
-                      }
-                      className="inline-flex items-center gap-1 px-3 py-2 rounded-lg bg-[#111111] hover:bg-[#FB7701] text-white text-xs font-bold shrink-0 cursor-pointer transition-colors"
-                    >
-                      <Plus className="w-3.5 h-3.5" />
-                      Add Color
-                    </button>
-                  </div>
-
-                  {/* Quick Preset Swatches */}
-                  <div className="space-y-1">
-                    <p className="text-[10px] font-semibold uppercase tracking-wide text-neutral-500">
-                      Quick Select Presets
-                    </p>
-                    <div className="flex flex-wrap gap-1.5">
-                      {COMMON_COLOR_PRESETS.map((preset) => {
-                        const active = parseColorsCsv(newColors).some(
-                          (c) => c.toLowerCase() === preset.toLowerCase()
-                        );
-                        return (
-                          <button
-                            key={preset}
-                            type="button"
-                            onClick={() =>
-                              toggleColorToken(
-                                newColors,
-                                setNewColors,
-                                preset,
-                                setNewColorImageIndexes
-                              )
-                            }
-                            className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full border text-[11px] font-semibold transition-colors cursor-pointer ${
-                              active
-                                ? 'border-[#111111] bg-[#111111] text-white'
-                                : 'border-neutral-300 bg-white text-neutral-700 hover:border-neutral-500'
-                            }`}
-                          >
-                            <span
-                              className="w-2.5 h-2.5 rounded-full border border-neutral-300 shrink-0"
-                              style={{ backgroundColor: getColorHex(preset) }}
-                            />
-                            {preset}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-
-                  {parseColorsCsv(newColors).length > 0 && newGallerySlots.length > 0 && (
-                    <div className="pt-2.5 border-t border-neutral-200 space-y-2">
-                      <p className="text-[11px] font-bold text-neutral-800">
-                        Connect Each Color to Product Image (Clicking color on product page shows linked image):
-                      </p>
-                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-                        {parseColorsCsv(newColors).map((color, idx) => {
-                          const mappedIdx = findExplicitColorGalleryIndex(
-                            newColorImageIndexes,
-                            color,
-                            newGallerySlots.length
-                          );
-                          const linkedIdx =
-                            mappedIdx !== undefined
-                              ? mappedIdx
-                              : idx % newGallerySlots.length;
-                          return (
-                            <div
-                              key={color}
-                              className="flex items-center justify-between gap-2 p-2 rounded-lg bg-white border border-neutral-200"
-                            >
-                              <div className="flex items-center gap-2 min-w-0">
-                                <img
-                                  src={newGallerySlots[linkedIdx]}
-                                  alt={color}
-                                  className="w-8 h-8 rounded object-cover border border-neutral-200 shrink-0"
-                                />
-                                <span
-                                  className="w-2.5 h-2.5 rounded-full border border-neutral-300 shrink-0"
-                                  style={{ backgroundColor: getColorHex(color) }}
-                                />
-                                <span className="text-xs font-semibold text-neutral-900 truncate">
-                                  {color}
-                                </span>
-                              </div>
-                              <select
-                                value={String(linkedIdx)}
-                                onChange={(e) =>
-                                  setColorMappingEntry(
-                                    setNewColorImageIndexes,
-                                    color,
-                                    Number(e.target.value)
-                                  )
-                                }
-                                className="px-2 py-1 rounded border border-neutral-300 bg-neutral-50 text-[11px] font-semibold"
-                              >
-                                {newGallerySlots.map((_, slotIdx) => (
-                                  <option key={slotIdx} value={String(slotIdx)}>
-                                    {slotIdx === 0 ? 'Photo 1 (Cover)' : `Photo ${slotIdx + 1}`}
-                                  </option>
-                                ))}
-                              </select>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
-                </div>
-
-                <div>
-                  <label className="block text-xs font-semibold text-neutral-700 mb-1">
-                    Highlight Label (optional)
-                  </label>
-                  <input
-                    type="text"
-                    value={newBadge}
-                    onChange={(e) => setNewBadge(e.target.value)}
-                    placeholder="e.g. Best-Selling Item"
-                    className="w-full px-3 py-2 rounded-lg border border-neutral-300 text-xs"
-                  />
-                </div>
-
-                <div className="sm:col-span-2">
-                  <label className="block text-xs font-semibold text-neutral-700 mb-1">
-                    Description *
-                  </label>
-                  <textarea
-                    rows={3}
-                    required
-                    value={newDesc}
-                    onChange={(e) => setNewDesc(e.target.value)}
-                    placeholder="Key features, dimensions, and Cash on Delivery details..."
-                    className="w-full px-3 py-2 rounded-lg border border-neutral-300 text-xs"
-                  />
-                </div>
-              </div>
-
-              <div className="flex justify-end gap-2 pt-2">
-                <button
-                  type="button"
-                  onClick={() => setShowAddModal(false)}
-                  className="px-4 py-2 rounded-lg border border-neutral-300 text-xs font-semibold cursor-pointer"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="submit"
-                  disabled={savingProduct || uploadingImg}
-                  className="px-5 py-2 rounded-lg bg-[#FB7701] hover:bg-[#e56a00] text-white text-xs font-bold cursor-pointer"
-                >
-                  {savingProduct ? 'Publishing...' : 'Publish to Storefront'}
-                </button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      {/* ENTERPRISE ADD PRODUCT STUDIO (Modular Context + Zod + Variant Matrix + SERP Preview) */}
+      <EnterpriseAddProductModal
+        isOpen={showAddModal}
+        categories={categories}
+        defaultBrand={storeConfig.brandName || DEFAULT_STORE_CONFIG.brandName}
+        defaultDeliveryFee={storeConfig.deliveryFeePkr ?? DEFAULT_STORE_CONFIG.deliveryFeePkr}
+        onClose={() => setShowAddModal(false)}
+        onProductCreated={(productId, title) => {
+          showToast(`Product "${title.slice(0, 36)}" published (ID: ${productId})!`);
+        }}
+      />
 
       {/* EDIT PRODUCT MODAL (Editable Gallery Photos + Custom Colors + Color-to-Image Links) */}
       {editingProduct && (

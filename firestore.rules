@@ -105,7 +105,7 @@ service cloud.firestore {
         'productId', 'userId', 'authorName', 'rating', 'tag', 'comment', 'createdAt'
       ])
       && data.keys().hasOnly([
-        'productId', 'userId', 'authorName', 'city', 'rating', 'headline', 'tag', 'color', 'comment', 'images', 'recommend', 'isVerifiedBuyer', 'createdAt'
+        'productId', 'userId', 'authorName', 'city', 'rating', 'headline', 'tag', 'color', 'comment', 'images', 'recommend', 'isVerifiedBuyer', 'status', 'createdAt', 'updatedAt'
       ])
       && isValidId(data.productId)
       && data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128
@@ -123,7 +123,9 @@ service cloud.firestore {
       ))
       && (!('recommend' in data) || data.recommend is bool)
       && (!('isVerifiedBuyer' in data) || data.isVerifiedBuyer is bool)
-      && data.createdAt is timestamp;
+      && (!('status' in data) || data.status in ['Approved', 'Pending', 'Hidden', 'Flagged'])
+      && data.createdAt is timestamp
+      && (!('updatedAt' in data) || data.updatedAt is timestamp);
     }
 
     function isValidOrder(data) {
@@ -385,16 +387,25 @@ service cloud.firestore {
       allow delete: if isAdmin() && isValidId(productId);
     }
 
-    // Product Reviews: Publicly readable reviews per product; guest or signed-in create; admin delete moderation
+    // Product Reviews: Publicly readable reviews per product; guest or signed-in create; admin status moderation & delete
     match /product_reviews/{reviewId} {
       allow list: if true;
       allow get: if isValidId(reviewId);
       allow create: if isValidId(reviewId)
         && isValidProductReview(incoming())
         && (!('isVerifiedBuyer' in incoming()) || incoming().isVerifiedBuyer == isVerifiedUser())
+        && (!('status' in incoming()) || incoming().status in ['Approved', 'Pending'])
         && incoming().createdAt == request.time
+        && (!('updatedAt' in incoming()) || incoming().updatedAt == request.time)
         && ((isSignedIn() && incoming().userId == request.auth.uid) || (!isSignedIn() && incoming().userId == 'guest'));
-      allow update: if false;
+      allow update: if isAdmin()
+        && isValidId(reviewId)
+        && isValidProductReview(incoming())
+        && incoming().productId == existing().productId
+        && incoming().userId == existing().userId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt']);
       allow delete: if isAdmin() && isValidId(reviewId);
     }
 

@@ -83,6 +83,8 @@ export interface Product {
 
 export type ReviewTag = 'Practical' | 'Quality' | 'Value' | 'General';
 
+export type ReviewStatus = 'Approved' | 'Pending' | 'Hidden' | 'Flagged';
+
 export interface ProductReview {
   id: string;
   productId: string;
@@ -97,7 +99,9 @@ export interface ProductReview {
   images?: string[];
   recommend?: boolean;
   isVerifiedBuyer?: boolean;
+  status?: ReviewStatus;
   createdAt?: unknown;
+  updatedAt?: unknown;
 }
 
 export interface TeamMemberInvite {
